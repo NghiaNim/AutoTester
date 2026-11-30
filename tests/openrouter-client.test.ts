@@ -16,7 +16,14 @@ const request: StructuredRequest<z.infer<typeof Schema>> = {
   prompt_version: "v1",
 };
 
-type Reply = { status?: number; content?: string; cost?: number; error?: string };
+type Reply = {
+  status?: number;
+  content?: string | null;
+  finish_reason?: string;
+  cost?: number;
+  error?: string;
+  retryAfter?: string;
+};
 
 function fakeFetch(replies: Reply[]) {
   const calls: { body: Record<string, unknown>; auth: string }[] = [];
@@ -25,10 +32,16 @@ function fakeFetch(replies: Reply[]) {
     const reply = replies[Math.min(calls.length - 1, replies.length - 1)]!;
     const payload = reply.error
       ? { error: { message: reply.error } }
-      : { choices: [{ message: { content: reply.content } }], usage: { cost: reply.cost ?? 0 } };
-    return new Response(JSON.stringify(payload), { status: reply.status ?? 200 });
+      : { choices: [{ finish_reason: reply.finish_reason ?? "stop", message: { content: reply.content } }], usage: { cost: reply.cost ?? 0 } };
+    const headers = reply.retryAfter ? { "Retry-After": reply.retryAfter } : undefined;
+    return new Response(JSON.stringify(payload), { status: reply.status ?? 200, headers });
   }) as typeof fetch;
   return { impl, calls };
+}
+
+function recordingSleep() {
+  const waits: number[] = [];
+  return { waits, sleep: async (ms: number) => void waits.push(ms) };
 }
 
 const noSleep = async () => {};
@@ -127,5 +140,41 @@ describe("OpenRouter client", () => {
     });
     const content = (calls[0]!.body.messages as { content: unknown }[])[1]!.content as { type: string }[];
     expect(content.map((p) => p.type)).toEqual(["text", "image_url"]);
+  });
+
+  it("says when the model spent its whole token budget before answering", async () => {
+    const { impl, calls } = fakeFetch([{ content: null, finish_reason: "length" }]);
+    const result = await createOpenRouterClient({ apiKey: "k", fetchImpl: impl, sleep: noSleep }).structured(request);
+    expect(result.error).toMatch(/whole token budget/);
+    expect(result.error).toMatch(/8000/);
+    expect(calls).toHaveLength(3);
+  });
+
+  it("backs off longer after each rate limit", async () => {
+    const { impl } = fakeFetch([{ status: 429, error: "slow down" }, { status: 429, error: "slow down" }, good]);
+    const { waits, sleep } = recordingSleep();
+    const result = await createOpenRouterClient({ apiKey: "k", fetchImpl: impl, sleep }).structured(request);
+    expect(result.error).toBeNull();
+    expect(waits).toEqual([1000, 4000]);
+  });
+
+  it("does not wait after the last attempt", async () => {
+    const { impl } = fakeFetch([{ status: 429, error: "slow down" }]);
+    const { waits, sleep } = recordingSleep();
+    const result = await createOpenRouterClient({ apiKey: "k", fetchImpl: impl, sleep }).structured(request);
+    expect(result.error).toMatch(/slow down/);
+    expect(waits).toEqual([1000, 4000]);
+  });
+
+  it("waits as long as the service asks, up to a minute", async () => {
+    const asked = fakeFetch([{ status: 429, error: "slow down", retryAfter: "7" }, good]);
+    const first = recordingSleep();
+    await createOpenRouterClient({ apiKey: "k", fetchImpl: asked.impl, sleep: first.sleep }).structured(request);
+    expect(first.waits).toEqual([7000]);
+
+    const tooLong = fakeFetch([{ status: 429, error: "slow down", retryAfter: "600" }, good]);
+    const second = recordingSleep();
+    await createOpenRouterClient({ apiKey: "k", fetchImpl: tooLong.impl, sleep: second.sleep }).structured(request);
+    expect(second.waits).toEqual([60000]);
   });
 });

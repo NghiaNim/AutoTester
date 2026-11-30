@@ -1,9 +1,7 @@
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { loadModelConfig } from "@/lib/config/models";
-import { createFileCache } from "@/lib/openrouter/cache";
-import { createOpenRouterClient } from "@/lib/openrouter/client";
+import { createDeps } from "@/lib/config/deps";
 import { EVALS } from "./defs";
 import { ExamSetEntry, buildExamSet } from "./lib/exam-set";
 import { loadPacks } from "./lib/packs";
@@ -54,23 +52,18 @@ async function main(): Promise<number> {
     return 2;
   }
 
-  const models = loadModelConfig();
-  if (models.error !== null) {
-    console.error(models.error);
+  const cap = Number(process.env.EVAL_SPEND_CAP_USD ?? DEFAULT_SPEND_CAP_USD);
+  const created = createDeps(root, { fresh, budgetUsd: cap, allowPrivateHosts: true });
+  if (created.error !== null) {
+    console.error(created.error);
     return 2;
   }
-  const cap = Number(process.env.EVAL_SPEND_CAP_USD ?? DEFAULT_SPEND_CAP_USD);
-  const llm = createOpenRouterClient({
-    apiKey: process.env.OPENROUTER_KEY,
-    cache: createFileCache(path.join(root, ".cache", "llm")),
-    fresh,
-    budgetUsd: cap,
-  });
+  const deps = created.data;
+  const llm = deps.llm;
   if (!process.env.OPENROUTER_KEY) console.warn("OPENROUTER_KEY is not set: any eval that reaches a model call will fail.\n");
 
   const packs = await loadPacks(root, includeHoldout);
   let examSet: Promise<ExamSetEntry[]> | null = null;
-  const deps = { llm, models: models.data, allowPrivateHosts: true };
   const ctx: EvalContext = {
     root,
     fresh,

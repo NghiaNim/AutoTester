@@ -69,8 +69,11 @@ export const StyleDisagreementSchema = z.object({
   resolution: z.string(),
 });
 
-export const StyleProfileSchema = z
-  .object({
+/**
+ * The profile's fields without its cross-field checks. extractStyle asks the model for this shape,
+ * then fixes what code owns (totals, sources) and parses the result with StyleProfileSchema.
+ */
+export const StyleProfileDraftSchema = z.object({
     schema_version: z.literal(1),
     name: z.string().min(1),
     time_limit: z.object({ minutes: z.number().positive(), provenance: ProvenanceSchema }),
@@ -84,8 +87,9 @@ export const StyleProfileSchema = z
     not_reproduced: z.array(z.string()),
     disagreements: z.array(StyleDisagreementSchema),
     source_samples: z.array(z.string()),
-  })
-  .superRefine((profile, ctx) => {
+  });
+
+export const StyleProfileSchema = StyleProfileDraftSchema.superRefine((profile, ctx) => {
     const described = new Set(profile.question_types.map((t) => t.question_type));
     if (described.size !== profile.question_types.length) {
       ctx.addIssue({ code: "custom", message: "question_types lists a type twice", path: ["question_types"] });

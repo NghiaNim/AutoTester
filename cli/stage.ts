@@ -5,12 +5,8 @@
  *   npm run stage -- planExam --style style.json --materials materials.json --out blueprint.json
  * Stages that take several JSON inputs read them from named flags, as shown by `npm run stage`.
  */
-import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
-import path from "node:path";
-import { loadModelConfig } from "@/lib/config/models";
-import { createFileCache } from "@/lib/openrouter/cache";
-import { createOpenRouterClient } from "@/lib/openrouter/client";
+import { createDeps } from "@/lib/config/deps";
 import {
   InputFile,
   MaterialInput,
@@ -125,7 +121,6 @@ const STAGES: Record<string, Stage> = {
 
 async function main(): Promise<number> {
   const root = process.cwd();
-  if (existsSync(path.join(root, ".env.local"))) process.loadEnvFile(path.join(root, ".env.local"));
   const [name, ...rest] = process.argv.slice(2);
   const stage = name ? STAGES[name] : undefined;
   if (!stage) {
@@ -133,14 +128,13 @@ async function main(): Promise<number> {
     for (const [key, value] of Object.entries(STAGES)) console.error(`  ${key} ${value.usage}`);
     return 2;
   }
-  const models = loadModelConfig();
-  if (models.error !== null) {
-    console.error(models.error);
+  const deps = createDeps(root);
+  if (deps.error !== null) {
+    console.error(deps.error);
     return 2;
   }
-  const llm = createOpenRouterClient({ apiKey: process.env.OPENROUTER_KEY, cache: createFileCache(path.join(root, ".cache", "llm")) });
   const args = parseArgs(rest);
-  const result = await stage.run(args, { llm, models: models.data });
+  const result = await stage.run(args, deps.data);
   if (result.error !== null) {
     console.error(`${name} failed: ${result.error}`);
     return 1;

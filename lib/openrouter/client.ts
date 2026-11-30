@@ -45,8 +45,11 @@ export type OpenRouterOptions = {
   sleep?: (ms: number) => Promise<void>;
 };
 
+/** Longest wait honored when the service asks to retry later. */
+const MAX_RETRY_WAIT_MS = 60_000;
+
 type WireResponse = {
-  choices?: { message?: { content?: string | null } }[];
+  choices?: { finish_reason?: string; message?: { content?: string | null } }[];
   usage?: { cost?: number };
   error?: { message?: string };
 };
@@ -99,7 +102,15 @@ export function createOpenRouterClient(options: OpenRouterOptions): LlmClient {
     summary.by_role[role] = (summary.by_role[role] ?? 0) + cost;
   }
 
-  async function callOnce(body: unknown): Promise<Result<{ content: string; cost_usd: number }>> {
+  type CallFailure = { error: string; status: number; retryAfterMs: number | null };
+  type CallOutcome = { ok: true; content: string; cost_usd: number } | ({ ok: false } & CallFailure);
+
+  function retryAfterMs(response: Response): number | null {
+    const seconds = Number(response.headers.get("retry-after"));
+    return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, MAX_RETRY_WAIT_MS) : null;
+  }
+
+  async function callOnce(body: { max_tokens: number }): Promise<CallOutcome> {
     let response: Response;
     try {
       response = await fetchImpl(OPENROUTER_URL, {
@@ -108,15 +119,23 @@ export function createOpenRouterClient(options: OpenRouterOptions): LlmClient {
         body: JSON.stringify(body),
       });
     } catch (e) {
-      return err(`Could not reach the model service: ${e instanceof Error ? e.message : String(e)}`, 503);
+      return { ok: false, error: `Could not reach the model service: ${e instanceof Error ? e.message : String(e)}`, status: 503, retryAfterMs: null };
     }
     const data = (await response.json().catch(() => ({}))) as WireResponse;
     if (!response.ok || data.error) {
-      return err(`Model service error (${response.status}): ${data.error?.message ?? response.statusText}`, response.status || 502);
+      const error = `Model service error (${response.status}): ${data.error?.message ?? response.statusText}`;
+      return { ok: false, error, status: response.status || 502, retryAfterMs: retryAfterMs(response) };
     }
-    const content = data.choices?.[0]?.message?.content;
-    if (!content) return err("The model returned an empty answer", 502);
-    return ok({ content, cost_usd: data.usage?.cost ?? 0 });
+    const choice = data.choices?.[0];
+    const content = choice?.message?.content;
+    if (!content) {
+      const error =
+        choice?.finish_reason === "length"
+          ? `The model used its whole token budget (max_tokens ${body.max_tokens}) before answering`
+          : "The model returned an empty answer";
+      return { ok: false, error, status: 502, retryAfterMs: null };
+    }
+    return { ok: true, content, cost_usd: data.usage?.cost ?? 0 };
   }
 
   return {
@@ -145,21 +164,21 @@ export function createOpenRouterClient(options: OpenRouterOptions): LlmClient {
           return err(`Spend cap reached: $${summary.total_usd.toFixed(2)} of $${options.budgetUsd.toFixed(2)}`, 402);
         }
         const call = await callOnce(body);
-        if (call.error !== null) {
+        if (!call.ok) {
           last = err(call.error, call.status);
           const retryable = call.status === 429 || call.status >= 500;
           if (!retryable) return last;
-          await sleep(500 * 2 ** (attempt - 1));
+          if (attempt < MAX_ATTEMPTS) await sleep(call.retryAfterMs ?? 1000 * 4 ** (attempt - 1));
           continue;
         }
-        record(request.role, call.data.cost_usd, false);
-        const parsed = parseStructured(request.schema, call.data.content);
+        record(request.role, call.cost_usd, false);
+        const parsed = parseStructured(request.schema, call.content);
         if (parsed.error !== null) {
           last = err(parsed.error, parsed.status);
           continue;
         }
-        await options.cache?.set(key, { content: call.data.content, cost_usd: call.data.cost_usd, model: request.model });
-        return ok({ value: parsed.data, meta: { role: request.role, model: request.model, cost_usd: call.data.cost_usd, cached: false } });
+        await options.cache?.set(key, { content: call.content, cost_usd: call.cost_usd, model: request.model });
+        return ok({ value: parsed.data, meta: { role: request.role, model: request.model, cost_usd: call.cost_usd, cached: false } });
       }
       return last;
     },
