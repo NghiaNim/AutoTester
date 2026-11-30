@@ -1,3 +1,6 @@
+/** A source that yields fewer words than this is refused: never generate from empty content. */
+export const MIN_SOURCE_WORDS = 20;
+
 const wordsOf = (text: string) => text.split(/\s+/).filter(Boolean);
 
 /**

@@ -1,9 +1,88 @@
+import path from "node:path";
+import { z } from "zod";
+import { MIN_SOURCE_WORDS, wordCount } from "@/lib/extract/chunk";
+import { VISION_MIMES } from "@/lib/extract/image-text";
+import { docxParagraphs } from "@/lib/extract/office";
+import type { ChatPart } from "@/lib/openrouter/client";
+import { loadPrompt } from "@/lib/prompts/load";
+import { StyleProfileDraftSchema, StyleProfileSchema } from "@/lib/schemas";
 import type { StyleProfile } from "@/lib/schemas";
-import type { Result } from "@/lib/utils/result";
-import { InputFile, PipelineDeps, notImplemented } from "./types";
+import { Result, err, ok } from "@/lib/utils/result";
+import type { InputFile, PipelineDeps } from "./types";
 
+const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const round = (n: number) => Math.round(n * 1e6) / 1e6;
+
+async function samplePart(sample: InputFile, header: string): Promise<Result<ChatPart[]>> {
+  const mime = sample.mime.toLowerCase();
+  const ext = path.extname(sample.name).toLowerCase();
+  if (mime === "application/pdf" || ext === ".pdf") return err(`${sample.name}: PDF samples are not supported yet (M2)`, 415);
+  if (mime === DOCX_MIME || ext === ".docx") {
+    let paragraphs: string[];
+    try {
+      paragraphs = await docxParagraphs(sample.bytes);
+    } catch (e) {
+      return err(`${sample.name} could not be read as a Word document: ${e instanceof Error ? e.message : String(e)}`, 422);
+    }
+    const text = paragraphs.join("\n");
+    if (wordCount(text) < MIN_SOURCE_WORDS) return err(`${sample.name} has almost no readable text; it cannot show a test's style`, 422);
+    return ok([{ type: "text", text: `${header}\n${text}` }]);
+  }
+  if (VISION_MIMES.has(mime)) {
+    return ok([
+      { type: "text", text: header },
+      { type: "image", data_url: `data:${mime};base64,${Buffer.from(sample.bytes).toString("base64")}` },
+    ]);
+  }
+  return err(`${sample.name}: samples of type ${sample.mime} are not supported. Use Word documents (.docx) or pictures (PNG, JPEG).`, 415);
+}
+
+/**
+ * Reads the style of past tests in one model call, then fixes what code owns:
+ * the schema version, the sample names, and totals (an estimated total is the section sum).
+ */
 export async function extractStyle(samples: InputFile[], deps: PipelineDeps): Promise<Result<StyleProfile>> {
-  void samples;
-  void deps;
-  return notImplemented("extractStyle", "M1");
+  if (samples.length === 0) return err("Add at least one sample test", 400);
+
+  const user: ChatPart[] = [];
+  for (const [i, sample] of samples.entries()) {
+    const part = await samplePart(sample, `Sample ${i + 1}: ${sample.name}`);
+    if (part.error !== null) return part;
+    user.push(...part.data);
+  }
+
+  const prompt = await loadPrompt("extract-style");
+  const { model, temperature } = deps.models.extract;
+  const result = await deps.llm.structured({
+    role: "extract",
+    model,
+    temperature,
+    system: prompt.text,
+    user,
+    schema: StyleProfileDraftSchema,
+    schema_name: "style_profile",
+    prompt_version: prompt.version,
+    max_tokens: 16000,
+  });
+  if (result.error !== null) return err(`Could not read the style of the samples: ${result.error}`, result.status);
+  const draft = result.data.value;
+
+  // Totals are computed in code. The model's own notes on the total are replaced by code's.
+  const sum = round(draft.sections.reduce((total, s) => total + s.points_per_question.reduce((a, b) => a + b, 0), 0));
+  const disagreements = draft.disagreements.filter((d) => d.field !== "total_points");
+  let total_points = draft.total_points;
+  if (total_points.provenance === "estimated") total_points = { value: sum, provenance: "estimated" };
+  else if (Math.abs(total_points.value - sum) > 1e-6) {
+    disagreements.push({ field: "total_points", values: [String(total_points.value), String(sum)], resolution: "kept the stated total" });
+  }
+
+  const parsed = StyleProfileSchema.safeParse({
+    ...draft,
+    schema_version: 1,
+    total_points,
+    disagreements,
+    source_samples: samples.map((s) => s.name),
+  });
+  if (!parsed.success) return err(`The extracted style profile is not consistent: ${z.prettifyError(parsed.error)}`, 502);
+  return ok(parsed.data);
 }

@@ -1,6 +1,6 @@
 import path from "node:path";
 import { z } from "zod";
-import { chunkText, wordCount } from "@/lib/extract/chunk";
+import { MIN_SOURCE_WORDS, chunkText, wordCount } from "@/lib/extract/chunk";
 import { fetchPage } from "@/lib/extract/fetch-page";
 import { htmlToText } from "@/lib/extract/html";
 import { VISION_MIMES, transcribeImage } from "@/lib/extract/image-text";
@@ -13,8 +13,6 @@ import { shortHash } from "@/lib/utils/hash";
 import { Result, err, ok } from "@/lib/utils/result";
 import type { InputFile, MaterialInput, PipelineDeps } from "./types";
 
-/** A source that yields fewer words than this is refused: never generate from empty content. */
-export const MIN_SOURCE_WORDS = 20;
 const IMAGE_CONCURRENCY = 4;
 const SUMMARY_WORDS = 60;
 
