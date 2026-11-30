@@ -2,11 +2,15 @@
 
 Read this, `DECISIONS.md` and `evals/SCOREBOARD.md` at the start of every session.
 
-## Where things stand (2026-11-27)
+## Where things stand (2026-11-30)
 
-**M0 is closed; M1 has not started.** `npm run eval:all` runs and all 13 gates fail for the right reason (unbuilt stage, missing fixtures, or awaiting owner); none crashes. `npm test` 76/76, type check and lint clean, re-checked on 2026-11-27 in this folder.
+**M0 is closed; M1 is in progress on branch `m1-thin-slice`.** Plan: `docs/superpowers/plans/2026-11-27-m1-thin-slice.md` (9 tasks), executed inline with the superpowers executing-plans skill.
 
-The repo lives at `~/Documents/autotester/AutoTester` again. It is the one place to develop, test and push from. `~/dev/AutoTester` is a stale copy (see `DECISIONS.md`).
+- Task 1 (shared plumbing) is committed: `af2d3b8`. 88/88 tests, type check and lint clean.
+- Task 2 (text extraction and ingestMaterials) is in progress: its tests and prompts are written but not committed, and the code is not written yet.
+- **To resume:** run the executing-plans skill on the plan file. The ledger at `.superpowers/sdd/2026-11-27-m1-thin-slice/progress.md` (git-ignored, on this machine only) lists every ruling so far and a handoff note for Task 2.
+
+The repo lives at **`~/dev/AutoTester`**, outside iCloud. It is the one place to develop, test and push from. `~/Documents/autotester/AutoTester` is a stale copy (see `DECISIONS.md`).
 
 ### Built in M0
 
@@ -26,21 +30,20 @@ The repo lives at `~/Documents/autotester/AutoTester` again. It is the one place
 
 ### Known gotchas
 
-- Gemini 4 models think before answering, and thinking tokens count against `max_tokens`. With a small budget the reply is empty and the client says only "The model returned an empty answer". It should name `finish_reason: length` (M1).
+- Gemini 4 models think before answering, and thinking tokens count against `max_tokens`. When the budget runs out first, the client now says "The model used its whole token budget (max_tokens N) before answering".
 - OpenRouter uses the owner's Google key for Gemini (`is_byok: true`) until the free tier's per-minute limit, then silently falls back to OpenRouter credit.
-- The client retries a 429 three times within about 1.5 seconds, which is too short to wait out a per-minute quota.
-- Documents is synced to iCloud. If tests or the type check suddenly crawl, or a `node_modules 2` folder appears, that is iCloud again (see `DECISIONS.md`).
+- The client retries a 429 after 1 s and 4 s, or as long as `Retry-After` asks (up to a minute).
+- Never keep the working copy in `~/Documents` or `~/Desktop`: iCloud syncs them, and `tsc`, `eslint` and vitest stall for minutes on file reads after every `npm install`.
 
 ### Git
 
-- Current branch `m0-harness`. Its M0 commit `bf0b608` is on GitHub only as the branch `wip/pre-wipe-branch-m0-harness`; GitHub's `main` still has just the initial commit.
+- `m0-harness` (M0, plus the hydrogen switch and the M1 plan) is on GitHub with pull request #1 into `main`. GitHub's `main` still has just the initial commit.
+- `m1-thin-slice` branches from `m0-harness` and holds M1 work.
 - `wip/pre-wipe-snapshot` on GitHub (`52754a8`) holds the uncommitted files of the old Documents copy as of 2026-11-20. Everything in it is older than M0.
-- Uncommitted here: `lib/config/models.ts`, `DECISIONS.md`, `PROGRESS.md`.
 
 ## Blocked
 
-- **git does not run.** `/usr/bin/git` refuses until the Xcode license is accepted: `sudo xcodebuild -license accept` in Terminal. Nothing can be committed or pushed until then.
-- **OpenRouter balance looks under $1** (the video request was refused with 402). The write, solve, grade and judge roles bill there.
+- **OpenRouter balance is slightly negative** ($50.00 credits against $50.15 used on 2026-11-27). Calls still went through then, but a run may stop with 402. The write, solve, grade and judge roles bill there; one M1 slice run should cost about $1.
 - Supabase keys are needed from M6.
 
 ## Next
