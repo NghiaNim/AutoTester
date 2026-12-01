@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { firstNumber, matchOptionLabel, normalizeAnswer } from "@/lib/grade/objective";
+import { firstNumber, matchOptionLabel, normalizeAnswer, withinTolerance } from "@/lib/grade/objective";
 import { fillPrompt, loadPrompt } from "@/lib/prompts/load";
 import type { Prompt } from "@/lib/prompts/load";
 import { AnswerKeySchema, CorrectAnswerSchema, ExamQuestionSchema, ExamSchema, RubricSchema } from "@/lib/schemas";
@@ -119,7 +119,7 @@ function checkAgreement(q: WrittenQuestion, solved: z.infer<typeof SolvedQuestio
   }
   if (answer.kind === "numeric") {
     const value = firstNumber(solved.answer);
-    if (value === null || Math.abs(value - answer.value) > answer.tolerance + 1e-9 * Math.max(1, Math.abs(answer.value))) {
+    if (value === null || !withinTolerance(value, answer)) {
       return `an independent solver got ${JSON.stringify(solved.answer)}, but the key says ${answer.value} ± ${answer.tolerance}`;
     }
     return null;
