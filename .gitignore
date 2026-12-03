@@ -44,3 +44,7 @@ next-env.d.ts
 /.cache/
 /evals/runs/
 /.claude/
+
+# owner course files and everything generated from them stay on this machine
+/ex/
+/owner_inputs/

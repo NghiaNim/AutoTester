@@ -9,7 +9,7 @@ Source: `NghiaNim/autograder`, read on 2026-11-12 (`lib/`, `rules/`, `supabase/`
 | `lib/utils/result.ts` (`Result<T>`, `ok`, `err`) | `lib/utils/result.ts`, unchanged | done |
 | Layering from `rules/backend-patterns.mdc`: thin routes, services, actions, schemas | Same folders. Pipeline stages add `lib/pipeline`, pure functions with no database | done for the pipeline; routes in M6 |
 | Rubric shape in `lib/schemas/rubric.schema.ts`: criteria with points and four levels | `lib/schemas/rubric.schema.ts` | done |
-| `gradeSubmission` in `lib/actions/llm.actions.ts` | Seed of the open-ended grader in `lib/pipeline/grade-attempt.ts` | planned, M5 |
+| `gradeSubmission` in `lib/actions/llm.actions.ts` | Seed of the open-ended grader in `lib/pipeline/grade-attempt.ts` with `prompts/grade-open.v1.md` | seeded in M1; tuned in M5 |
 | Environment variable names | Same four names | done |
 
 ## Changed, and why
