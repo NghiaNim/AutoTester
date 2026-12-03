@@ -72,6 +72,30 @@ const agree = { answer: "B", other_defensible: [], reasoning: "From the notes." 
 const context = { style, materials, avoid: [] as string[] };
 const writerRequests = (llm: ReturnType<typeof fakeLlm>) => llm.requests.filter((r) => r.schema_name === "written_question");
 
+const userText = (request: { user: { type: string; text?: string }[] }) => request.user.map((p) => (p.type === "text" ? p.text : "")).join("\n");
+const twoParts = [{ label: "(i)", points: 3 }, { label: "(ii)", points: 4 }];
+const partSlot = { section_id: "s2", type: "short_answer" as const, points: 7, parts: twoParts };
+function openDraft(overrides: Record<string, unknown> = {}) {
+  return {
+    prompt_md: "Explain how mitochondria supply energy to the cell.",
+    options: null,
+    matching: null,
+    parts: null,
+    answer: { kind: "open" },
+    reference_solution_md: "REFSOL: ATP comes from respiration.",
+    rubric: { kind: "steps", steps: [{ description: "Names ATP", points: 5, part: null }] },
+    common_mistakes: [],
+    ...overrides,
+  };
+}
+const partsDraft = (labels: [string, string], steps?: { description: string; points: number; part: string | null }[]) =>
+  openDraft({
+    prompt_md: "Answer both parts about the mitochondrion.",
+    parts: [{ label: labels[0], prompt_md: "State the organelle's main product." }, { label: labels[1], prompt_md: "Explain how the cell gets it." }],
+    rubric: { kind: "steps", steps: steps ?? [{ description: "Names ATP", points: 3, part: "(i)" }, { description: "Names respiration", points: 4, part: "(ii)" }] },
+  });
+const noOpenConflicts = { solved_open: { answer_md: "ATP, made by respiration." }, open_agreement: { conflicts: [] } };
+
 describe("similarity", () => {
   it("scores reworded questions as near-duplicates and unrelated ones far apart", () => {
     expect(similarity("The Golgi apparatus packages proteins", "Proteins are packaged by the Golgi apparatus")).toBeGreaterThan(NEAR_DUPLICATE);
@@ -163,16 +187,23 @@ describe("writeExam", () => {
     expect(result.data!.exam.questions[0]!.prompt_md).toBe(`${FACTS[1]}?`);
   });
 
-  it("needs a rubric for an open question and does not send it to the solver", async () => {
+  it("needs a rubric for an open question and never shows the key to the solver", async () => {
     const rubric = { kind: "steps", steps: [{ description: "Names ATP", points: 2, part: null }, { description: "Names respiration", points: 3, part: null }] };
-    const open = { prompt_md: "Explain how mitochondria supply energy to the cell.", options: null, matching: null, answer: { kind: "open" }, reference_solution_md: "REFSOL", common_mistakes: [] };
-    const llm = fakeLlm({ written_question: [{ ...open, rubric: null }, { ...open, rubric }] });
+    const open = { prompt_md: "Explain how mitochondria supply energy to the cell.", options: null, matching: null, parts: null, answer: { kind: "open" }, reference_solution_md: "REFSOL", common_mistakes: [] };
+    const llm = fakeLlm({ written_question: [{ ...open, rubric: null }, { ...open, rubric }], solved_open: { answer_md: "ATP from respiration." }, open_agreement: { conflicts: [] } });
     const result = await writeExam(blueprint([{ section_id: "s2", type: "short_answer", points: 5 }]), context, fakeDeps(llm));
     expect(result.error).toBeNull();
     expect(result.data!.regenerated_questions).toBe(1);
     expect(result.data!.key.entries[0]!.rubric).toEqual(rubric);
     expect(result.data!.exam.questions[0]!.answer_space).toEqual({ kind: "lines", lines: 6 });
-    expect(llm.requests.filter((r) => r.role === "solve")).toHaveLength(0);
+    expect(llm.requests.filter((r) => r.schema_name === "solved_question")).toHaveLength(0);
+    const solvers = llm.requests.filter((r) => r.schema_name === "solved_open");
+    expect(solvers.length).toBeGreaterThan(0);
+    for (const r of solvers) {
+      expect(llm.textOf(r)).not.toContain("REFSOL");
+      expect(llm.textOf(r)).not.toContain("Names ATP");
+      expect(llm.textOf(r)).not.toContain("Names respiration");
+    }
   });
 
   it("accepts a numeric answer within the key's tolerance", async () => {
@@ -189,5 +220,183 @@ describe("writeExam", () => {
     const targets = writerRequests(llm).map((r) => /correct answer is option ([A-D])\b/.exec(llm.textOf(r))?.[1]);
     expect(targets.every(Boolean)).toBe(true);
     expect(["A", "B", "C", "D"].map((l) => targets.filter((t) => t === l).length)).toEqual([2, 2, 2, 2]);
+  });
+
+  it("a two-part slot's question carries the slot's part labels and points", async () => {
+    const llm = fakeLlm({ written_question: partsDraft(["(i)", "(ii)"]), ...noOpenConflicts });
+    const result = await writeExam(blueprint([partSlot]), context, fakeDeps(llm));
+    expect(result.error).toBeNull();
+    const q = result.data!.exam.questions[0]!;
+    expect(q.points).toBe(7);
+    expect(q.parts).toEqual([
+      { label: "(i)", prompt_md: "State the organelle's main product.", points: 3 },
+      { label: "(ii)", prompt_md: "Explain how the cell gets it.", points: 4 },
+    ]);
+    expect(result.data!.key.entries[0]!.rubric).toMatchObject({ kind: "steps" });
+    const writer = writerRequests(llm)[0]!;
+    expect(llm.textOf(writer)).toContain("(ii)");
+    expect(llm.textOf(writer)).toMatch(/4 points/);
+  });
+
+  it("a draft whose part labels differ from the slot's is rejected and retried with that reason", async () => {
+    const llm = fakeLlm({ written_question: [partsDraft(["(a)", "(b)"]), partsDraft(["(i)", "(ii)"])], ...noOpenConflicts });
+    const result = await writeExam(blueprint([partSlot]), context, fakeDeps(llm));
+    expect(result.error).toBeNull();
+    expect(result.data!.regenerated_questions).toBe(1);
+    expect(result.data!.exam.questions[0]!.parts!.map((p) => p.label)).toEqual(["(i)", "(ii)"]);
+    const [, second] = writerRequests(llm);
+    expect(userText(second!)).toMatch(/rejected/i);
+    expect(userText(second!)).toMatch(/part/i);
+    expect(userText(second!)).toContain("(a)");
+  });
+
+  it("a rubric whose criteria for part (ii) do not add up to (ii)'s points is rejected", async () => {
+    const short = partsDraft(["(i)", "(ii)"], [{ description: "Names ATP", points: 3, part: "(i)" }, { description: "Names respiration", points: 3, part: "(ii)" }]);
+    const llm = fakeLlm({ written_question: [short, partsDraft(["(i)", "(ii)"])], ...noOpenConflicts });
+    const result = await writeExam(blueprint([partSlot]), context, fakeDeps(llm));
+    expect(result.error).toBeNull();
+    expect(result.data!.regenerated_questions).toBe(1);
+    const [, second] = writerRequests(llm);
+    expect(userText(second!)).toMatch(/rejected/i);
+    expect(userText(second!)).toContain("(ii)");
+  });
+
+  it("a criterion naming a part the slot does not have is rejected", async () => {
+    const stray = partsDraft(["(i)", "(ii)"], [
+      { description: "Names ATP", points: 3, part: "(i)" },
+      { description: "Names respiration", points: 4, part: "(ii)" },
+      { description: "Extra credit", points: 1, part: "(iii)" },
+    ]);
+    const llm = fakeLlm({ written_question: [stray, partsDraft(["(i)", "(ii)"])], ...noOpenConflicts });
+    const result = await writeExam(blueprint([partSlot]), context, fakeDeps(llm));
+    expect(result.error).toBeNull();
+    expect(result.data!.regenerated_questions).toBe(1);
+    const [, second] = writerRequests(llm);
+    expect(userText(second!)).toMatch(/rejected/i);
+    expect(userText(second!)).toContain("(iii)");
+  });
+
+  it("a slot without parts rejects criteria that name a part", async () => {
+    const named = openDraft({ rubric: { kind: "steps", steps: [{ description: "Names ATP", points: 5, part: "(i)" }] } });
+    const llm = fakeLlm({ written_question: [named, openDraft()], ...noOpenConflicts });
+    const result = await writeExam(blueprint([{ section_id: "s2", type: "short_answer", points: 5 }]), context, fakeDeps(llm));
+    expect(result.error).toBeNull();
+    expect(result.data!.regenerated_questions).toBe(1);
+    expect(result.data!.exam.questions[0]!.parts).toBeNull();
+    const [, second] = writerRequests(llm);
+    expect(userText(second!)).toMatch(/rejected/i);
+    expect(userText(second!)).toContain("(i)");
+  });
+
+  it("an open question is accepted when the judge reports no conflicts", async () => {
+    const llm = fakeLlm({ written_question: openDraft(), ...noOpenConflicts });
+    const result = await writeExam(blueprint([{ section_id: "s2", type: "short_answer", points: 5 }]), context, fakeDeps(llm));
+    expect(result.error).toBeNull();
+    expect(result.data!.regenerated_questions).toBe(0);
+    const solve = llm.requests.filter((r) => r.schema_name === "solved_open");
+    const judge = llm.requests.filter((r) => r.schema_name === "open_agreement");
+    expect(solve).toHaveLength(1);
+    expect(judge).toHaveLength(1);
+    expect(solve[0]!.role).toBe("solve");
+    expect(judge[0]!.role).toBe("judge");
+    expect(llm.textOf(solve[0]!)).not.toContain("REFSOL");
+    expect(llm.textOf(solve[0]!)).toContain("Explain how mitochondria supply energy");
+    expect(llm.requests.filter((r) => r.schema_name === "solved_question")).toHaveLength(0);
+  });
+
+  it("an open question whose judge reports a conflict is retried with the conflict in the writer's user text", async () => {
+    const llm = fakeLlm({
+      written_question: [openDraft(), openDraft({ prompt_md: "Describe where a cell's usable energy comes from." })],
+      solved_open: { answer_md: "SOLVERANSWER" },
+      open_agreement: [{ conflicts: [{ part: null, key_says: "KEYCLAIM-X", solver_says: "SOLVERCLAIM-Y" }] }, { conflicts: [] }],
+    });
+    const result = await writeExam(blueprint([{ section_id: "s2", type: "short_answer", points: 5 }]), context, fakeDeps(llm));
+    expect(result.error).toBeNull();
+    expect(result.data!.regenerated_questions).toBe(1);
+    const [, second] = writerRequests(llm);
+    expect(userText(second!)).toContain("an independent solver disagreed with the reference solution — answer: key says KEYCLAIM-X; solver says SOLVERCLAIM-Y");
+  });
+
+  it("with finishAllSlots, a failing slot does not stop the others, and onSlotFailed gets its number and reason", async () => {
+    const badKey = (fact: string) => mc(fact, { answer: { kind: "option", label: "E" } });
+    const llm = fakeLlm({
+      written_question: (request) => {
+        const fact = FACTS.find((f) => llm.textOf(request).includes(f))!;
+        return fact === FACTS[1] || fact === FACTS[2] ? badKey(fact) : mc(fact);
+      },
+      solved_question: agree,
+    });
+    const failed: [number, string][] = [];
+    const result = await writeExam(
+      blueprint([{}, {}, {}, {}]),
+      { ...context, finishAllSlots: true, onSlotFailed: (n: number, reason: string) => failed.push([n, reason]) },
+      fakeDeps(llm),
+    );
+    expect(result.data).toBeNull();
+    expect(result.data === null && result.status).toBe(422);
+    const texts = writerRequests(llm).map((r) => llm.textOf(r));
+    for (const fact of [FACTS[0]!, FACTS[3]!]) expect(texts.some((t) => t.includes(fact))).toBe(true);
+    expect(writerRequests(llm).filter((r) => llm.textOf(r).includes(FACTS[1]!) || llm.textOf(r).includes(FACTS[2]!)).length).toBeGreaterThanOrEqual(6);
+    expect(failed.map(([n]) => n).sort()).toEqual([2, 3]);
+    const reasonOf = (n: number) => failed.find(([k]) => k === n)![1];
+    expect(reasonOf(2)).toContain("which is not one of");
+    expect(result.error).toContain(`question 2: ${reasonOf(2)}; question 3: ${reasonOf(3)}`);
+  });
+
+  it("round 2 for a slot puts `Round 2` in its writer request, so the cache key differs", async () => {
+    const run = async (rounds?: Record<number, number>) => {
+      const llm = fakeLlm({ written_question: mc(FACTS[0]!), solved_question: agree });
+      const result = await writeExam(blueprint([{}]), { ...context, ...(rounds ? { rounds } : {}) }, fakeDeps(llm));
+      expect(result.error).toBeNull();
+      return llm.textOf(writerRequests(llm)[0]!);
+    };
+    const first = await run();
+    const second = await run({ 1: 2 });
+    expect(second).toContain("Round 2");
+    expect(first).not.toContain("Round 2");
+    expect(second).not.toBe(first);
+  });
+
+  it("from round 3 the slot's source chunks are the next window of its topic", async () => {
+    const chunks = Array.from({ length: 20 }, (_, i) => ({ id: `k${i + 1}`, text: `Fact ZQ${i + 1}ZQ about the cell`, source: { kind: "file" as const, file: "deck.pptx", page: null, slide: i + 1 } }));
+    const big: MaterialSet = {
+      schema_version: 1,
+      id: "ms-big",
+      chunks,
+      topics: [{ id: "tx", name: "Big topic", weight: 1, chunk_ids: chunks.map((c) => c.id), excluded: false, unit: "Materials" }],
+      topic_list_only: false,
+    };
+    const bp = blueprint([
+      { topic_id: "tx", chunk_ids: ["k3", "k4", "k5"] },
+      { topic_id: "tx", chunk_ids: ["k19", "k20"] },
+    ]);
+    const llm = fakeLlm({
+      written_question: (request) =>
+        llm.textOf(request).includes("ZQ6ZQ")
+          ? mc("Alpha organelle question about energy")
+          : mc("Omega ribosome query concerning protein", { options: ["Lysosome", "Peroxisome", "Centriole", "Cytoskeleton"].map((text_md, i) => ({ label: "ABCD"[i]!, text_md })) }),
+      solved_question: agree,
+    });
+    const result = await writeExam(bp, { ...context, materials: big, rounds: { 1: 3, 2: 3 } }, fakeDeps(llm));
+    expect(result.error).toBeNull();
+    const [a, b] = result.data!.exam.questions;
+    expect(a!.source_chunk_ids).not.toEqual(["k3", "k4", "k5"]);
+    expect(a!.source_chunk_ids).toEqual(["k6", "k7", "k8"]);
+    expect(b!.source_chunk_ids).not.toEqual(["k19", "k20"]);
+    expect(b!.source_chunk_ids).toEqual(["k1", "k2"]);
+    expect(a!.topic_id).toBe("tx");
+    const aRequest = writerRequests(llm).find((r) => llm.textOf(r).includes("ZQ6ZQ"))!;
+    expect(llm.textOf(aRequest)).toContain("ZQ8ZQ");
+  });
+
+  it("exam.sections and general_instructions come from the blueprint and style", async () => {
+    const llm = fakeLlm({ written_question: mc(FACTS[0]!), solved_question: agree });
+    const bp = blueprint([{}]);
+    bp.sections = [{ id: "s1", title: "Section One Renamed", instructions: "Circle one letter." }, ...bp.sections.slice(1)];
+    const custom = { ...style, general_instructions: "Use a pencil. No notes." };
+    const result = await writeExam(bp, { ...context, style: custom }, fakeDeps(llm));
+    expect(result.error).toBeNull();
+    expect(result.data!.exam.sections).toEqual(bp.sections);
+    expect(result.data!.exam.general_instructions).toBe("Use a pencil. No notes.");
   });
 });

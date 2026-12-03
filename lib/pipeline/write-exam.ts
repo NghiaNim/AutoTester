@@ -3,7 +3,7 @@ import { firstNumber, matchOptionLabel, normalizeAnswer, withinTolerance } from 
 import { fillPrompt, loadPrompt } from "@/lib/prompts/load";
 import type { Prompt } from "@/lib/prompts/load";
 import { AnswerKeySchema, CorrectAnswerSchema, ExamQuestionSchema, ExamSchema, RubricSchema } from "@/lib/schemas";
-import type { AnswerKey, Blueprint, BlueprintSlot, Exam, ExamQuestion, MaterialSet, QuestionType, StyleProfile } from "@/lib/schemas";
+import type { AnswerKey, Blueprint, BlueprintSlot, Exam, ExamQuestion, MaterialChunk, MaterialSet, QuestionType, StyleProfile } from "@/lib/schemas";
 import { mapLimit } from "@/lib/utils/concurrency";
 import { seededRandom, shortHash, shuffled } from "@/lib/utils/hash";
 import { Result, err, ok } from "@/lib/utils/result";
@@ -15,6 +15,11 @@ export type WriteContext = {
   materials: MaterialSet;
   /** Question texts that the new test must not near-duplicate: earlier versions and the sample tests. */
   avoid: string[];
+  /** Slot number → round (default 1). A round above 1 asks for a fresh question; from round 3 the slot uses the next window of its topic's chunks. */
+  rounds?: Record<number, number>;
+  /** When true, every slot runs to the end even after one fails (study runs). */
+  finishAllSlots?: boolean;
+  onSlotFailed?: (number: number, reason: string) => void;
 };
 
 export type WrittenExam = { exam: Exam; key: AnswerKey; regenerated_questions: number };
@@ -28,6 +33,7 @@ const WrittenQuestionSchema = z.object({
   prompt_md: z.string().min(1),
   options: ExamQuestionSchema.shape.options,
   matching: ExamQuestionSchema.shape.matching,
+  parts: z.array(z.object({ label: z.string().min(1), prompt_md: z.string().min(1) })).min(2).nullable().default(null),
   answer: CorrectAnswerSchema,
   reference_solution_md: z.string().min(1),
   rubric: RubricSchema.nullable(),
@@ -41,8 +47,14 @@ const SolvedQuestionSchema = z.object({
   reasoning: z.string(),
 });
 
+const SolvedOpenSchema = z.object({ answer_md: z.string() });
+const OpenAgreementSchema = z.object({
+  conflicts: z.array(z.object({ part: z.string().nullable(), key_says: z.string(), solver_says: z.string() })),
+});
+
 const CHOICE_TYPES: ReadonlySet<QuestionType> = new Set(["multiple_choice", "true_false"]);
 const SOLVED_TYPES: ReadonlySet<QuestionType> = new Set(["multiple_choice", "true_false", "numeric", "fill_in"]);
+const OPEN_TYPES: ReadonlySet<QuestionType> = new Set(["short_answer", "worked_problem", "essay", "code_reading"]);
 const ANSWER_KINDS: Record<QuestionType, readonly string[]> = {
   multiple_choice: ["option"],
   true_false: ["option"],
@@ -55,7 +67,7 @@ const ANSWER_KINDS: Record<QuestionType, readonly string[]> = {
   code_reading: ["open"],
 };
 
-type Accepted = { slot: BlueprintSlot; question: WrittenQuestion; attempts: number };
+type Accepted = { slot: BlueprintSlot; question: WrittenQuestion; attempts: number; chunkIds: string[] };
 
 /** The text a question is compared on for near-duplicates: its stem, options and matching lists. */
 function questionText(q: Pick<WrittenQuestion, "prompt_md" | "options" | "matching">): string {
@@ -92,9 +104,36 @@ function checkDraft(slot: BlueprintSlot, q: WrittenQuestion, style: StyleProfile
     }
   }
 
-  if (ANSWER_KINDS[slot.type].includes("open") && q.rubric === null) return "an open question needs a rubric";
+  if (slot.parts) {
+    const want = slot.parts.map((p) => p.label);
+    const got = (q.parts ?? []).map((p) => p.label);
+    if (want.join("|") !== got.join("|")) return `the question's parts must be labelled ${want.join(", ")} in that order, not ${got.length > 0 ? got.join(", ") : "missing"}`;
+  }
+
+  if (ANSWER_KINDS[slot.type].includes("open")) {
+    if (q.rubric === null) return "an open question needs a rubric";
+    const problem = checkRubricParts(slot, q.rubric);
+    if (problem) return problem;
+  }
 
   return nearDuplicate(q, compareWith);
+}
+
+/** Every criterion or step names one of the slot's parts (none without parts), and each part's marks add up to its points. */
+function checkRubricParts(slot: BlueprintSlot, rubric: NonNullable<WrittenQuestion["rubric"]>): string | null {
+  const marks = rubric.kind === "criteria" ? rubric.criteria : rubric.steps;
+  if (!slot.parts) {
+    const named = marks.find((m) => m.part !== null);
+    return named ? `the question has no parts, but a rubric ${rubric.kind === "criteria" ? "criterion" : "step"} names part ${named.part}; every rubric part must be null` : null;
+  }
+  const labels = slot.parts.map((p) => p.label);
+  const stray = marks.find((m) => m.part === null || !labels.includes(m.part));
+  if (stray) return `a rubric ${rubric.kind === "criteria" ? "criterion" : "step"} names part ${stray.part ?? "null"}, which is not one of ${labels.join(", ")}; each one must name its part`;
+  for (const part of slot.parts) {
+    const total = marks.filter((m) => m.part === part.label).reduce((sum, m) => sum + m.points, 0);
+    if (Math.abs(total - part.points) > 1e-9) return `the rubric marks for part ${part.label} add up to ${total}, not its ${part.points} points`;
+  }
+  return null;
 }
 
 function nearDuplicate(q: WrittenQuestion, compareWith: { label: string; text: string }[]): string | null {
@@ -147,7 +186,7 @@ function keyTargets(blueprint: Blueprint, style: StyleProfile): Map<number, stri
   return targets;
 }
 
-function writerSystem(prompt: Prompt, slot: BlueprintSlot, context: WriteContext, target: string | undefined): string {
+function writerSystem(prompt: Prompt, slot: BlueprintSlot, context: WriteContext, target: string | undefined, section: string): string {
   const typeStyle = context.style.question_types.find((t) => t.question_type === slot.type);
   const labels = expectedLabels(context.style, slot.type);
   const topic = context.materials.topics.find((t) => t.id === slot.topic_id)?.name ?? slot.topic_id;
@@ -161,31 +200,71 @@ function writerSystem(prompt: Prompt, slot: BlueprintSlot, context: WriteContext
     points: String(slot.points),
     difficulty: slot.difficulty,
     topic,
+    section,
+    parts: slot.parts
+      ? `write exactly these parts: ${slot.parts.map((p) => `${p.label} ${p.points} points`).join(", ")}; each part's rubric criteria carry its label in \`part\` and add up to its points`
+      : "none (the question has no parts)",
     stem_words: typeStyle ? `${typeStyle.stem_words.min} to ${typeStyle.stem_words.max}` : "a typical number of",
     options,
     voice_notes: context.style.voice_notes.length > 0 ? context.style.voice_notes.map((n) => `- ${n}`).join("\n") : "- (none recorded)",
   });
 }
 
-function writerUser(slot: BlueprintSlot, context: WriteContext, general: boolean, rejection: { attempt: number; reason: string } | null): string {
-  const chunks = slot.chunk_ids.map((id) => context.materials.chunks.find((c) => c.id === id)?.text).filter((t): t is string => Boolean(t));
+const CHUNKS_OF = (context: WriteContext, ids: string[]) => ids.map((id) => context.materials.chunks.find((c) => c.id === id)).filter((c): c is MaterialChunk => Boolean(c));
+
+/** The slot's source chunks. From round 3 they are the next window of the topic's chunks (same size, wrapping), one window per round. */
+function slotChunkIds(slot: BlueprintSlot, context: WriteContext, round: number): string[] {
+  const ids = context.materials.topics.find((t) => t.id === slot.topic_id)?.chunk_ids ?? [];
+  const last = slot.chunk_ids.length > 0 ? ids.indexOf(slot.chunk_ids[slot.chunk_ids.length - 1]!) : -1;
+  if (round < 3 || last < 0 || slot.chunk_ids.length === 0 || ids.length <= slot.chunk_ids.length) return slot.chunk_ids;
+  const size = slot.chunk_ids.length;
+  const start = last + 1 + (round - 3) * size;
+  return Array.from({ length: size }, (_, i) => ids[(start + i) % ids.length]!);
+}
+
+function sourceTag(chunk: MaterialChunk): string {
+  const s = chunk.source;
+  if (s.kind === "file") return `<source file="${s.file}"${s.page !== null ? ` page="${s.page}"` : ""}${s.slide !== null ? ` slide="${s.slide}"` : ""}>`;
+  if (s.kind === "url") return `<source url="${s.url}">`;
+  return "<source>";
+}
+const sourceBlock = (chunks: MaterialChunk[]) => chunks.map((c) => `${sourceTag(c)}\n${c.text}\n</source>`).join("\n\n");
+
+function writerUser(slot: BlueprintSlot, chunkIds: string[], round: number, context: WriteContext, general: boolean, rejection: { attempt: number; reason: string } | null): string {
+  const chunks = CHUNKS_OF(context, chunkIds);
   const sameType = context.style.exemplars.filter((e) => e.question_type === slot.type);
   const exemplars = sameType.length > 0 ? sameType : context.style.exemplars;
   const parts = [
     general || chunks.length === 0
       ? "There is no source material: write from standard knowledge of the topic, at the level of the style references."
-      : `Source material for this question:\n\n${chunks.map((t) => `<source>\n${t}\n</source>`).join("\n\n")}`,
+      : `Source material for this question:\n\n${sourceBlock(chunks)}`,
   ];
+  if (round > 1) parts.push(`Round ${round}: earlier rounds already produced questions on this material. Write a fresh question that tests a different point from the earlier ones.`);
   if (exemplars.length > 0) parts.push(`Style references from the teacher's past tests (style reference — never copy):\n\n${exemplars.map((e) => `<reference>\n${e.text}\n</reference>`).join("\n\n")}`);
   if (context.avoid.length > 0) parts.push(`Texts to avoid (do not repeat or closely paraphrase):\n\n${context.avoid.map((t) => `<avoid>\n${t}\n</avoid>`).join("\n\n")}`);
   if (rejection) parts.push(`This is attempt ${rejection.attempt} of ${MAX_ATTEMPTS}. The previous draft was rejected because ${rejection.reason}. Write a new question that fixes this.`);
   return parts.join("\n\n");
 }
 
-function solverUser(slot: BlueprintSlot, q: WrittenQuestion, context: WriteContext): string {
-  const chunks = slot.chunk_ids.map((id) => context.materials.chunks.find((c) => c.id === id)?.text).filter((t): t is string => Boolean(t));
-  const material = chunks.length > 0 ? `Source material:\n\n${chunks.map((t) => `<source>\n${t}\n</source>`).join("\n\n")}\n\n` : "";
-  return `${material}Question (${slot.type.replace(/_/g, " ")}):\n\n${questionText(q)}`;
+function solverUser(slot: BlueprintSlot, chunkIds: string[], q: WrittenQuestion, context: WriteContext): string {
+  const chunks = CHUNKS_OF(context, chunkIds);
+  const material = chunks.length > 0 ? `Source material:\n\n${sourceBlock(chunks)}\n\n` : "";
+  return `${material}Question (${slot.type.replace(/_/g, " ")}):\n\n${questionText(q)}${partsText(slot, q)}`;
+}
+
+/** The parts of an open question, with the slot's labels and points. */
+function partsText(slot: BlueprintSlot, q: WrittenQuestion): string {
+  if (!slot.parts || !q.parts) return "";
+  return "\n\n" + q.parts.map((p, i) => `${p.label} (${slot.parts![i]!.points} points) ${p.prompt_md}`).join("\n\n");
+}
+
+function judgeUser(slot: BlueprintSlot, q: WrittenQuestion, solved: string): string {
+  return `Question (${slot.type.replace(/_/g, " ")}):\n\n${questionText(q)}${partsText(slot, q)}\n\n<reference_solution>\n${q.reference_solution_md}\n</reference_solution>\n\n<solver_answer>\n${solved}\n</solver_answer>`;
+}
+
+function conflictReason(conflicts: z.infer<typeof OpenAgreementSchema>["conflicts"]): string {
+  const shown = conflicts.slice(0, 2).map((c) => `${c.part ?? "answer"}: key says ${c.key_says}; solver says ${c.solver_says}`);
+  return `an independent solver disagreed with the reference solution — ${shown.join("; ")}`;
 }
 
 /**
@@ -198,7 +277,12 @@ export async function writeExam(blueprint: Blueprint, context: WriteContext, dep
       return err(`question ${slot.number} is ${slot.type}, which the style does not describe`, 400);
     }
   }
-  const [writePrompt, solvePrompt] = await Promise.all([loadPrompt("write-question"), loadPrompt("solve-question")]);
+  const [writePrompt, solvePrompt, openPrompt, judgePrompt] = await Promise.all([
+    loadPrompt("write-question", 2),
+    loadPrompt("solve-question"),
+    loadPrompt("solve-open"),
+    loadPrompt("compare-open"),
+  ]);
   const targets = keyTargets(blueprint, context.style);
   const fixed = [
     ...context.avoid.map((text, i) => ({ label: `text to avoid ${i + 1}`, text })),
@@ -206,24 +290,36 @@ export async function writeExam(blueprint: Blueprint, context: WriteContext, dep
   ];
   const acceptedTexts: { label: string; text: string }[] = [];
   let failed = false;
+  const finishAll = context.finishAllSlots === true;
+  /** Why each failed slot failed, in slot order, for the error naming every failure. */
+  const reasons = new Map<number, { reason: string; status: number }>();
+  const fail = <T,>(slot: BlueprintSlot, reason: string, status: number, legacy: string): Result<T> => {
+    if (!finishAll) failed = true;
+    reasons.set(slot.number, { reason, status });
+    context.onSlotFailed?.(slot.number, reason);
+    return err(finishAll ? `question ${slot.number}: ${reason}` : legacy, status);
+  };
 
   const results = await mapLimit(blueprint.slots, CONCURRENCY, async (slot): Promise<Result<Accepted>> => {
     let rejection: { attempt: number; reason: string } | null = null;
+    const round = context.rounds?.[slot.number] ?? 1;
+    const chunkIds = slotChunkIds(slot, context, round);
+    const section = blueprint.sections.find((x) => x.id === slot.section_id)?.title ?? slot.section_id;
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       if (failed) return err("stopped because another question failed", STOPPED);
       const written = await deps.llm.structured({
         role: "write",
         model: deps.models.write.model,
         temperature: deps.models.write.temperature,
-        system: writerSystem(writePrompt, slot, context, targets.get(slot.number)),
-        user: [{ type: "text", text: writerUser(slot, context, blueprint.general_knowledge, rejection) }],
+        system: writerSystem(writePrompt, slot, context, targets.get(slot.number), section),
+        user: [{ type: "text", text: writerUser(slot, chunkIds, round, context, blueprint.general_knowledge, rejection) }],
         schema: WrittenQuestionSchema,
         schema_name: "written_question",
         prompt_version: writePrompt.version,
       });
       if (written.error !== null) {
-        failed = true;
-        return err(`question ${slot.number}: the writer call failed: ${written.error}`, written.status);
+        const reason = `the writer call failed: ${written.error}`;
+        return fail(slot, reason, written.status, `question ${slot.number}: ${reason}`);
       }
       const q = written.data.value;
 
@@ -234,48 +330,82 @@ export async function writeExam(blueprint: Blueprint, context: WriteContext, dep
           model: deps.models.solve.model,
           temperature: deps.models.solve.temperature,
           system: solvePrompt.text,
-          user: [{ type: "text", text: solverUser(slot, q, context) }],
+          user: [{ type: "text", text: solverUser(slot, chunkIds, q, context) }],
           schema: SolvedQuestionSchema,
           schema_name: "solved_question",
           prompt_version: solvePrompt.version,
         });
         if (solved.error !== null) {
-          failed = true;
-          return err(`question ${slot.number}: the solver call failed: ${solved.error}`, solved.status);
+          const why = `the solver call failed: ${solved.error}`;
+          return fail(slot, why, solved.status, `question ${slot.number}: ${why}`);
         }
         reason = checkAgreement(q, solved.data.value);
+      }
+      if (reason === null && OPEN_TYPES.has(slot.type)) {
+        const solved = await deps.llm.structured({
+          role: "solve",
+          model: deps.models.solve.model,
+          temperature: deps.models.solve.temperature,
+          system: openPrompt.text,
+          user: [{ type: "text", text: solverUser(slot, chunkIds, q, context) }],
+          schema: SolvedOpenSchema,
+          schema_name: "solved_open",
+          prompt_version: openPrompt.version,
+        });
+        if (solved.error !== null) {
+          const why = `the solver call failed: ${solved.error}`;
+          return fail(slot, why, solved.status, `question ${slot.number}: ${why}`);
+        }
+        const judged = await deps.llm.structured({
+          role: "judge",
+          model: deps.models.judge.model,
+          temperature: deps.models.judge.temperature,
+          system: judgePrompt.text,
+          user: [{ type: "text", text: judgeUser(slot, q, solved.data.value.answer_md) }],
+          schema: OpenAgreementSchema,
+          schema_name: "open_agreement",
+          prompt_version: judgePrompt.version,
+        });
+        if (judged.error !== null) {
+          const why = `the judge call failed: ${judged.error}`;
+          return fail(slot, why, judged.status, `question ${slot.number}: ${why}`);
+        }
+        if (judged.data.value.conflicts.length > 0) reason = conflictReason(judged.data.value.conflicts);
       }
       // Accepted questions of this exam are compared at acceptance time, so a near-duplicate written in parallel is still caught.
       if (reason === null) reason = nearDuplicate(q, acceptedTexts);
       if (reason === null) {
         acceptedTexts.push({ label: `question ${slot.number} of this test`, text: questionText(q) });
-        return ok({ slot, question: q, attempts: attempt });
+        return ok({ slot, question: q, attempts: attempt, chunkIds });
       }
       rejection = { attempt: attempt + 1, reason };
     }
-    failed = true;
-    return err(`question ${slot.number} failed verification ${MAX_ATTEMPTS} times: ${rejection!.reason}`, 422);
+    return fail(slot, rejection!.reason, 422, `question ${slot.number} failed verification ${MAX_ATTEMPTS} times: ${rejection!.reason}`);
   });
 
   const failures = results.filter((r) => r.error !== null);
+  if (failures.length > 0 && finishAll) {
+    const all = failures.filter((r) => r.status !== STOPPED);
+    return err(all.map((r) => r.error!).join("; "), all.some((r) => r.status === 422) ? 422 : all[0]!.status!);
+  }
   if (failures.length > 0) {
     const first = failures.find((r) => r.status !== STOPPED) ?? failures[0]!;
     return err(first.error!, first.status!);
   }
   const accepted = results.map((r) => r.data!);
 
-  const questions: ExamQuestion[] = accepted.map(({ slot, question }) => ({
+  const questions: ExamQuestion[] = accepted.map(({ slot, question, chunkIds }) => ({
     number: slot.number,
     section_id: slot.section_id,
     type: slot.type,
     prompt_md: question.prompt_md,
     options: CHOICE_TYPES.has(slot.type) ? question.options : null,
     matching: slot.type === "matching" ? question.matching : null,
-    parts: null,
+    parts: slot.parts ? slot.parts.map((p, i) => ({ label: p.label, prompt_md: question.parts![i]!.prompt_md, points: p.points })) : null,
     points: slot.points,
     answer_space: context.style.question_types.find((t) => t.question_type === slot.type)!.answer_space,
     topic_id: slot.topic_id,
-    source_chunk_ids: slot.chunk_ids,
+    source_chunk_ids: chunkIds,
   }));
   const id = "ex-" + shortHash(`${blueprint.id}\n${questions.map((q) => questionText(q)).join("\n")}`);
   const exam = ExamSchema.safeParse({
