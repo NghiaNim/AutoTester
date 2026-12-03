@@ -30,7 +30,7 @@ describe.skipIf(chromePath() === null)("the slice, offline", () => {
         image_text: { text: "The Pacific Ring of Fire is a belt of volcanoes and earthquakes around the Pacific plate.", has_content: true },
         topic_map: (request) => {
           const ids = [...new Set(llm.textOf(request).match(/\b[0-9a-f]{8}-\d+\b/g) ?? [])];
-          return { topics: [{ name: "Continental drift", weight: 2, chunk_ids: ids.slice(0, 5) }, { name: "Plate boundaries", weight: 1, chunk_ids: ids.slice(5) }] };
+          return { units: [{ name: "Plate tectonics", topics: [{ name: "Continental drift", weight: 2, chunk_ids: ids.slice(0, 5) }, { name: "Plate boundaries", weight: 1, chunk_ids: ids.slice(5) }] }] };
         },
         written_question: (request) => {
           const target = /correct answer is option ([A-D])/.exec(llm.textOf(request))?.[1] ?? "A";

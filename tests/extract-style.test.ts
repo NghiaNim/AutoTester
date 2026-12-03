@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { extractStyle } from "@/lib/pipeline";
 import { StyleProfileSchema } from "@/lib/schemas";
 import { fakeDeps, fakeLlm } from "./helpers/fake-llm";
+import { makePdf } from "./helpers/make-pdf";
 
 const pack = (...p: string[]) => path.join(import.meta.dirname, "..", "fixtures", "packs", "mc-quiz", ...p);
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -36,6 +37,17 @@ describe("extractStyle", () => {
     expect(text).toContain("1. Which organelle is the primary site of ATP production in eukaryotic cells?");
   });
 
+  it("reads option labels printed with punctuation as bare labels", async () => {
+    const base = await draft();
+    const question_types = base.question_types.map((t: { options: { count: number; labels: string[] } | null }) =>
+      t.options && t.options.labels[0] === "A" ? { ...t, options: { ...t.options, labels: t.options.labels.map((l: string) => `${l}.`) } } : t,
+    );
+    const llm = fakeLlm({ style_profile: { ...base, question_types } });
+    const result = await extractStyle([await docx("quiz-3-cell-structure.docx")], fakeDeps(llm));
+    expect(result.error).toBeNull();
+    expect(result.data!.question_types.find((t) => t.options?.labels.includes("B"))!.options!.labels).toEqual(["A", "B", "C", "D"]);
+  });
+
   it("sets an estimated total to the sum of the section points", async () => {
     const llm = fakeLlm({ style_profile: await draft({ total_points: { value: 99, provenance: "estimated" } }) });
     const result = await extractStyle([await docx("quiz-3-cell-structure.docx")], fakeDeps(llm));
@@ -60,10 +72,10 @@ describe("extractStyle", () => {
     expect(llm.textOf(llm.requests[0]!)).toContain("Sample 1: page-1.png");
   });
 
-  it("says PDF samples are not supported yet", async () => {
+  it("returns an error naming a corrupt PDF sample", async () => {
     const result = await extractStyle([{ name: "midterm.pdf", mime: "application/pdf", bytes: new Uint8Array([37, 80, 68, 70]) }], fakeDeps(fakeLlm({})));
-    expect(result).toMatchObject({ status: 415 });
-    expect(result.error).toMatch(/PDF samples are not supported yet/);
+    expect(result).toMatchObject({ status: 422 });
+    expect(result.error).toMatch(/midterm\.pdf/);
   });
 
   it("refuses a sample with no readable text and names it", async () => {
@@ -162,5 +174,26 @@ describe("extractStyle v2", () => {
     const result = await extractStyle([await docx("quiz-3-cell-structure.docx")], fakeDeps(llm));
     expect(result).toMatchObject({ status: 502 });
     expect(result.error).toMatch(/parts must add up/);
+  });
+
+  it("a PDF sample is sent as a file part after its header", async () => {
+    const bytes = await makePdf(["Question 1", "Question 2"]);
+    const llm = fakeLlm({ style_profile: await draft() });
+    const result = await extractStyle([{ name: "midterm.pdf", mime: "application/pdf", bytes }], fakeDeps(llm));
+    expect(result.error).toBeNull();
+    const parts = llm.requests[0]!.user;
+    expect(parts).toHaveLength(2);
+    expect(parts[0]).toEqual({ type: "text", text: "Sample 1: midterm.pdf" });
+    expect(parts[1]).toMatchObject({ type: "file", filename: "midterm.pdf" });
+    expect((parts[1] as { data_url: string }).data_url).toBe(`data:application/pdf;base64,${Buffer.from(bytes).toString("base64")}`);
+  });
+
+  it("a sample PDF over 40 pages is refused with status 413", async () => {
+    const bytes = await makePdf(Array.from({ length: 41 }, (_, i) => `Page ${i + 1}`));
+    const llm = fakeLlm({});
+    const result = await extractStyle([{ name: "long-exam.pdf", mime: "application/pdf", bytes }], fakeDeps(llm));
+    expect(result).toMatchObject({ status: 413 });
+    expect(result.error).toBe("long-exam.pdf has 41 pages; past exams over 40 pages are not supported yet");
+    expect(llm.requests).toHaveLength(0);
   });
 });

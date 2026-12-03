@@ -19,7 +19,7 @@ export function fakeLlm(replies: Record<string, FakeReply>): FakeLlm {
   const served: Record<string, number> = {};
   return {
     requests,
-    textOf: (request) => [request.system, ...request.user.map((p) => (p.type === "text" ? p.text : "[image]"))].join("\n"),
+    textOf: (request) => [request.system, ...request.user.map((p) => (p.type === "text" ? p.text : p.type === "file" ? `[file ${p.filename}]` : "[image]"))].join("\n"),
     spend: () => ({ total_usd: 0, calls: requests.length, cached_calls: 0, by_role: {} }),
     async structured<T>(request: StructuredRequest<T>) {
       requests.push(request as StructuredRequest<unknown>);

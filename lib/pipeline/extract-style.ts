@@ -3,6 +3,7 @@ import { z } from "zod";
 import { MIN_SOURCE_WORDS, wordCount } from "@/lib/extract/chunk";
 import { VISION_MIMES } from "@/lib/extract/image-text";
 import { docxParagraphs } from "@/lib/extract/office";
+import { pdfPageCount } from "@/lib/extract/pdf";
 import type { ChatPart } from "@/lib/openrouter/client";
 import { loadPrompt } from "@/lib/prompts/load";
 import { StyleProfileDraftSchema, StyleProfileSchema, sectionPoints } from "@/lib/schemas";
@@ -11,12 +12,27 @@ import { Result, err, ok } from "@/lib/utils/result";
 import type { InputFile, PipelineDeps } from "./types";
 
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const MAX_SAMPLE_PDF_PAGES = 40;
+/** "A.", "(B)" and "C)" are printed forms of the labels A, B and C; the renderer adds its own punctuation. */
+const bareLabel = (label: string) => label.trim().replace(/^[([]\s*/, "").replace(/\s*[)\].:]+$/, "") || label;
 const round = (n: number) => Math.round(n * 1e6) / 1e6;
 
 async function samplePart(sample: InputFile, header: string): Promise<Result<ChatPart[]>> {
   const mime = sample.mime.toLowerCase();
   const ext = path.extname(sample.name).toLowerCase();
-  if (mime === "application/pdf" || ext === ".pdf") return err(`${sample.name}: PDF samples are not supported yet (M2)`, 415);
+  if (mime === "application/pdf" || ext === ".pdf") {
+    let pages: number;
+    try {
+      pages = await pdfPageCount(sample.bytes);
+    } catch (e) {
+      return err(`${sample.name} could not be read as a PDF: ${e instanceof Error ? e.message : String(e)}`, 422);
+    }
+    if (pages > MAX_SAMPLE_PDF_PAGES) return err(`${sample.name} has ${pages} pages; past exams over ${MAX_SAMPLE_PDF_PAGES} pages are not supported yet`, 413);
+    return ok([
+      { type: "text", text: header },
+      { type: "file", filename: sample.name, data_url: `data:application/pdf;base64,${Buffer.from(sample.bytes).toString("base64")}` },
+    ]);
+  }
   if (mime === DOCX_MIME || ext === ".docx") {
     let paragraphs: string[];
     try {
@@ -78,6 +94,7 @@ export async function extractStyle(samples: InputFile[], deps: PipelineDeps): Pr
 
   const parsed = StyleProfileSchema.safeParse({
     ...draft,
+    question_types: draft.question_types.map((t) => (t.options ? { ...t, options: { ...t.options, labels: t.options.labels.map(bareLabel) } } : t)),
     schema_version: 2,
     total_points,
     disagreements,

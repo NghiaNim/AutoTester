@@ -17,6 +17,8 @@ describe("answer matching helpers", () => {
 
   it("reads an option label written in the usual ways", () => {
     const labels = ["A", "B", "C", "D"];
+    expect(matchOptionLabel("B", ["A.", "B.", "C."])).toBe("B.");
+    expect(matchOptionLabel("(c)", ["(A)", "(B)", "(C)"])).toBe("(C)");
     expect(matchOptionLabel("B", labels)).toBe("B");
     expect(matchOptionLabel("b.", labels)).toBe("B");
     expect(matchOptionLabel("(c)", labels)).toBe("C");

@@ -178,3 +178,37 @@ describe("OpenRouter client", () => {
     expect(second.waits).toEqual([60000]);
   });
 });
+
+describe("OpenRouter client: file parts", () => {
+  const withFile = {
+    ...request,
+    user: [
+      { type: "text" as const, text: "Read this." },
+      { type: "file" as const, filename: "deck.pdf", data_url: "data:application/pdf;base64,JVBERg==" },
+    ],
+  };
+
+  it("a file part is sent as an OpenRouter file with the native PDF engine", async () => {
+    const { impl, calls } = fakeFetch([good]);
+    const result = await createOpenRouterClient({ apiKey: "k", fetchImpl: impl }).structured(withFile);
+    expect(result.error).toBeNull();
+    const body = calls[0]!.body as { messages: { content: unknown[] }[]; plugins?: unknown };
+    expect(body.messages[1]!.content[1]).toEqual({ type: "file", file: { filename: "deck.pdf", file_data: "data:application/pdf;base64,JVBERg==" } });
+    expect(body.plugins).toEqual([{ id: "file-parser", pdf: { engine: "native" } }]);
+  });
+
+  it("a request without files has no plugins", async () => {
+    const { impl, calls } = fakeFetch([good]);
+    await createOpenRouterClient({ apiKey: "k", fetchImpl: impl }).structured(request);
+    expect(calls[0]!.body).not.toHaveProperty("plugins");
+  });
+
+  it("sends tagged unions as anyOf, which every provider accepts", async () => {
+    const { impl, calls } = fakeFetch([{ content: '{"v":{"kind":"a"}}' }]);
+    const union = z.object({ v: z.discriminatedUnion("kind", [z.object({ kind: z.literal("a") }), z.object({ kind: z.literal("b") })]) });
+    await createOpenRouterClient({ apiKey: "k", fetchImpl: impl }).structured({ ...request, schema: union });
+    const sent = JSON.stringify((calls[0]!.body as { response_format: unknown }).response_format);
+    expect(sent).toContain("anyOf");
+    expect(sent).not.toContain("oneOf");
+  });
+});
