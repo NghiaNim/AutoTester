@@ -95,6 +95,35 @@ describe("readPdfPages", () => {
     expect(firstText).not.toMatch(/previous answer/);
   });
 
+  it("accepts a range whose pages come back numbered absolutely", async () => {
+    const bytes = await makePdf(labels(40));
+    let n = 0;
+    const fake = fakeLlm({
+      pdf_pages: () => {
+        const range = n++;
+        return { pages: Array.from({ length: 20 }, (_, i) => ({ page: range === 1 ? 21 + i : 1 + i, text: `r${range} ${i + 1}` })) };
+      },
+    });
+    const result = await readPdfPages({ name: "deck.pdf", mime: "application/pdf", bytes }, fakeDeps(fake));
+    expect(result.error).toBeNull();
+    expect(result.data!.map((p) => p.page)).toEqual(Array.from({ length: 40 }, (_, i) => i + 1));
+    expect(result.data![20]).toEqual({ page: 21, text: "r1 1" });
+    expect(fake.requests).toHaveLength(2);
+  });
+
+  it("the retry names repeated pages when none are missing", async () => {
+    const bytes = await makePdf(labels(3));
+    const fake = fakeLlm({
+      pdf_pages: [{ pages: [1, 2, 3, 3].map((page) => ({ page, text: "t" })) }, { pages: [1, 2, 3].map((page) => ({ page, text: "t" })) }],
+    });
+    const result = await readPdfPages({ name: "deck.pdf", mime: "application/pdf", bytes }, fakeDeps(fake));
+    expect(result.error).toBeNull();
+    expect(fake.requests).toHaveLength(2);
+    const retryText = fake.requests[1]!.user.map((p) => (p.type === "text" ? p.text : "")).join("\n");
+    expect(retryText).toMatch(/The previous answer repeated or misnumbered a page\./);
+    expect(retryText).not.toMatch(/missing pages/);
+  });
+
   it("a corrupt PDF fails with status 422 naming the file", async () => {
     const fake = fakeLlm({});
     const result = await readPdfPages({ name: "broken.pdf", mime: "application/pdf", bytes: new Uint8Array([37, 80, 68, 70, 1, 2, 3]) }, fakeDeps(fake));
