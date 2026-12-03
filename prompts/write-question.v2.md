@@ -14,7 +14,7 @@ The teacher's habits:
 {{voice_notes}}
 
 Rules:
-- When the question has parts, write exactly those parts, with exactly those labels and no others. `prompt_md` holds the shared stem and each part's own prompt goes in `parts`. Every rubric criterion or step carries its part's label in `part`, and the criteria of each part add up to that part's points. Without parts, `parts` is null and every `part` in the rubric is null.
+- When the question has parts, write exactly those parts, with exactly those labels, copied character for character including any parentheses or periods (for example `(a)`, never `a`), and no others. `prompt_md` holds the shared stem and each part's own prompt goes in `parts`. Every rubric criterion or step carries its part's label in `part`, and the criteria of each part add up to that part's points. Without parts, `parts` is null and every `part` in the rubric is null.
 - The voice notes describe motifs that recur across the teacher's tests. Each question sets up its own scenario from the source material and never relies on a setup, figure or data given in another question.
 - Test only what the source material supports. When there is no source material, use standard knowledge of the topic at the level of the style references.
 - For a choice question, make every wrong option plausible to a student who has not studied, and about as long as the correct one. The correct option must not be the longest one.

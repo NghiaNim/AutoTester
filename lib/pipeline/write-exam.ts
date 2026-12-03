@@ -202,7 +202,7 @@ function writerSystem(prompt: Prompt, slot: BlueprintSlot, context: WriteContext
     topic,
     section,
     parts: slot.parts
-      ? `write exactly these parts: ${slot.parts.map((p) => `${p.label} ${p.points} points`).join(", ")}; each part's rubric criteria carry its label in \`part\` and add up to its points`
+      ? `write exactly these parts: ${slot.parts.map((p) => `${JSON.stringify(p.label)} ${p.points} points`).join(", ")}; copy each label exactly as quoted; each part's rubric criteria carry its label in \`part\` and add up to its points`
       : "none (the question has no parts)",
     stem_words: typeStyle ? `${typeStyle.stem_words.min} to ${typeStyle.stem_words.max}` : "a typical number of",
     options,
