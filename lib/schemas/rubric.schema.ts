@@ -14,12 +14,14 @@ export const CriterionSchema = z.object({
   name: z.string().min(1),
   description: z.string(),
   points: z.number().positive(),
+  part: z.string().min(1).nullable(),
   levels: z.array(CriterionLevelSchema).length(4),
 });
 
 export const StepMarkSchema = z.object({
   description: z.string().min(1),
   points: z.number().positive(),
+  part: z.string().min(1).nullable(),
 });
 
 export const RubricSchema = z.discriminatedUnion("kind", [

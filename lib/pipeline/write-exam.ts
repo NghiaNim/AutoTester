@@ -264,7 +264,6 @@ export async function writeExam(blueprint: Blueprint, context: WriteContext, dep
   }
   const accepted = results.map((r) => r.data!);
 
-  const usedSections = new Set(blueprint.slots.map((s) => s.section_id));
   const questions: ExamQuestion[] = accepted.map(({ slot, question }) => ({
     number: slot.number,
     section_id: slot.section_id,
@@ -272,6 +271,7 @@ export async function writeExam(blueprint: Blueprint, context: WriteContext, dep
     prompt_md: question.prompt_md,
     options: CHOICE_TYPES.has(slot.type) ? question.options : null,
     matching: slot.type === "matching" ? question.matching : null,
+    parts: null,
     points: slot.points,
     answer_space: context.style.question_types.find((t) => t.question_type === slot.type)!.answer_space,
     topic_id: slot.topic_id,
@@ -285,8 +285,9 @@ export async function writeExam(blueprint: Blueprint, context: WriteContext, dep
     version: blueprint.version,
     general_knowledge: blueprint.general_knowledge,
     time_limit_minutes: blueprint.time_limit_minutes,
+    general_instructions: context.style.general_instructions,
     total_points: questions.reduce((sum, q) => sum + q.points, 0),
-    sections: context.style.sections.filter((s) => usedSections.has(s.id)).map(({ id, title, instructions }) => ({ id, title, instructions })),
+    sections: blueprint.sections,
     questions,
   });
   if (!exam.success) return err(`writeExam assembled an invalid exam: ${z.prettifyError(exam.error)}`, 500);

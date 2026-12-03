@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PartPointsSchema } from "./style-profile.schema";
 import { DifficultySchema, QuestionTypeSchema } from "./common.schema";
 
 export const BlueprintSlotSchema = z.object({
@@ -9,6 +10,7 @@ export const BlueprintSlotSchema = z.object({
   difficulty: DifficultySchema,
   topic_id: z.string().min(1),
   chunk_ids: z.array(z.string()),
+  parts: z.array(PartPointsSchema).min(2).nullable(),
 });
 
 export const BlueprintSchema = z
@@ -20,6 +22,7 @@ export const BlueprintSchema = z
     version: z.number().int().positive(),
     general_knowledge: z.boolean(),
     time_limit_minutes: z.number().positive(),
+    sections: z.array(z.object({ id: z.string().min(1), title: z.string(), instructions: z.string() })).min(1),
     slots: z.array(BlueprintSlotSchema).min(1),
   })
   .superRefine((bp, ctx) => {

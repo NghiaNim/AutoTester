@@ -13,6 +13,7 @@ export const MaterialTopicSchema = z.object({
   weight: z.number().min(0),
   chunk_ids: z.array(z.string()),
   excluded: z.boolean(),
+  unit: z.string().min(1),
 });
 
 export const MaterialSetSchema = z

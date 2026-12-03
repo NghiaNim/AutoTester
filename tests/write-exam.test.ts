@@ -12,8 +12,8 @@ const style: StyleProfile = StyleProfileSchema.parse({
   ...gold,
   sections: [
     ...gold.sections,
-    { id: "s2", title: "Part B", instructions: "", question_type: "short_answer", count: 1, points_per_question: [5] },
-    { id: "s3", title: "Part C", instructions: "", question_type: "numeric", count: 1, points_per_question: [2] },
+    { id: "s2", basis: "format", title_template: "Part B", instructions: "", questions: [{ type: "short_answer", points: 5, parts: null }] },
+    { id: "s3", basis: "format", title_template: "Part C", instructions: "", questions: [{ type: "numeric", points: 2, parts: null }] },
   ],
   question_types: [
     ...gold.question_types,
@@ -37,7 +37,7 @@ const materials: MaterialSet = {
   schema_version: 1,
   id: "ms-test",
   chunks: FACTS.map((text, i) => ({ id: `c${i + 1}`, text, source: { kind: "file", file: "deck.pptx", page: null, slide: i + 1 } })),
-  topics: FACTS.map((fact, i) => ({ id: `t${i + 1}`, name: `Topic ${i + 1}`, weight: 1, chunk_ids: [`c${i + 1}`], excluded: false })),
+  topics: FACTS.map((fact, i) => ({ id: `t${i + 1}`, name: `Topic ${i + 1}`, weight: 1, chunk_ids: [`c${i + 1}`], excluded: false, unit: "Materials" })),
   topic_list_only: false,
 };
 
@@ -50,7 +50,8 @@ function blueprint(slots: Partial<BlueprintSlot>[]): Blueprint {
     version: 1,
     general_knowledge: false,
     time_limit_minutes: 25,
-    slots: slots.map((s, i) => ({ number: i + 1, section_id: "s1", type: "multiple_choice", points: 1, difficulty: "recall", topic_id: `t${i + 1}`, chunk_ids: [`c${i + 1}`], ...s })),
+    sections: style.sections.map((s) => ({ id: s.id, title: s.title_template, instructions: s.instructions })),
+    slots: slots.map((s, i) => ({ number: i + 1, section_id: "s1", type: "multiple_choice", points: 1, parts: null, difficulty: "recall", topic_id: `t${i + 1}`, chunk_ids: [`c${i + 1}`], ...s })),
   };
 }
 
@@ -163,7 +164,7 @@ describe("writeExam", () => {
   });
 
   it("needs a rubric for an open question and does not send it to the solver", async () => {
-    const rubric = { kind: "steps", steps: [{ description: "Names ATP", points: 2 }, { description: "Names respiration", points: 3 }] };
+    const rubric = { kind: "steps", steps: [{ description: "Names ATP", points: 2, part: null }, { description: "Names respiration", points: 3, part: null }] };
     const open = { prompt_md: "Explain how mitochondria supply energy to the cell.", options: null, matching: null, answer: { kind: "open" }, reference_solution_md: "REFSOL", common_mistakes: [] };
     const llm = fakeLlm({ written_question: [{ ...open, rubric: null }, { ...open, rubric }] });
     const result = await writeExam(blueprint([{ section_id: "s2", type: "short_answer", points: 5 }]), context, fakeDeps(llm));

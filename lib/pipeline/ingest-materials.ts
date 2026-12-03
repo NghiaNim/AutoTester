@@ -155,6 +155,7 @@ async function mapTopics(chunks: MaterialChunk[], hints: string[], deps: Pipelin
       weight: total > 0 ? t.weight / total : 1 / kept.length,
       chunk_ids: t.chunk_ids,
       excluded: false,
+      unit: "Materials",
     })),
   );
 }
@@ -197,7 +198,7 @@ export async function ingestMaterials(inputs: MaterialInput[], deps: PipelineDep
   }
 
   if (chunks.length === 0) {
-    const topics = hints.map((name, i): MaterialTopic => ({ id: `t${i + 1}`, name, weight: 1, chunk_ids: [], excluded: false }));
+    const topics = hints.map((name, i): MaterialTopic => ({ id: `t${i + 1}`, name, weight: 1, chunk_ids: [], excluded: false, unit: name }));
     return finish({ schema_version: 1, id: setId([], topics), chunks: [], topics, topic_list_only: true });
   }
 

@@ -34,7 +34,7 @@ describe("style packs", () => {
       it("has a gold profile whose stated total matches its sections", () => {
         expect(styleSectionPointsSum(pack.style)).toBe(pack.style.total_points.value);
         expect(styleQuestionCount(pack.style)).toBeGreaterThan(0);
-        expect(pack.style.sections.map((s) => s.question_type)).toEqual(expect.arrayContaining(pack.manifest.covers));
+        expect(pack.style.sections.flatMap((s) => s.questions.map((q) => q.type))).toEqual(expect.arrayContaining(pack.manifest.covers));
       });
 
       it("has every listed file", async () => {

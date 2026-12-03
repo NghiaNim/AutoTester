@@ -12,6 +12,7 @@ const question = (overrides: Partial<ExamQuestion> = {}): ExamQuestion => ({
   prompt_md: "Which organelle makes ATP?",
   options: ["A", "B", "C", "D"].map((label) => ({ label, text_md: `Option ${label}` })),
   matching: null,
+  parts: null,
   points: 2,
   answer_space: { kind: "mark_option", lines: 0 },
   topic_id: "t1",
@@ -68,8 +69,8 @@ describe("gradeAttempt", () => {
   const rubric = {
     kind: "criteria" as const,
     criteria: [
-      { name: "Names the product", description: "ATP", points: 5, levels: (["Excellent", "Good", "Developing", "Beginning"] as const).map((name, i) => ({ name, description: name, percentage: 100 - 25 * i })) },
-      { name: "Explains the process", description: "Respiration", points: 5, levels: (["Excellent", "Good", "Developing", "Beginning"] as const).map((name, i) => ({ name, description: name, percentage: 100 - 25 * i })) },
+      { name: "Names the product", description: "ATP", points: 5, part: null, levels: (["Excellent", "Good", "Developing", "Beginning"] as const).map((name, i) => ({ name, description: name, percentage: 100 - 25 * i })) },
+      { name: "Explains the process", description: "Respiration", points: 5, part: null, levels: (["Excellent", "Good", "Developing", "Beginning"] as const).map((name, i) => ({ name, description: name, percentage: 100 - 25 * i })) },
     ],
   };
 
@@ -80,6 +81,7 @@ describe("gradeAttempt", () => {
     version: 1,
     general_knowledge: false,
     time_limit_minutes: 30,
+    general_instructions: "",
     total_points: 7,
     sections: [{ id: "s1", title: "", instructions: "" }],
     questions: [

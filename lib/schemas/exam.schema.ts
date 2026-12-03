@@ -15,6 +15,10 @@ export const ExamQuestionSchema = z.object({
   matching: z
     .object({ left: z.array(ExamOptionSchema).min(2), right: z.array(ExamOptionSchema).min(2) })
     .nullable(),
+  parts: z
+    .array(z.object({ label: z.string().min(1), prompt_md: z.string().min(1), points: z.number().positive() }))
+    .min(2)
+    .nullable(),
   points: z.number().positive(),
   answer_space: AnswerSpaceSchema,
   topic_id: z.string().min(1),
@@ -62,6 +66,7 @@ const examShape = {
   version: z.number().int().positive(),
   general_knowledge: z.boolean().describe("True when written from a topic list instead of the user's materials"),
   time_limit_minutes: z.number().positive(),
+  general_instructions: z.string(),
   total_points: z.number().positive(),
   sections: z.array(ExamSectionSchema).min(1),
   questions: z.array(ExamQuestionSchema).min(1),
@@ -70,7 +75,7 @@ const examShape = {
 type ExamCore = {
   total_points: number;
   sections: { id: string }[];
-  questions: { number: number; section_id: string; type: string; points: number; options: unknown[] | null; matching: unknown | null }[];
+  questions: { number: number; section_id: string; type: string; points: number; parts: { points: number }[] | null; options: unknown[] | null; matching: unknown | null }[];
 };
 
 function checkExam(exam: ExamCore, ctx: z.RefinementCtx): void {
@@ -81,6 +86,9 @@ function checkExam(exam: ExamCore, ctx: z.RefinementCtx): void {
     }
     if (!sectionIds.has(q.section_id)) {
       ctx.addIssue({ code: "custom", message: `unknown section ${q.section_id}`, path: ["questions", i, "section_id"] });
+    }
+    if (q.parts !== null && Math.abs(q.parts.reduce((t, p) => t + p.points, 0) - q.points) > 1e-9) {
+      ctx.addIssue({ code: "custom", message: "a question's parts must add up to its points", path: ["questions", i, "parts"] });
     }
     const needsOptions = q.type === "multiple_choice" || q.type === "true_false";
     if (needsOptions !== (q.options !== null)) {

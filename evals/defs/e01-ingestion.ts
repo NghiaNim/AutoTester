@@ -89,7 +89,7 @@ export const e01: EvalDef = {
         else failures.push(`bad source ${source.id} was accepted (${source.why})`);
       }
 
-      const empty = { schema_version: 1, id: "empty", chunks: [], topics: [{ id: "t1", name: "Anything", weight: 1, chunk_ids: [], excluded: false }], topic_list_only: false } as MaterialSet;
+      const empty = { schema_version: 1, id: "empty", chunks: [], topics: [{ id: "t1", name: "Anything", weight: 1, chunk_ids: [], excluded: false, unit: "Materials" }], topic_list_only: false } as MaterialSet;
       const style = ctx.packs[0]?.style;
       if (!style) throw new Blocked("fixtures_missing", "no style packs found under fixtures/packs");
       const plan = planExam(style, empty, { version: 1, seed: "empty" });

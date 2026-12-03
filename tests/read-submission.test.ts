@@ -18,7 +18,7 @@ function renderedExam(): RenderedExam {
     total_points: 8,
     questions: [
       ...base.questions,
-      { number: 6, section_id: "s1", type: "short_answer", prompt_md: "Explain what the mitochondrion does.", options: null, matching: null, points: 3, answer_space: { kind: "lines", lines: 4 }, topic_id: "t1", source_chunk_ids: ["c1"] },
+      { number: 6, section_id: "s1", type: "short_answer", prompt_md: "Explain what the mitochondrion does.", options: null, matching: null, parts: null, points: 3, answer_space: { kind: "lines", lines: 4 }, topic_id: "t1", source_chunk_ids: ["c1"] },
     ],
   };
   const box = { part: null, x: 72, y: 100, width: 400, height: 80 };
@@ -44,7 +44,7 @@ const keyFor = (exam: RenderedExam): AnswerKey => ({
     number: q.number,
     answer: q.options ? { kind: "option", label: "B" } : { kind: "open" },
     reference_solution_md: "It releases energy as ATP. It does so by respiration.",
-    rubric: q.options ? null : { kind: "steps", steps: [{ description: "ATP", points: 3 }] },
+    rubric: q.options ? null : { kind: "steps", steps: [{ description: "ATP", points: 3, part: null }] },
     common_mistakes: [],
   })),
 });

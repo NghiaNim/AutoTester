@@ -29,13 +29,14 @@ describe("planted-fact matching", () => {
 });
 
 const base: StyleProfile = StyleProfileSchema.parse({
-  schema_version: 1,
+  schema_version: 2,
   name: "Quiz",
+  general_instructions: "",
   time_limit: { minutes: 25, provenance: "stated" },
   total_points: { value: 30, provenance: "stated" },
   sections: [
-    { id: "s1", title: "A", instructions: "", question_type: "multiple_choice", count: 20, points_per_question: Array(20).fill(1) },
-    { id: "s2", title: "B", instructions: "", question_type: "short_answer", count: 2, points_per_question: [5, 5] },
+    { id: "s1", basis: "format", title_template: "A", instructions: "", questions: Array.from({ length: 20 }, () => ({ type: "multiple_choice", points: 1, parts: null })) },
+    { id: "s2", basis: "format", title_template: "B", instructions: "", questions: [{ type: "short_answer", points: 5, parts: null }, { type: "short_answer", points: 5, parts: null }] },
   ],
   question_types: [
     { question_type: "multiple_choice", stem_words: { min: 5, max: 20 }, options: { count: 4, labels: ["A", "B", "C", "D"] }, sub_parts: null, answer_space: { kind: "mark_option", lines: 0 }, show_work: false },
@@ -44,7 +45,7 @@ const base: StyleProfile = StyleProfileSchema.parse({
   difficulty_mix: { recall: 1, apply: 0, analyze: 0 },
   voice_notes: [],
   exemplars: [],
-  layout: { paper_size: "letter", columns: 1, numbering: "continuous", number_format: "1.", points_placement: "none" },
+  layout: { paper_size: "letter", columns: 1, numbering: "continuous", number_format: "1.", points_placement: "none", part_points: "none" },
   not_reproduced: [],
   disagreements: [],
   source_samples: [],
@@ -58,7 +59,7 @@ describe("style comparison", () => {
   });
   it("ignores wording differences that are not among the six fields", () => {
     const other = structuredClone(base);
-    other.sections[0]!.title = "Part One";
+    other.sections[0]!.title_template = "Part One";
     other.voice_notes = ["different"];
     expect(compareStyle(base, other).every((f) => f.exact)).toBe(true);
   });
@@ -89,11 +90,11 @@ describe("style comparison", () => {
 
 describe("structure checks", () => {
   const question = (number: number, section_id: string, type: string, points: number) => ({
-    number, section_id, type, points, prompt_md: "Q", options: null, matching: null,
+    number, section_id, type, points, prompt_md: "Q", options: null, matching: null, parts: null,
     answer_space: { kind: "blank", lines: 1 }, topic_id: "t", source_chunk_ids: [],
   });
   const matching = {
-    sections: base.sections.map((s) => ({ id: s.id, title: s.title, instructions: s.instructions })),
+    sections: base.sections.map((s) => ({ id: s.id, title: s.title_template, instructions: s.instructions })),
     questions: [
       ...Array.from({ length: 20 }, (_, i) => question(i + 1, "s1", "multiple_choice", 1)),
       question(21, "s2", "short_answer", 5),

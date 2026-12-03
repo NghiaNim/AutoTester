@@ -5,7 +5,7 @@ import { VISION_MIMES } from "@/lib/extract/image-text";
 import { docxParagraphs } from "@/lib/extract/office";
 import type { ChatPart } from "@/lib/openrouter/client";
 import { loadPrompt } from "@/lib/prompts/load";
-import { StyleProfileDraftSchema, StyleProfileSchema } from "@/lib/schemas";
+import { StyleProfileDraftSchema, StyleProfileSchema, sectionPoints } from "@/lib/schemas";
 import type { StyleProfile } from "@/lib/schemas";
 import { Result, err, ok } from "@/lib/utils/result";
 import type { InputFile, PipelineDeps } from "./types";
@@ -39,7 +39,7 @@ async function samplePart(sample: InputFile, header: string): Promise<Result<Cha
 
 /**
  * Reads the style of past tests in one model call, then fixes what code owns:
- * the schema version, the sample names, and totals (an estimated total is the section sum).
+ * the schema version, the sample names, and totals (an estimated total is the sum of slot points).
  */
 export async function extractStyle(samples: InputFile[], deps: PipelineDeps): Promise<Result<StyleProfile>> {
   if (samples.length === 0) return err("Add at least one sample test", 400);
@@ -51,7 +51,7 @@ export async function extractStyle(samples: InputFile[], deps: PipelineDeps): Pr
     user.push(...part.data);
   }
 
-  const prompt = await loadPrompt("extract-style");
+  const prompt = await loadPrompt("extract-style", 2);
   const { model, temperature } = deps.models.extract;
   const result = await deps.llm.structured({
     role: "extract",
@@ -68,7 +68,7 @@ export async function extractStyle(samples: InputFile[], deps: PipelineDeps): Pr
   const draft = result.data.value;
 
   // Totals are computed in code. The model's own notes on the total are replaced by code's.
-  const sum = round(draft.sections.reduce((total, s) => total + s.points_per_question.reduce((a, b) => a + b, 0), 0));
+  const sum = round(draft.sections.reduce((total, s) => total + sectionPoints(s), 0));
   const disagreements = draft.disagreements.filter((d) => d.field !== "total_points");
   let total_points = draft.total_points;
   if (total_points.provenance === "estimated") total_points = { value: sum, provenance: "estimated" };
@@ -78,7 +78,7 @@ export async function extractStyle(samples: InputFile[], deps: PipelineDeps): Pr
 
   const parsed = StyleProfileSchema.safeParse({
     ...draft,
-    schema_version: 1,
+    schema_version: 2,
     total_points,
     disagreements,
     source_samples: samples.map((s) => s.name),

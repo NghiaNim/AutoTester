@@ -70,11 +70,12 @@ describe("hash helpers", () => {
 
 describe("style profile draft", () => {
   const draft = {
-    schema_version: 1,
+    schema_version: 2,
     name: "Quiz",
+    general_instructions: "",
     time_limit: { minutes: 20, provenance: "stated" },
     total_points: { value: 99, provenance: "estimated" },
-    sections: [{ id: "s1", title: "", instructions: "", question_type: "multiple_choice", count: 2, points_per_question: [1, 1] }],
+    sections: [{ id: "s1", basis: "format", title_template: "", instructions: "", questions: [{ type: "multiple_choice", points: 1, parts: null }, { type: "multiple_choice", points: 1, parts: null }] }],
     question_types: [
       {
         question_type: "multiple_choice",
@@ -88,7 +89,7 @@ describe("style profile draft", () => {
     difficulty_mix: { recall: 1, apply: 0, analyze: 0 },
     voice_notes: [],
     exemplars: [],
-    layout: { paper_size: "letter", columns: 1, numbering: "continuous", number_format: "1.", points_placement: "none" },
+    layout: { paper_size: "letter", columns: 1, numbering: "continuous", number_format: "1.", points_placement: "none", part_points: "none" },
     not_reproduced: [],
     disagreements: [],
     source_samples: [],
