@@ -363,6 +363,17 @@ describe("writeExam", () => {
     expect(result.error).toContain(`question 2: ${reasonOf(2)}; question 3: ${reasonOf(3)}`);
   });
 
+  it("onSlotFailed gets the failing status: 422 for failed checks, the call's status otherwise", async () => {
+    const seen: [number, number | undefined][] = [];
+    const run = async (replies: Parameters<typeof fakeLlm>[0]) => {
+      seen.length = 0;
+      await writeExam(blueprint([{}]), { ...context, finishAllSlots: true, onSlotFailed: (n: number, _r: string, status?: number) => seen.push([n, status]) }, fakeDeps(fakeLlm(replies)));
+      return [...seen];
+    };
+    expect(await run({ written_question: new Error("provider down") })).toEqual([[1, 502]]);
+    expect(await run({ written_question: mc(FACTS[0]!, { answer: { kind: "option", label: "E" } }), solved_question: agree })).toEqual([[1, 422]]);
+  });
+
   it("round 2 for a slot puts `Round 2` in its writer request, so the cache key differs", async () => {
     const run = async (rounds?: Record<number, number>) => {
       const llm = fakeLlm({ written_question: mc(FACTS[0]!), solved_question: agree });

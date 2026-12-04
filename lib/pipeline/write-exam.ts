@@ -19,7 +19,8 @@ export type WriteContext = {
   rounds?: Record<number, number>;
   /** When true, every slot runs to the end even after one fails (study runs). */
   finishAllSlots?: boolean;
-  onSlotFailed?: (number: number, reason: string) => void;
+  /** `status` is the failing Result's status: 422 for a draft that kept failing checks, anything else for an infrastructure failure. */
+  onSlotFailed?: (number: number, reason: string, status?: number) => void;
 };
 
 export type WrittenExam = { exam: Exam; key: AnswerKey; regenerated_questions: number };
@@ -304,7 +305,7 @@ export async function writeExam(blueprint: Blueprint, context: WriteContext, dep
   const finishAll = context.finishAllSlots === true;
   const fail = <T,>(slot: BlueprintSlot, reason: string, status: number, legacy: string): Result<T> => {
     if (!finishAll) failed = true;
-    context.onSlotFailed?.(slot.number, reason);
+    context.onSlotFailed?.(slot.number, reason, status);
     return err(finishAll ? `question ${slot.number}: ${reason}` : legacy, status);
   };
 

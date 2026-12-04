@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { z } from "zod";
@@ -167,6 +167,18 @@ function nextMockNumber(ws: Workspace): number {
   return n;
 }
 
+/** Numbers of every mock that has an exam.json. */
+async function existingMocks(ws: Workspace): Promise<number[]> {
+  if (!existsSync(ws.study)) return [];
+  const names = await readdir(ws.study);
+  return names
+    .map((name) => /^mock-(\d+)$/.exec(name)?.[1])
+    .filter((n): n is string => n !== undefined)
+    .map(Number)
+    .filter((n) => existsSync(path.join(ws.mockDir(n), "exam.json")))
+    .sort((a, b) => a - b);
+}
+
 async function readRounds(file: string): Promise<Result<Record<number, number>>> {
   if (!existsSync(file)) return ok({});
   const rounds = await readJson(file, RoundsSchema, "Delete it to start the failed questions again from round 1.");
@@ -187,7 +199,7 @@ export async function exam(courseDir: string, io: StudyIo, opts: { questions?: n
   const mockDir = ws.mockDir(number);
   const roundsFile = path.join(mockDir, "rounds.json");
   const earlier: string[] = [];
-  for (let n = 1; n < number; n++) {
+  for (const n of await existingMocks(ws)) {
     const prior = await readJson(path.join(ws.mockDir(n), "exam.json"), RenderedExamSchema, `Delete study/mock-${n} if you no longer need it.`);
     if (prior.error !== null) return prior;
     earlier.push(...prior.data.questions.map((q) => q.prompt_md));
@@ -201,7 +213,7 @@ export async function exam(courseDir: string, io: StudyIo, opts: { questions?: n
   await writeFile(path.join(mockDir, "blueprint.json"), pretty(blueprint.data));
 
   const failedRounds = { ...rounds.data };
-  let failed = 0;
+  let bumped = false;
   const written = await step(io, "write questions", () =>
     writeExam(
       blueprint.data,
@@ -211,16 +223,19 @@ export async function exam(courseDir: string, io: StudyIo, opts: { questions?: n
         avoid: [...past.data.samples.flatMap((s) => s.questions), ...earlier],
         rounds: rounds.data,
         finishAllSlots: true,
-        onSlotFailed: (slot, reason) => {
-          failed++;
-          failedRounds[slot] = (rounds.data[slot] ?? 1) + 1;
+        onSlotFailed: (slot, reason, status) => {
+          // Only a draft that kept failing its checks (422) gets a fresh round; a stopped or unreachable service keeps the cached answers.
+          if (status === 422) {
+            failedRounds[slot] = (rounds.data[slot] ?? 1) + 1;
+            bumped = true;
+          }
           io.log(`question ${slot} failed: ${reason} (rerun to try again)`);
         },
       },
       io.deps,
     ),
   );
-  if (failed > 0) await writeFile(roundsFile, pretty(failedRounds));
+  if (bumped) await writeFile(roundsFile, pretty(failedRounds));
   if (written.error !== null) {
     return err(`mock ${number}: ${written.error}. Rerun \`npm run study -- exam <course folder>\` to retry the failed questions; it keeps mock ${number}'s number.`, written.status);
   }
@@ -229,6 +244,8 @@ export async function exam(courseDir: string, io: StudyIo, opts: { questions?: n
   if (rendered.error !== null) {
     return err(`mock ${number}: the questions were written but exam.pdf could not be made: ${rendered.error}. Rerun the same command; the questions come from the saved model answers.`, rendered.status);
   }
+  const cited = new Set(written.data.exam.questions.flatMap((q) => q.source_chunk_ids));
+  await writeFile(path.join(mockDir, "sources.json"), pretty(materials.chunks.filter((c) => cited.has(c.id))));
   await writeFile(path.join(mockDir, "key.json"), pretty(written.data.key));
   await writeFile(path.join(mockDir, "exam.pdf"), rendered.data.pdf);
   await writeFile(path.join(mockDir, "exam.json"), pretty(rendered.data.exam));
@@ -244,14 +261,21 @@ export async function key(courseDir: string, n: number, io: StudyIo): Promise<Re
   const ws = openWorkspace(courseDir);
   const mockDir = ws.mockDir(n);
   const fix = `Run \`npm run study -- exam <course folder>\` to make mock ${n}.`;
-  const loaded = await loadStudy(ws);
-  if (loaded.error !== null) return loaded;
+  const style = await readJson(path.join(ws.study, "style.json"), StyleProfileSchema, PREP_FIRST);
+  if (style.error !== null) return style;
   const mock = await readJson(path.join(mockDir, "exam.json"), RenderedExamSchema, fix);
   if (mock.error !== null) return mock;
   const answers = await readJson(path.join(mockDir, "key.json"), AnswerKeySchema, fix);
   if (answers.error !== null) return answers;
 
-  const printed = await step(io, "render key.pdf", () => renderAnswerKey(mock.data, answers.data, loaded.data.materials.chunks, loaded.data.style.layout));
+  // A mock keeps the sources its questions cite; mocks made before that fall back to the course's materials.
+  const sourcesFile = path.join(mockDir, "sources.json");
+  const sources = existsSync(sourcesFile)
+    ? await readJson(sourcesFile, MaterialSetSchema.shape.chunks, fix)
+    : await readJson(path.join(ws.study, "materials.json"), MaterialSetSchema, PREP_FIRST).then((m) => (m.error === null ? ok(m.data.chunks) : m));
+  if (sources.error !== null) return sources;
+
+  const printed = await step(io, "render key.pdf", () => renderAnswerKey(mock.data, answers.data, sources.data, style.data.layout));
   if (printed.error !== null) return err(`mock ${n}: key.pdf could not be made: ${printed.error}. Rerun \`npm run study -- key <course folder> ${n}\`.`, printed.status);
   await writeFile(path.join(mockDir, "key.pdf"), printed.data.pdf);
   const pdf = path.relative(ws.dir, path.join(mockDir, "key.pdf")).split(path.sep).join("/");

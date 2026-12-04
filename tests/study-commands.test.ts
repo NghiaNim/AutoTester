@@ -1,11 +1,12 @@
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { chromePath } from "@/lib/render/chrome";
 import { AnswerKeySchema, MaterialSetSchema, RenderedExamSchema, StyleProfileSchema } from "@/lib/schemas";
 import { exam, key, prep } from "@/lib/study/commands";
 import { CourseSchema } from "@/lib/study/course";
+import { err } from "@/lib/utils/result";
 import { MATERIALS, SAMPLES, makeCourse, pastBlock, studyIo, SHORT_BLOCK } from "./helpers/study-course";
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -186,6 +187,49 @@ describe.skipIf(!hasChrome)("exam and key", () => {
   );
 
   it(
+    "a re-made mock avoids every other mock, not only lower-numbered ones",
+    async () => {
+      const dir = await course();
+      const { io, llm } = studyIo();
+      expect((await prep(dir, io, {})).error).toBeNull();
+      expect((await exam(dir, io, {})).error).toBeNull();
+      expect((await exam(dir, io, {})).error).toBeNull();
+      const mock2 = RenderedExamSchema.parse(await readJson(mockFile(dir, 2, "exam.json")));
+      await rm(mockFile(dir, 1, "exam.json"));
+      const before = llm.requests.length;
+      const again = await exam(dir, io, {});
+      expect(again.data?.number).toBe(1);
+      const writers = llm.requests.slice(before).filter((r) => r.schema_name === "written_question").map((r) => llm.textOf(r));
+      for (const q of mock2.questions) expect(writers.some((text) => text.includes(q.prompt_md))).toBe(true);
+    },
+    300_000,
+  );
+
+  it(
+    "a mock keeps its sources: key works from sources.json, and falls back to materials.json for an older mock",
+    async () => {
+      const dir = await course();
+      const { io } = studyIo();
+      expect((await prep(dir, io, {})).error).toBeNull();
+      expect((await exam(dir, io, {})).error).toBeNull();
+      const rendered = RenderedExamSchema.parse(await readJson(mockFile(dir, 1, "exam.json")));
+      const sources = MaterialSetSchema.shape.chunks.parse(await readJson(mockFile(dir, 1, "sources.json")));
+      const cited = new Set(rendered.questions.flatMap((q) => q.source_chunk_ids));
+      expect(sources.length).toBeGreaterThan(0);
+      expect(sources.map((c) => c.id).sort()).toEqual([...cited].sort());
+
+      const materialsFile = path.join(dir, "study", "materials.json");
+      const kept = await readFile(materialsFile);
+      await rm(materialsFile);
+      expect((await key(dir, 1, io)).error).toBeNull();
+      await writeFile(materialsFile, kept);
+      await rm(mockFile(dir, 1, "sources.json"));
+      expect((await key(dir, 1, io)).error).toBeNull();
+    },
+    240_000,
+  );
+
+  it(
     "key writes key.pdf",
     async () => {
       const dir = await course();
@@ -215,6 +259,23 @@ describe("exam failures need no browser", () => {
     expect(existsSync(mockFile(dir, 1, "exam.json"))).toBe(false);
     expect(await readJson(mockFile(dir, 1, "rounds.json"))).toEqual({ "8": 2 });
     expect(lines.some((l) => l.startsWith("question 8 failed:") && l.endsWith("(rerun to try again)"))).toBe(true);
+  }, 60_000);
+
+  it("a spend-cap stop does not bump rounds", async () => {
+    const dir = await course();
+    const { io, llm } = studyIo();
+    expect((await prep(dir, io, {})).error).toBeNull();
+    const stopped = {
+      ...llm,
+      structured: async <T,>(request: Parameters<typeof llm.structured<T>>[0]) =>
+        request.schema_name === "written_question" && /- Section: Applications/.test(request.system) && /- Type: short answer/.test(request.system)
+          ? err<never>("spend cap reached", 402)
+          : llm.structured(request),
+    };
+    const result = await exam(dir, { ...io, deps: { ...io.deps, llm: stopped } }, {});
+    expect(result.error).not.toBeNull();
+    expect(existsSync(mockFile(dir, 1, "exam.json"))).toBe(false);
+    expect(existsSync(mockFile(dir, 1, "rounds.json"))).toBe(false);
   }, 60_000);
 
   it("key for a mock that does not exist is an error", async () => {
