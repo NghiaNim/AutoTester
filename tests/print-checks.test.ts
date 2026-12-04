@@ -50,6 +50,14 @@ describe("leftover markup", () => {
   });
 });
 
+describe("leftover markup, blanks and identifiers", () => {
+  it("the ____ is and def __init__(self): are not markup", () => {
+    expect(leftoverMarkup("The powerhouse of the cell is the ____.")).toEqual([]);
+    expect(leftoverMarkup("The human body has ______ bones.")).toEqual([]);
+    expect(leftoverMarkup("def __init__(self):")).toEqual([]);
+  });
+});
+
 describe("key leaks", () => {
   const exam = { ...mcExam(3), layout_manifest: { paper_size: "letter", unit: "pt", page_count: 1, pages: [{ page: 1, qr_payload: "MTS1:ex-test123:1/1", questions: [] }] } } as unknown as RenderedExam;
 
@@ -58,6 +66,14 @@ describe("key leaks", () => {
     expect(keyLeaks(exam, key, `Question 1. ${longSentence}.`).length).toBeGreaterThan(0);
     expect(keyLeaks(exam, key, "The mitochondrion produces most of the")).toEqual([]);
     expect(keyLeaks(exam, key, "Nothing relevant here.")).toEqual([]);
+  });
+
+  it("a solution restating its own stem is not a leak, a different solution sentence still is", () => {
+    const stem = "Explain in detail why the mitochondrion is often called the powerhouse of the cell";
+    const restating = { ...exam, questions: exam.questions.map((q, i) => (i === 0 ? { ...q, prompt_md: `${stem}.` } : q)) } as unknown as RenderedExam;
+    const key = keyFor(restating, `${stem}. ${longSentence}.`);
+    expect(keyLeaks(restating, key, `1. ${stem}.`)).toEqual([]);
+    expect(keyLeaks(restating, key, `1. ${stem}. ${longSentence}.`)).toHaveLength(1);
   });
 
   it("a RenderedExam carrying an `answer` property is a leak", () => {
@@ -69,6 +85,20 @@ describe("key leaks", () => {
 });
 
 describe.skipIf(chromePath() === null)("printed pages", () => {
+  it(
+    "a question whose options sit on another page is reported split; a whole question is not",
+    async () => {
+      const page = (n: number, body: string) => `<div class="page" data-page="${n}"><div class="page-body">${body}</div></div>`;
+      const whole = `<!doctype html><body>${page(1, '<div data-block="0" data-q="1" class="question">Stem<div class="answer-area" data-q="1">A</div></div>')}</body>`;
+      const split = `<!doctype html><body>${page(1, '<div data-block="0" data-q="1" class="question">Stem</div>')}${page(2, '<div class="answer-area" data-q="1">A. options</div>')}</body>`;
+      const result = await withChrome(async (browser) => ({ good: await layoutProblems(whole, browser), bad: await layoutProblems(split, browser) }));
+      expect(result.error).toBeNull();
+      expect(result.data!.good).toEqual([]);
+      expect(result.data!.bad.join(" ")).toContain("question 1: question is split across pages 1 and 2");
+    },
+    120_000,
+  );
+
   it(
     "QR problems are empty for a correctly printed exam and name the page for a wrong payload",
     async () => {

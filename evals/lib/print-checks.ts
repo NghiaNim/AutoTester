@@ -47,7 +47,6 @@ const MARKUP: [string, RegExp][] = [
   ["\\(", /\\\(/],
   ["\\[", /\\\[/],
   ["**", /\*\*/],
-  ["__", /__/],
   ["```", /```/],
   ["$...$", /\$[^$\n]*[\\^_{][^$\n]*\$/],
 ];
@@ -92,10 +91,21 @@ const LAYOUT = `(() => {
       previous = r;
     });
   });
+  const pagesOf = new Map();
+  document.querySelectorAll(".page [data-q]").forEach((el) => {
+    const n = el.dataset.q;
+    if (!n) return;
+    const pages = pagesOf.get(n) ?? new Set();
+    pages.add(Number(el.closest(".page").dataset.page));
+    pagesOf.set(n, pages);
+  });
+  pagesOf.forEach((pages, n) => {
+    if (pages.size > 1) out.push({ page: Math.min(...pages), q: Number(n), what: "question is split across pages " + [...pages].sort((a, b) => a - b).join(" and ") });
+  });
   return out;
 })()`;
 
-/** Blocks whose content is clipped, whose box crosses the page body, or that overlap their neighbour. */
+/** Blocks whose content is clipped, whose box crosses the page body, or that overlap their neighbour; questions whose stem, options or parts sit on different pages. */
 export async function layoutProblems(html: string, browser: Browser): Promise<string[]> {
   const found = await onPage(html, browser, 1, (page) => page.evaluate(LAYOUT) as Promise<{ page: number; q: number | null; what: string }[]>);
   return found.map((f) => `page ${f.page}${f.q === null ? "" : ` question ${f.q}`}: ${f.what}`);
@@ -126,6 +136,15 @@ function forbiddenPaths(value: unknown, path: string, out: string[]): void {
 /** Answer-key content in what a student receives: copied sentences in the printed text, or key fields in the exam JSON. */
 export function keyLeaks(exam: RenderedExam, key: AnswerKey, studentText: string): string[] {
   const leaks: string[] = [];
+  // A key sentence that the question itself prints (a solution restating its stem) is not key content.
+  const printed: string[] = [exam.general_instructions, ...exam.sections.flatMap((sec) => [sec.title, sec.instructions])];
+  for (const q of exam.questions) {
+    printed.push(q.prompt_md);
+    for (const o of q.options ?? []) printed.push(o.text_md);
+    for (const o of [...(q.matching?.left ?? []), ...(q.matching?.right ?? [])]) printed.push(o.text_md);
+    for (const part of q.parts ?? []) printed.push(part.prompt_md);
+  }
+  const ownText = ` ${printed.map((t) => words(t).join(" ")).join(" | ")} `;
   const haystack = ` ${words(studentText).join(" ")} `;
   for (const entry of key.entries) {
     const sources: [string, string][] = [["reference solution", entry.reference_solution_md]];
@@ -141,6 +160,7 @@ export function keyLeaks(exam: RenderedExam, key: AnswerKey, studentText: string
     }
     for (const [kind, text] of sources) {
       for (const sentence of sentencesOf(text)) {
+        if (ownText.includes(` ${sentence} `)) continue;
         if (haystack.includes(` ${sentence} `)) leaks.push(`question ${entry.number}: ${kind} sentence in the student text: "${sentence}"`);
       }
     }
