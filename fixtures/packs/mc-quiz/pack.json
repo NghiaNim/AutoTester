@@ -13,6 +13,8 @@
     "subject": "Plate tectonics",
     "deck": "materials/deck.pptx",
     "web": { "live_url": null, "snapshot": "materials/web/snapshot.html" },
-    "topic_list": "materials/topic-list.txt"
+    "topic_list": "materials/topic-list.txt",
+    "pdf_deck": ["materials/deck.pdf"],
+    "scanned_pdf": "materials/deck-scanned.pdf"
   }
 }

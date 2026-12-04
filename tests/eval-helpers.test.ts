@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { StyleProfile, StyleProfileSchema } from "@/lib/schemas";
 import { err, ok } from "@/lib/utils/result";
 import { pagesWithinBar, structureProblems, wordsWithinBar } from "../evals/defs/e03-structure";
+import { MATERIAL_FORMS, filterPacks } from "../evals/lib/exam-set";
+import type { Pack } from "../evals/lib/packs";
+import { isFiltered, writesScoreboard } from "../evals/run-filters";
 import { countWords, examWordCount } from "../evals/lib/exam-text";
 import { factSurvives, squash } from "../evals/lib/facts";
 import { RunSummary, passStreak, renderScoreboard } from "../evals/lib/scoreboard";
@@ -189,5 +192,43 @@ describe("scoreboard", () => {
     expect(text).toContain("facts \\| deck");
     expect(text).toContain("- lost f03");
     expect(text).toContain("Gates passing: 0/1");
+  });
+});
+
+function fakePack(id: string, materials: Record<string, unknown>): Pack {
+  return { dir: `/x/${id}`, manifest: { id, materials } } as unknown as Pack;
+}
+const full = { deck: "d.pptx", web: { live_url: null, snapshot: "w.html" }, topic_list: "t.txt", pdf_deck: ["d.pdf"], scanned_pdf: "s.pdf" };
+const fakes = [fakePack("alpha", full), fakePack("beta", full), fakePack("owner-only", { deck: null, web: null, topic_list: null, pdf_deck: ["l.pdf"], scanned_pdf: null })];
+
+describe("run filters", () => {
+  it("MATERIAL_FORMS includes pdf_deck", () => {
+    expect(MATERIAL_FORMS).toContain("pdf_deck");
+  });
+
+  it("--pack and --form filter the exam set", () => {
+    expect(filterPacks(fakes, {}).map((p) => p.manifest.id)).toEqual(["alpha", "beta", "owner-only"]);
+    expect(filterPacks(fakes, { pack: ["beta"] }).map((p) => p.manifest.id)).toEqual(["beta"]);
+    expect(filterPacks(fakes, { pack: ["beta", "alpha"] }).map((p) => p.manifest.id)).toEqual(["alpha", "beta"]);
+    expect(filterPacks(fakes, { pack: ["nope"] })).toEqual([]);
+    expect(filterPacks(fakes, { pack: ["alpha"], form: "pdf_deck" }).map((p) => p.manifest.id)).toEqual(["alpha"]);
+  });
+
+  it("a pack with a null form is skipped for that form", () => {
+    expect(filterPacks(fakes, { form: "deck" }).map((p) => p.manifest.id)).toEqual(["alpha", "beta"]);
+    expect(filterPacks(fakes, { form: "web" }).map((p) => p.manifest.id)).toEqual(["alpha", "beta"]);
+    expect(filterPacks(fakes, { form: "topic_list" }).map((p) => p.manifest.id)).toEqual(["alpha", "beta"]);
+    expect(filterPacks(fakes, { form: "pdf_deck" }).map((p) => p.manifest.id)).toEqual(["alpha", "beta", "owner-only"]);
+  });
+
+  it("a filtered run does not write the scoreboard", () => {
+    expect(isFiltered({ owner: false, pack: undefined, form: undefined })).toBe(false);
+    expect(isFiltered({ owner: true, pack: undefined, form: undefined })).toBe(true);
+    expect(isFiltered({ owner: false, pack: ["alpha"], form: undefined })).toBe(true);
+    expect(isFiltered({ owner: false, pack: undefined, form: "web" })).toBe(true);
+    expect(writesScoreboard({ all: true, filtered: false })).toBe(true);
+    expect(writesScoreboard({ all: true, filtered: true })).toBe(false);
+    expect(writesScoreboard({ all: false, filtered: false })).toBe(false);
+    expect(writesScoreboard({ all: false, filtered: true })).toBe(false);
   });
 });

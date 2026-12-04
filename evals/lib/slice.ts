@@ -80,6 +80,7 @@ export async function runSlice(opts: SliceOptions): Promise<SliceResult> {
     const pack = await loadPack(packDir);
     const samples = await Promise.all(pack.manifest.samples.filter((s) => !s.held_back).map((s) => loadFile(path.join(packDir, s.file))));
     const style = await stage("extractStyle", StyleProfileSchema, () => extractStyle(samples, deps));
+    if (pack.manifest.materials.deck === null) throw new Error(`${pack.manifest.id}: the slice needs a pack with a slide deck`);
     const deck = await loadFile(path.join(packDir, pack.manifest.materials.deck));
     const materials = await stage("ingestMaterials", MaterialSetSchema, () => ingestMaterials([{ kind: "file", file: deck }], deps));
     const blueprint = await stage("planExam", BlueprintSchema, () => planExam(style, materials, { version: 1, seed: "slice" }));

@@ -3,9 +3,10 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createDeps } from "@/lib/config/deps";
 import { EVALS } from "./defs";
-import { ExamSetEntry, buildExamSet } from "./lib/exam-set";
+import { ExamSetEntry, MATERIAL_FORMS, MaterialForm, buildExamSet, filterPacks } from "./lib/exam-set";
 import { loadPacks } from "./lib/packs";
 import { RunSummary, renderScoreboard } from "./lib/scoreboard";
+import { isFiltered, writesScoreboard } from "./run-filters";
 import { Blocked, EvalContext, EvalDef, EvalRecord } from "./lib/types";
 
 const DEFAULT_SPEND_CAP_USD = 30;
@@ -36,14 +37,30 @@ async function main(): Promise<number> {
   if (existsSync(path.join(root, ".env.local"))) process.loadEnvFile(path.join(root, ".env.local"));
 
   const args = process.argv.slice(2);
-  const flags = new Set(args.filter((a) => a.startsWith("--")));
-  const ids = args.filter((a) => !a.startsWith("--")).map((a) => a.toUpperCase());
+  const valueFlags = new Set(["--pack", "--form"]);
+  const values = new Map<string, string>();
+  const rest: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (valueFlags.has(args[i]!) && i + 1 < args.length) values.set(args[i]!, args[++i]!);
+    else rest.push(args[i]!);
+  }
+  const flags = new Set(rest.filter((a) => a.startsWith("--")));
+  const ids = rest.filter((a) => !a.startsWith("--")).map((a) => a.toUpperCase());
   const all = flags.has("--all");
   const fresh = flags.has("--fresh");
   const includeHoldout = flags.has("--holdout");
+  const owner = flags.has("--owner");
+  const packFilter = values.get("--pack")?.split(",").map((id) => id.trim()).filter((id) => id !== "");
+  const formArg = values.get("--form");
+  if (formArg !== undefined && !(MATERIAL_FORMS as readonly string[]).includes(formArg)) {
+    console.error(`Unknown form: ${formArg}. Known: ${MATERIAL_FORMS.join(", ")}`);
+    return 2;
+  }
+  const form = formArg as MaterialForm | undefined;
+  const filtered = isFiltered({ owner, pack: packFilter, form });
 
   if (!all && ids.length === 0) {
-    console.error("Usage: npm run eval -- <E1..E13|R1..R5>... [--fresh] [--holdout]\n       npm run eval:all [-- --fresh --holdout]");
+    console.error("Usage: npm run eval -- <E1..E13|R1..R5>... [--fresh] [--holdout] [--owner] [--pack <id,id>] [--form <form>]\n       npm run eval:all [-- --fresh --holdout]\n       --owner adds the packs in owner_inputs; --pack and --form narrow the run. Any of these three makes the run filtered: no history or scoreboard write.");
     return 2;
   }
   const unknown = ids.filter((id) => !EVALS.some((e) => e.id === id));
@@ -62,7 +79,7 @@ async function main(): Promise<number> {
   const llm = deps.llm;
   if (!process.env.OPENROUTER_KEY) console.warn("OPENROUTER_KEY is not set: any eval that reaches a model call will fail.\n");
 
-  const packs = await loadPacks(root, includeHoldout);
+  const packs = filterPacks(await loadPacks(root, includeHoldout, owner), { pack: packFilter, form });
   let examSet: Promise<ExamSetEntry[]> | null = null;
   const ctx: EvalContext = {
     root,
@@ -70,7 +87,8 @@ async function main(): Promise<number> {
     includeHoldout,
     deps,
     packs,
-    examSet: () => (examSet ??= buildExamSet(packs, deps)),
+    form,
+    examSet: () => (examSet ??= buildExamSet(packs, deps, form)),
   };
 
   const selected = all ? EVALS : EVALS.filter((e) => ids.includes(e.id));
@@ -87,7 +105,7 @@ async function main(): Promise<number> {
   const spend = llm.spend();
   console.log(`\nSpend: $${spend.total_usd.toFixed(2)} of a $${cap.toFixed(2)} cap, ${spend.calls} model calls, ${spend.cached_calls} from cache.`);
 
-  if (all) {
+  if (writesScoreboard({ all, filtered })) {
     const historyFile = path.join(root, "evals", "history.json");
     const history: RunSummary[] = existsSync(historyFile) ? JSON.parse(await readFile(historyFile, "utf8")) : [];
     history.push({
@@ -103,6 +121,8 @@ async function main(): Promise<number> {
     await writeFile(path.join(root, "evals", "SCOREBOARD.md"), renderScoreboard(records, history));
     console.log("Wrote evals/SCOREBOARD.md");
   }
+
+  if (all && filtered) console.log("Filtered run: history and scoreboard not written.");
 
   const gates = records.filter((r) => r.kind === "gate");
   const failing = gates.filter((r) => r.status !== "pass");

@@ -14,7 +14,8 @@
     "stage": "tsx cli/stage.ts",
     "slice": "tsx cli/slice.ts",
     "study": "tsx cli/study.ts",
-    "fixtures:build": "tsx fixtures/build.ts"
+    "fixtures:build": "tsx fixtures/build.ts",
+    "fixtures:pdf-decks": "tsx fixtures/build.ts --pdf-decks"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
