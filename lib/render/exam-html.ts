@@ -58,7 +58,7 @@ export function pagesFromManifest(exam: Exam, manifest: LayoutManifest): number[
   return pages;
 }
 
-const escapeHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+export const escapeHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Markdown from a model: raw HTML is shown as text and pictures as their alt text, so nothing runs or loads. */
 const markdown = new Marked({ async: false, gfm: true });
@@ -82,9 +82,17 @@ export function renderMarkdown(source: string, inline = false): string {
   return html.replace(/MTSMATH(\d+)X/g, (_m, i: string) => math[Number(i)] ?? "");
 }
 
-const katexCss = pathToFileURL(path.join(path.dirname(createRequire(import.meta.url).resolve("katex")), "katex.min.css")).href;
+export const katexCss = pathToFileURL(path.join(path.dirname(createRequire(import.meta.url).resolve("katex")), "katex.min.css")).href;
 
 const pointsText = (points: number) => `(${points} point${points === 1 ? "" : "s"})`;
+
+/** The question's points tag: "(3+4 points)" when its parts are scored with the question, else the total. */
+function questionPoints(q: ExamQuestion, layout: Layout): string {
+  if (q.parts && layout.part_points === "with_question") return `(${q.parts.map((p) => p.points).join("+")} point${q.points === 1 ? "" : "s"})`;
+  return pointsText(q.points);
+}
+
+const partRowAttr = (label: string) => `class="part-row" data-part="${escapeHtml(label)}"`;
 
 function questionLabel(q: ExamQuestion, exam: Exam, layout: Layout): string {
   const n = layout.numbering === "per_section" ? exam.questions.filter((o) => o.section_id === q.section_id && o.number <= q.number).length : q.number;
@@ -122,6 +130,21 @@ function answerArea(q: ExamQuestion, mark: Marks[number] | undefined): string {
   const space = q.answer_space;
   const lines = Math.max(1, space.lines || (q.matching ? q.matching.left.length : 1));
   const written = mark?.text ? handwriting(mark.text) : "";
+  if (q.parts && q.parts.length > 0 && ["box", "lines", "full_page"].includes(space.kind)) {
+    const n = q.parts.length;
+    const kind = space.kind === "lines" ? "lines" : "box";
+    const rowLines = Math.ceil(Math.max(1, lines) / n);
+    const rowHeight = space.kind === "full_page" ? 640 / n : space.kind === "box" ? (Math.max(3, lines) * LINE_HEIGHT) / n : rowLines * LINE_HEIGHT;
+    const rows = q.parts
+      .map(
+        (p, i) =>
+          `<div ${partRowAttr(p.label)} style="height:${rowHeight}px"><span class="part-label">${escapeHtml(p.label)}</span>${
+            kind === "lines" ? '<div class="rule-line"></div>'.repeat(rowLines) : ""
+          }${i === 0 ? written : ""}</div>`,
+      )
+      .join("");
+    return `${lists}<div ${attrs.replace("__KIND__", kind)}>${rows}</div>`;
+  }
   switch (space.kind) {
     case "blank":
       return `${lists}<div ${attrs.replace("__KIND__", "blank")}>${written}</div>`;
@@ -144,23 +167,33 @@ function blockHtml(block: ExamBlock, index: number, exam: Exam, layout: Layout, 
   }
   const q = exam.questions.find((o) => o.number === block.question)!;
   const placement = layout.points_placement === "section_header" && uniformPoints(exam, q.section_id) === null ? "after_stem" : layout.points_placement;
-  const pts = `<span class="pts">${pointsText(q.points)}</span>`;
+  const pts = `<span class="pts">${questionPoints(q, layout)}</span>`;
   let stem = renderMarkdown(q.prompt_md).trim();
   // Points sit inside the stem's first or last paragraph, not on a line of their own.
   if (placement === "before_stem") stem = /^<p>/.test(stem) ? stem.replace(/^<p>/, `<p>${pts}`) : pts + stem;
   if (placement === "after_stem") stem = /<\/p>$/.test(stem) ? stem.replace(/<\/p>$/, `${pts}</p>`) : stem + pts;
+  const parts = (q.parts ?? [])
+    .map(
+      (p) =>
+        `<div class="part"><b>${escapeHtml(p.label)}</b> ${renderMarkdown(p.prompt_md, true)}${
+          layout.part_points === "with_parts" ? ` <span class="pts">[${p.points} point${p.points === 1 ? "" : "s"}]</span>` : ""
+        }</div>`,
+    )
+    .join("");
   return `<div class="block question" data-block="${index}" data-q="${q.number}"><div class="q-row"><span class="q-num">${escapeHtml(questionLabel(q, exam, layout))}</span><div class="q-body">${
     placement === "margin" ? `<span class="pts-margin">${pts}</span>` : ""
-  }<div class="stem">${stem}</div>${answerArea(q, marks[q.number])}</div></div></div>`;
+  }<div class="stem">${stem}</div>${parts}${answerArea(q, marks[q.number])}</div></div></div>`;
 }
 
 function headerHtml(exam: Exam): string {
   return `<header class="exam-header"><h1>${escapeHtml(exam.title)}</h1>${
     exam.general_knowledge ? `<div class="gk">General knowledge, not your materials: these questions were written from a topic list.</div>` : ""
-  }<div class="meta">Time: ${exam.time_limit_minutes} minutes · Total: ${exam.total_points} point${exam.total_points === 1 ? "" : "s"}</div><div class="name-line">Name <span class="rule"></span> Date <span class="rule short"></span></div></header>`;
+  }<div class="meta">Time: ${exam.time_limit_minutes} minutes · Total: ${exam.total_points} point${exam.total_points === 1 ? "" : "s"}</div><div class="name-line">Name <span class="rule"></span> Date <span class="rule short"></span></div>${
+    exam.general_instructions.trim() ? `<div class="general-instructions">${renderMarkdown(exam.general_instructions)}</div>` : ""
+  }</header>`;
 }
 
-function styles(paper: PaperSize): string {
+export function styles(paper: PaperSize): string {
   const { width, height } = PAGE_SIZE[paper];
   const inner = width - 2 * PAGE_MARGIN;
   return `
@@ -188,6 +221,14 @@ body { font-family: "Times New Roman", Times, serif; font-size: 15px; line-heigh
 .q-body { flex: 1; min-width: 0; position: relative; }
 .stem p { margin: 0 0 6px; }
 .stem .pts { margin: 0 4px; white-space: nowrap; }
+.part { margin: 0 0 4px 12px; }
+.part .pts { margin-left: 4px; white-space: nowrap; }
+.general-instructions { margin-top: 12px; font-style: italic; }
+.general-instructions p { margin: 0 0 4px; }
+.part-row { position: relative; box-sizing: border-box; }
+.part-row + .part-row { border-top: 1px dashed #888; }
+.part-label { position: absolute; top: 2px; left: 4px; font-weight: bold; font-size: 13px; }
+.part-row .rule-line:first-of-type { padding-left: 36px; }
 .pts-margin { position: absolute; right: 0; top: 0; }
 .answer-area { position: relative; min-height: 24px; }
 .answer-area.options .option { display: flex; gap: 8px; padding: 2px 0; }

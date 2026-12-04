@@ -76,9 +76,12 @@ const BOXES = `(() => [...document.querySelectorAll(".page")].map((page) => {
   const origin = page.getBoundingClientRect();
   return [...page.querySelectorAll(".question[data-q]")].map((q) => ({
     number: Number(q.dataset.q),
-    answer_boxes: [...q.querySelectorAll(".answer-area")].map((area) => {
-      const r = area.getBoundingClientRect();
-      return { part: area.dataset.part || null, x: (r.left - origin.left) * 0.75, y: (r.top - origin.top) * 0.75, width: r.width * 0.75, height: r.height * 0.75 };
+    answer_boxes: [...q.querySelectorAll(".answer-area")].flatMap((area) => {
+      const rows = [...area.querySelectorAll("[data-part]")];
+      return rows.length > 0 ? rows : [area];
+    }).map((el) => {
+      const r = el.getBoundingClientRect();
+      return { part: el.dataset.part || null, x: (r.left - origin.left) * 0.75, y: (r.top - origin.top) * 0.75, width: r.width * 0.75, height: r.height * 0.75 };
     }),
   }));
 }))()`;
