@@ -302,4 +302,135 @@ export const BUNDLES: Bundle[] = [
       "The central limit theorem",
     ],
   },
+  {
+    pack: "topical-final",
+    deckTitle: "Coastal Ecosystems",
+    deckSubtitle: "MARS 120 · Lecture 5",
+    slides: [
+      {
+        title: "Where land meets the sea",
+        bullets: [
+          "Coastal ecosystems include estuaries, salt marshes, mangrove forests, seagrass meadows and coral reefs",
+          "Estuaries form where freshwater from rivers mixes with seawater",
+          "Salinity in an estuary changes with the tides and with river flow",
+          "Coastal zones are among the most productive habitats on Earth",
+        ],
+      },
+      {
+        title: "Mangrove forests",
+        bullets: [
+          "Mangroves grow in warm, sheltered tropical shorelines",
+          "Aerial roots called pneumatophores let the trees take in oxygen from waterlogged mud",
+          "Tangled prop roots reduce wave energy by up to 70% and trap sediment",
+          "Mangrove roots shelter young fish, crabs and shrimp",
+        ],
+      },
+      {
+        title: "Salt marshes",
+        bullets: [
+          "Cordgrass (Spartina) is the dominant plant of Atlantic salt marshes",
+          "Marsh plants are arranged in bands according to how long the tide floods them",
+          "Salt marshes act as nurseries for juvenile fish and shellfish",
+          "Marsh soil filters runoff before it reaches open water",
+        ],
+      },
+      {
+        title: "Seagrass meadows",
+        bullets: [
+          "Seagrasses are flowering plants, not algae, and they grow rooted in shallow sediment",
+          "Meadows lock carbon away in their sediments, a store known as blue carbon",
+          "Seagrass blades slow currents, so suspended particles settle and the water clears",
+          "Manatees, green turtles and dugongs graze on seagrass",
+        ],
+      },
+      {
+        title: "Coral reefs",
+        bullets: [
+          "Reef-building corals host zooxanthellae, single-celled algae that supply energy through photosynthesis",
+          "Corals deposit a calcium carbonate skeleton that builds the reef over centuries",
+          "Coral bleaching occurs when the water warms about 1 degree Celsius above the normal summer maximum",
+          "Bleached corals have expelled their algae and can starve if the stress lasts",
+        ],
+      },
+      {
+        title: "Tides and zonation",
+        bullets: [
+          "The intertidal zone lies between the high tide mark and the low tide mark",
+          "Organisms in the upper intertidal must survive long periods of drying",
+          "Barnacles and mussels cling to rock to resist wave action",
+          "Tide pools hold water at low tide and shelter small animals",
+        ],
+      },
+      {
+        title: "Threats to the coast",
+        bullets: [
+          "Nutrient runoff from farms causes eutrophication, algal blooms and hypoxic dead zones",
+          "Ocean acidification reduces the carbonate ions that corals and shellfish need to build shells and skeletons",
+          "Coastal development removes mangroves and fills marshes",
+          "Rising sea level squeezes marshes against seawalls",
+        ],
+      },
+      {
+        title: "Key numbers",
+        imageRows: [
+          ["Great Barrier Reef", "about 2,300 km long, the largest reef system"],
+          ["Coral reefs", "about 25% of marine species live on reefs"],
+        ],
+      },
+      {
+        title: "Protecting and restoring",
+        bullets: [
+          "The Ramsar Convention of 1971 is a treaty for the conservation of wetlands",
+          "Marine protected areas limit fishing and development",
+          "Restoration planting returns mangroves and seagrass to damaged shores",
+        ],
+      },
+    ],
+    webTitle: "Coastal Ecosystems: A Study Guide",
+    webIntro:
+      "Coastal ecosystems form a belt where land and ocean meet. This guide covers the main habitats, the stresses on them, and the ways people protect them.",
+    webSections: [
+      {
+        heading: "Estuaries, marshes and the intertidal zone",
+        paragraphs: [
+          "An estuary forms where freshwater from a river mixes with seawater, so its salinity swings with the tides. Around its edges grow salt marshes. On Atlantic coasts the dominant plant is cordgrass, genus Spartina, which grows in bands set by how long the tide floods each patch of mud.",
+          "Marshes act as nurseries: juvenile fish and shellfish shelter among the stems until they are large enough to move offshore. The intertidal zone, the strip of shore between the high tide mark and the low tide mark, is a harsher home, and its animals must cope with drying, waves and sudden changes in salinity.",
+        ],
+      },
+      {
+        heading: "Mangroves and seagrass",
+        paragraphs: [
+          "Mangrove trees grow along warm tropical shores. Their aerial roots, called pneumatophores, rise above the mud so that the tree can take in oxygen. The dense roots can cut wave energy by up to 70%, which makes mangrove belts a natural defense against storms.",
+          "Seagrasses are flowering plants rather than algae. Their meadows store carbon in the sediment below them, a store known as blue carbon, and their blades slow the water so that it runs clear.",
+        ],
+      },
+      {
+        heading: "Coral reefs",
+        paragraphs: [
+          "Reef-building corals live in partnership with zooxanthellae, algae that carry out photosynthesis inside the coral tissue and pass energy to their host. When the water stays about 1 degree Celsius above the normal summer maximum, corals expel the algae in a process called bleaching.",
+        ],
+        table: [
+          ["Great Barrier Reef", "About 2,300 km long; the largest reef system on Earth"],
+          ["Coral reefs", "Home to about 25% of marine species"],
+        ],
+      },
+      {
+        heading: "Threats and protection",
+        paragraphs: [
+          "Fertilizer carried to the sea feeds algal blooms. When the algae die and decay, bacteria use up the oxygen, a chain of events called eutrophication that can leave a hypoxic dead zone. Carbon dioxide absorbed by the ocean lowers its pH, and this acidification reduces the carbonate that corals need to build skeletons.",
+          "The Ramsar Convention, signed in 1971, commits countries to protect wetlands. Marine protected areas and the replanting of mangroves and seagrass are the main tools for restoring damaged shores.",
+        ],
+      },
+    ],
+    topicList: [
+      "Estuaries",
+      "Salt marshes",
+      "Mangrove forests",
+      "Seagrass meadows",
+      "Coral reefs and bleaching",
+      "The intertidal zone",
+      "Eutrophication and acidification",
+      "Wetland protection and restoration",
+    ],
+  },
 ];

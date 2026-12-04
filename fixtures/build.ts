@@ -16,6 +16,17 @@ import { screenshotPages } from "../lib/render/chrome";
 import { countWords } from "../evals/lib/exam-text";
 import { BUNDLES, Bundle, WebSection } from "./src/materials";
 import { MC_COURSE, MC_INSTRUCTIONS, MC_NAME_LINE, MC_QUIZZES, McQuiz } from "./src/mc-quiz";
+import {
+  TOPICAL_COURSE,
+  TOPICAL_EXAMS,
+  TOPICAL_INSTRUCTIONS,
+  TOPICAL_MC_POINTS,
+  TOPICAL_MINUTES,
+  TOPICAL_PART_POINTS,
+  TOPICAL_SECTION_POINTS,
+  TOPICAL_TOTAL_POINTS,
+  TopicalExam,
+} from "./src/topical-final";
 import { WORKED_COURSE, WORKED_EXAMS, WORKED_INSTRUCTIONS, WorkedExam } from "./src/worked-midterm";
 
 const PptxGenJS = ((PptxGenJSImport as unknown as { default?: typeof PptxGenJSImport }).default ?? PptxGenJSImport) as typeof PptxGenJSImport;
@@ -120,6 +131,68 @@ function buildMidterm(exam: WorkedExam) {
   const pages = pdflatex(texFor(exam), packDir("worked-midterm", "samples", exam.file));
   const text = [WORKED_INSTRUCTIONS, ...exam.problems.flatMap((p) => [p.stem, ...p.parts.map((part) => part.text)])].join(" ");
   stats[`worked-midterm/${exam.file}`] = { pages, words: countWords(text) };
+}
+
+/* ---------- topical-final samples: LaTeX, built only when asked (--samples-tex) ---------- */
+
+const texEscape = (text: string) => text.replace(/([$%&#_{}])/g, "\\$1");
+
+function topicalTexFor(exam: TopicalExam): string {
+  let number = 0;
+  const sections = exam.sections
+    .map((section, i) => {
+      number = 0;
+      const mc = section.mc
+        .map((q, j) => {
+          number += 1;
+          const options = q.options.map((option, k) => `\\item[${LABELS[k]}.] ${texEscape(option)}`).join("\n");
+          return `\\noindent\\textbf{${number}.} \\textit{(${TOPICAL_MC_POINTS[j]} point${TOPICAL_MC_POINTS[j] === 1 ? "" : "s"})} ${texEscape(q.stem)}\n\\begin{list}{}{\\setlength{\\leftmargin}{0.5in}\\setlength{\\itemsep}{0pt}\\setlength{\\topsep}{2pt}\\setlength{\\labelwidth}{0.3in}}\n${options}\n\\end{list}\n\\vspace{6pt}`;
+        })
+        .join("\n\n");
+      number += 1;
+      const boxes = section.short.parts
+        .map(
+          (text, j) =>
+            `\\noindent\\textbf{(${"ab"[j]})} \\textit{${TOPICAL_PART_POINTS[j]} points} ${texEscape(text)}\\\\[4pt]\n\\fbox{\\begin{minipage}[t][1.3in]{0.97\\textwidth}\\vspace{0.3in}\\rule{\\linewidth}{0.4pt}\\par\\vspace{0.3in}\\rule{\\linewidth}{0.4pt}\\par\\vspace{0.3in}\\rule{\\linewidth}{0.4pt}\\end{minipage}}\\\\[8pt]`,
+        )
+        .join("\n");
+      const head = `\\section*{Part ${i + 1}: ${texEscape(section.topic)} (${TOPICAL_SECTION_POINTS} points)}`;
+      return `${i > 0 ? "\\clearpage\n" : ""}${head}\n\n${mc}\n\n\\begin{minipage}{\\textwidth}\n\\noindent\\textbf{${number}.} ${texEscape(section.short.stem)}\\\\[4pt]\n${boxes}\n\\end{minipage}`;
+    })
+    .join("\n\n");
+  return `\\documentclass[11pt]{article}
+\\usepackage[letterpaper,margin=1in]{geometry}
+\\pagestyle{plain}
+\\setlength{\\parindent}{0pt}
+\\begin{document}
+\\begin{center}
+{\\Large\\textbf{${TOPICAL_COURSE}}}\\\\[4pt]
+{\\large\\textbf{${exam.exam}, ${exam.term}}}
+\\end{center}
+\\noindent Name: \\rule{2.6in}{0.4pt}\\hfill Student ID: \\rule{1.6in}{0.4pt}\\\\[6pt]
+\\noindent Duration: ${TOPICAL_MINUTES} minutes\\hfill Total: ${TOPICAL_TOTAL_POINTS} points
+
+\\medskip
+\\noindent\\textit{Instructions.} ${texEscape(TOPICAL_INSTRUCTIONS)}
+
+\\bigskip
+
+${sections}
+\\end{document}
+`;
+}
+
+function buildTopicalSamples() {
+  for (const exam of TOPICAL_EXAMS) {
+    const tex = topicalTexFor(exam);
+    write(path.join(ROOT, "fixtures", "src", "topical-final", exam.file.replace(/\.pdf$/, ".tex")), tex);
+    const pages = pdflatex(tex, packDir("topical-final", "samples", exam.file));
+    const text = [
+      TOPICAL_INSTRUCTIONS,
+      ...exam.sections.flatMap((s) => [s.topic, ...s.mc.flatMap((q) => [q.stem, ...q.options]), s.short.stem, ...s.short.parts]),
+    ].join(" ");
+    stats[`topical-final/${exam.file}`] = { pages, words: countWords(text) };
+  }
 }
 
 /* ---------- materials: PPTX, HTML snapshot, topic list ---------- */
@@ -330,6 +403,23 @@ async function buildBadSources() {
 }
 
 async function main() {
+  // Needs pdflatex, so it runs only on request; the committed PDFs and .tex sources are the fixtures.
+  if (process.argv.includes("--samples-tex")) {
+    buildTopicalSamples();
+    console.log(JSON.stringify(stats, null, 2));
+    return;
+  }
+  // Builds the materials of the listed packs only, leaving every other pack's bytes alone.
+  const only = process.argv.indexOf("--only");
+  if (only !== -1) {
+    const wanted = new Set((process.argv[only + 1] ?? "").split(","));
+    for (const bundle of BUNDLES.filter((b) => wanted.has(b.pack))) {
+      await buildDeck(bundle);
+      await buildDeckPdfs(bundle);
+      buildWeb(bundle);
+    }
+    return;
+  }
   // Rebuilding everything rewrites the DOCX/PPTX/LaTeX bytes (timestamps), so the PDF decks can be built alone.
   if (process.argv.includes("--pdf-decks")) {
     for (const bundle of BUNDLES) await buildDeckPdfs(bundle);

@@ -69,6 +69,44 @@ describe("style packs", () => {
   }
 });
 
+describe("topical-final", () => {
+  it("topical-final has three samples, one held back, a valid v2 gold, 15 planted facts", () => {
+    const pack = packs.find((p) => p.manifest.id === "topical-final");
+    expect(pack).toBeDefined();
+    const { manifest, style } = pack!;
+    expect(manifest.split).toBe("dev");
+    expect(manifest.samples).toHaveLength(3);
+    expect(manifest.samples.filter((s) => s.held_back)).toHaveLength(1);
+    expect(manifest.samples.every((s) => s.file.endsWith(".pdf"))).toBe(true);
+    expect(StyleProfileSchema.safeParse(style).success).toBe(true);
+    expect(style.schema_version).toBe(2);
+    expect(style.sections).toHaveLength(3);
+    for (const section of style.sections) {
+      expect(section.basis).toBe("topic");
+      expect(section.title_template).toBe("Part <n>: {topic} ({points} points)");
+      expect(section.questions.map((q) => q.type)).toEqual([...Array(6).fill("multiple_choice"), "short_answer"]);
+      expect(section.questions[6]!.parts).toEqual([
+        { label: "(a)", points: 2 },
+        { label: "(b)", points: 3 },
+      ]);
+    }
+    expect(style.layout.numbering).toBe("per_section");
+    expect(pack!.plantedFacts).toHaveLength(15);
+    expect(pack!.plantedFacts.some((f) => f.deck_image_only)).toBe(true);
+    expect(pack!.plantedFacts.some((f) => !f.deck_image_only)).toBe(true);
+  });
+
+  it("the sample PDFs are in the pack folder with their LaTeX sources committed", async () => {
+    const pack = packs.find((p) => p.manifest.id === "topical-final")!;
+    for (const sample of pack.manifest.samples) {
+      const bytes = await readFile(path.join(pack.dir, sample.file));
+      expect(bytes.subarray(0, 4).toString()).toBe("%PDF");
+      const tex = path.join(root, "fixtures", "src", "topical-final", path.basename(sample.file, ".pdf") + ".tex");
+      expect((await readFile(tex, "utf8")).length).toBeGreaterThan(0);
+    }
+  });
+});
+
 describe("eval registry", () => {
   it("defines every gate E1 to E13 once, plus the reported numbers", () => {
     const gates = EVALS.filter((e) => e.kind === "gate").map((e) => e.id);
