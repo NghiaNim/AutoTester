@@ -72,7 +72,7 @@ async function normalizeUpload(file: InputFile): Promise<Result<Uint8Array>> {
   let bytes: Uint8Array = file.bytes;
   if (mime === "image/heic" || mime === "image/heif" || ext === ".heic" || ext === ".heif") {
     try {
-      bytes = new Uint8Array(await convertHeic({ buffer: file.bytes, format: "PNG" }));
+      bytes = new Uint8Array(await convertHeic({ buffer: file.bytes, format: "JPEG", quality: 0.9 }));
     } catch (e) {
       return err(`${file.name} could not be decoded as a HEIC photo (${e instanceof Error ? e.message : String(e)}); export it as JPEG and try again`, 422);
     }
@@ -116,8 +116,15 @@ function settle(q: ExamQuestion, raw: RawReading, page: number): Reading {
  * identified page with the vision model. A question with no reading is unreadable; nothing is ever invented.
  */
 export async function readSubmission(exam: RenderedExam, pages: InputFile[], deps: PipelineDeps): Promise<Result<ReadingSet>> {
-  if (pages.length === 0) return err("No pages were uploaded", 400);
+  const read = await readSubmissionWithPages(exam, pages, deps);
+  return read.error === null ? ok(read.data.readings) : read;
+}
 
+type Placed = { images: Uint8Array[]; report: PageReport; pageForUpload: (number | null)[] };
+
+/** Normalizes every upload and places it by its page code. */
+async function place(exam: RenderedExam, pages: InputFile[]): Promise<Result<Placed>> {
+  if (pages.length === 0) return err("No pages were uploaded", 400);
   const images: Uint8Array[] = [];
   for (const file of pages) {
     const image = await normalizeUpload(file);
@@ -128,7 +135,28 @@ export async function readSubmission(exam: RenderedExam, pages: InputFile[], dep
     const text = await decodeQr(image);
     return text === null ? null : parseQrPayload(text);
   }));
-  const { report, pageForUpload } = pageReport(decoded, exam);
+  return ok({ images, ...pageReport(decoded, exam) });
+}
+
+const asPageImages = (exam: RenderedExam, placed: Placed): (InputFile | undefined)[] => {
+  const out: (InputFile | undefined)[] = Array.from({ length: exam.layout_manifest.page_count }, () => undefined);
+  placed.pageForUpload.forEach((page, upload) => {
+    if (page !== null) out[page - 1] = { name: `page-${page}.png`, mime: "image/png", bytes: placed.images[upload]! };
+  });
+  return out;
+};
+
+/** The normalized page images in page order (`[i]` is page i + 1; a page that was not handed in is undefined), without reading them. */
+export async function pageImages(exam: RenderedExam, pages: InputFile[]): Promise<Result<(InputFile | undefined)[]>> {
+  const placed = await place(exam, pages);
+  return placed.error === null ? ok(asPageImages(exam, placed.data)) : placed;
+}
+
+/** Like readSubmission, and also returns the normalized page images in page order, for the grader to see the handwriting. */
+export async function readSubmissionWithPages(exam: RenderedExam, pages: InputFile[], deps: PipelineDeps): Promise<Result<{ readings: ReadingSet; pages: (InputFile | undefined)[] }>> {
+  const placed = await place(exam, pages);
+  if (placed.error !== null) return placed;
+  const { images, report, pageForUpload } = placed.data;
 
   const prompt = await loadPrompt("read-page", 2);
   const { model, temperature } = deps.models.read;
@@ -169,5 +197,5 @@ export async function readSubmission(exam: RenderedExam, pages: InputFile[], dep
     readings: exam.questions.map((q) => readings.get(q.number) ?? unreadable(q.number, 0, null)),
   });
   if (!parsed.success) return err(`readSubmission built an invalid reading set: ${z.prettifyError(parsed.error)}`, 500);
-  return ok(parsed.data);
+  return ok({ readings: parsed.data, pages: asPageImages(exam, placed.data) });
 }

@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { z } from "zod";
-import { extractStyle, gradeAttempt, ingestMaterials, planExam, readSubmission, renderAnswerKey, renderExam, writeExam } from "@/lib/pipeline";
+import { extractStyle, gradeAttempt, ingestMaterials, pageImages, planExam, readSubmissionWithPages, renderAnswerKey, renderExam, writeExam } from "@/lib/pipeline";
 import type { InputFile, PipelineDeps } from "@/lib/pipeline";
 import { AnswerKeySchema, MaterialSetSchema, ReadingSetSchema, RenderedExamSchema, StyleProfileSchema, formatPoints, sectionPoints, typeRuns } from "@/lib/schemas";
 import type { MaterialSet, ReadingSet, StyleProfile } from "@/lib/schemas";
@@ -335,17 +335,26 @@ export async function grade(courseDir: string, n: number, uploads: string[], io:
 
   const readingsName = `mock-${n}/readings.json`;
   let readings: ReadingSet;
+  let pages: (InputFile | undefined)[] = [];
   if (await isOwnerEdited(ws, readingsName)) {
     const kept = await readJson(path.join(ws.study, readingsName), ReadingSetSchema, `Fix it, or delete it to read the photos again.`);
     if (kept.error !== null) return kept;
     io.log(`using your edited study/${readingsName}; the photos are not read again (delete it to read them again)`);
     readings = kept.data;
+    // The grader still sees the photos when they are given; they are only normalized, not read.
+    if (uploads.length > 0) {
+      const photos = await loadPhotos(uploads);
+      const placed = photos.error === null ? await pageImages(mock.data, photos.data) : photos;
+      if (placed.error === null) pages = placed.data;
+      else io.log(`the photos could not be shown to the grader: ${placed.error}`);
+    }
   } else {
     const photos = await loadPhotos(uploads);
     if (photos.error !== null) return photos;
-    const read = await step(io, "read photos", () => readSubmission(mock.data, photos.data, io.deps));
+    const read = await step(io, "read photos", () => readSubmissionWithPages(mock.data, photos.data, io.deps));
     if (read.error !== null) return read;
-    readings = read.data;
+    readings = read.data.readings;
+    pages = read.data.pages;
     if (readings.page_report.missing.length === readings.page_report.expected_pages) {
       logPageReport(io, readings);
       return err(`None of the ${photos.data.length} photo${photos.data.length === 1 ? "" : "s"} could be matched to a page of mock ${n}. Check they are photos of that mock's printed pages (the page code in the corner must be in the picture).`, 422);
@@ -354,7 +363,7 @@ export async function grade(courseDir: string, n: number, uploads: string[], io:
   }
   logPageReport(io, readings);
 
-  const graded = await step(io, "grade", () => gradeAttempt({ attempt_id: `mock-${n}`, exam: mock.data, key: answers.data, readings, pages: [], time_used_minutes: null, minutes_late: 0 }, io.deps));
+  const graded = await step(io, "grade", () => gradeAttempt({ attempt_id: `mock-${n}`, exam: mock.data, key: answers.data, readings, pages, time_used_minutes: null, minutes_late: 0 }, io.deps));
   if (graded.error !== null) return err(`mock ${n}: ${graded.error}. Rerun the same command; answers already paid for are cached.`, graded.status);
   await writeGenerated(ws, `mock-${n}/grade.json`, pretty(graded.data));
   await writeFile(path.join(mockDir, "report.html"), reportHtml({ exam: mock.data, key: answers.data, readings, report: graded.data, materials: materials.data, layout: style.data.layout }));

@@ -219,4 +219,20 @@ describe("reportHtml", () => {
     expect(row(/multiple[ _]choice/i, 2, 7)).toBe(true);
     expect(row(/short[ _]answer/i, 1, 4)).toBe(true);
   });
+
+  it("a duplicate page's notice names the questions it held", () => {
+    const readings = readingsOf({ page_report: { expected_pages: 3, missing: [], duplicate: [1], foreign: [] } });
+    const all = lines(html(readings));
+    const notice = all.find((l) => /duplicate/i.test(l))!;
+    expect(notice).toMatch(/page 1/i);
+    expect(notice).toMatch(/question 1/i);
+    expect(notice).toMatch(/question 2/i);
+  });
+
+  it("report.html contains no file: reference and carries its own math fonts", () => {
+    const page = html();
+    expect(page).not.toMatch(/file:/i);
+    expect(page).not.toMatch(/<link\b/i);
+    expect(page).toContain("data:font/woff2;base64,");
+  });
 });

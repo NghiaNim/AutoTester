@@ -14,7 +14,7 @@ export type GradeInput = {
   key: AnswerKey;
   readings: ReadingSet;
   /** Normalized page images in page order (`pages[i]` is page i + 1), for open-ended questions the grader should see as written. */
-  pages: InputFile[];
+  pages: (InputFile | undefined)[];
   time_used_minutes: number | null;
   minutes_late: number;
 };

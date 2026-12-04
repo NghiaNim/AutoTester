@@ -131,6 +131,12 @@ describe.skipIf(chromePath() === null)("study, end to end and offline", () => {
     60_000,
   );
 
+  it("the open grader sees the page photo of an answered open question", () => {
+    const open = state.io!.llm.requests.filter((r) => r.schema_name === "open_grade");
+    expect(open.length).toBeGreaterThan(0);
+    for (const r of open) expect(r.user.some((p) => p.type === "image")).toBe(true);
+  });
+
   it(
     "an owner-edited readings.json is reused and the photos are not read again",
     async () => {
@@ -147,6 +153,8 @@ describe.skipIf(chromePath() === null)("study, end to end and offline", () => {
       const again = await grade(dir, 1, [state.photos], io!.io);
       expect(again.error).toBeNull();
       expect(state.reads()).toBe(before);
+      // The photos were given again, so the grader still sees them (a rerun's open_grade requests are served from the same fake).
+      expect(state.io!.llm.requests.filter((r) => r.schema_name === "open_grade").every((r) => r.user.some((p) => p.type === "image"))).toBe(true);
       expect(again.data!.total).toBeCloseTo(state.expectedTotal - target.points, 6);
       expect((await readdir(state.photos)).length).toBeGreaterThan(0);
     },

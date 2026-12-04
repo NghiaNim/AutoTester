@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
 import { answerLine } from "@/lib/render/key-html";
-import { escapeHtml, katexCss, questionLabel, renderMarkdown, styles } from "@/lib/render/exam-html";
+import { escapeHtml, questionLabel, renderMarkdown, styles } from "@/lib/render/exam-html";
 import { formatPoints } from "@/lib/schemas";
 import type { AnswerKey, ExamQuestion, GradeReport, MaterialSet, QuestionGrade, Reading, ReadingSet, RenderedExam, StyleProfile } from "@/lib/schemas";
 
@@ -61,7 +64,10 @@ function pageNotices(input: ReportInput): string {
     const held = questionsOn(page).map((q) => labelOf(q, input));
     items.push(`<li><b>Page ${page} of ${pr.expected_pages} is missing.</b> ${held.length > 0 ? `It held ${held.map(escapeHtml).join(", ")}, which ${held.length > 1 ? "were" : "was"} not read and score${held.length > 1 ? "" : "s"} 0.` : "No questions are printed on it."}</li>`);
   }
-  for (const page of pr.duplicate) items.push(`<li><b>Page ${page} was handed in more than once (a duplicate).</b> Only the first copy was read.</li>`);
+  for (const page of pr.duplicate) {
+    const held = questionsOn(page).map((q) => labelOf(q, input));
+    items.push(`<li><b>Page ${page} was handed in more than once (a duplicate).</b> Only the first copy was read${held.length > 0 ? `; it held ${held.map(escapeHtml).join(", ")}` : ""}.</li>`);
+  }
   for (const f of pr.foreign) items.push(`<li><b>Photo ${f.upload_index + 1} was not used:</b> ${escapeHtml(f.reason)}.</li>`);
   return items.length === 0 ? "" : `<section class="notice"><h2>Check your photos</h2><ul>${items.join("")}</ul></section>`;
 }
@@ -121,6 +127,19 @@ function questionHtml(input: ReportInput, q: ExamQuestion, g: QuestionGrade): st
 <div class="correct"><b>Correct solution</b>${answer ? `<p>${answer}</p>` : ""}${solution ? `<div>${renderMarkdown(solution)}</div>` : ""}</div></section>`;
 }
 
+let katexInline: string | null = null;
+
+/** KaTeX's stylesheet with its fonts inlined as woff2 data URIs, so the report needs nothing from disk or the network. */
+function inlineKatexCss(): string {
+  if (katexInline !== null) return katexInline;
+  const dir = path.dirname(createRequire(import.meta.url).resolve("katex"));
+  const css = readFileSync(path.join(dir, "katex.min.css"), "utf8");
+  katexInline = css
+    .replace(/url\(fonts\/([^)]+?)\.woff2\) format\("woff2"\)/g, (_m, name: string) => `url(data:font/woff2;base64,${readFileSync(path.join(dir, "fonts", `${name}.woff2`)).toString("base64")}) format("woff2")`)
+    .replace(/,url\(fonts\/[^)]+\) format\("(?:woff|truetype)"\)/g, "");
+  return katexInline;
+}
+
 const CSS = `
 @page { margin: 54px; }
 .page-wrap { max-width: 760px; margin: 0 auto; padding: 24px 16px; }
@@ -164,5 +183,5 @@ export function reportHtml(input: ReportInput): string {
     .join("");
   const percent = report.max_points > 0 ? Math.round((report.total_points / report.max_points) * 100) : 0;
   const css = `${styles(input.layout?.paper_size ?? "letter")}${CSS}`;
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; font-src file: data:; img-src data:"><title>${escapeHtml(title)}</title><link rel="stylesheet" href="${katexCss}"><style>${css}</style></head><body><div class="page-wrap"><h1>${escapeHtml(title)}</h1><p class="total">Total: <b>${fraction(report.total_points, report.max_points)}</b> (${percent}%)</p>${pageNotices(input)}${breakdowns(input)}${reviewList(input, lost)}<section><h2 class="section-title">Your answers, question by question</h2>${body}</section></div></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:"><title>${escapeHtml(title)}</title><style>${inlineKatexCss()}</style><style>${css}</style></head><body><div class="page-wrap"><h1>${escapeHtml(title)}</h1><p class="total">Total: <b>${fraction(report.total_points, report.max_points)}</b> (${percent}%)</p>${pageNotices(input)}${breakdowns(input)}${reviewList(input, lost)}<section><h2 class="section-title">Your answers, question by question</h2>${body}</section></div></body></html>`;
 }
