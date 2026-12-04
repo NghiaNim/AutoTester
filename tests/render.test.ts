@@ -260,11 +260,21 @@ describe("unruled (blank) answer space", () => {
   };
   const areaOf = (html: string) => html.slice(html.indexOf('class="answer-area blank"'));
 
+  it("a fill-in blank (0 lines) keeps its write-on line", () => {
+    for (const lines of [0, 1]) {
+      const html = examHtml(blankExam(lines), LETTER_LAYOUT, {});
+      // exactly the markup and CSS the renderer produced before unruled space existed (d4d36c2)
+      expect(areaOf(html)).toMatch(/^class="answer-area blank" data-q="1" data-part=""><\/div>/);
+      expect(html).toContain(".answer-area.blank { margin-top: 6px; height: 36px; width: 60%; border-bottom: 1px solid #333; }");
+    }
+    const parts = areaOf(examHtml(blankExam(0, ["(a)", "(b)"]), LETTER_LAYOUT, {})).split('data-q="2"')[0]!;
+    expect(parts.match(/class="part-row"/g)).toHaveLength(2);
+    expect(parts.match(/width:60%;border-bottom:1px solid #333/g)).toHaveLength(2);
+  });
+
   it("a blank answer space of 8 lines is 8 line-heights tall", () => {
     const html = examHtml(blankExam(8), LETTER_LAYOUT, {});
-    expect(areaOf(html)).toMatch(/^class="answer-area blank" data-q="1" data-part="" style="height:224px"/);
-    expect(html).not.toMatch(/\.answer-area\.blank \{[^}]*border/);
-    expect(html).not.toMatch(/\.answer-area\.blank \{[^}]*height/);
+    expect(areaOf(html)).toMatch(/^class="answer-area blank" data-q="1" data-part="" style="height:224px;width:auto;border-bottom:none"/);
     expect(areaOf(html).slice(0, 400)).not.toContain("rule-line");
   });
 
@@ -272,7 +282,7 @@ describe("unruled (blank) answer space", () => {
     const html = examHtml(blankExam(9, ["(a)", "(b)", "(c)"]), LETTER_LAYOUT, {});
     const area = areaOf(html).split('data-q="2"')[0]!;
     expect(area.match(/class="part-row"/g)).toHaveLength(3);
-    for (const l of ["(a)", "(b)", "(c)"]) expect(area).toContain(`data-part="${l}" style="height:84px"><span class="part-label">${l}</span>`);
+    for (const l of ["(a)", "(b)", "(c)"]) expect(area).toContain(`data-part="${l}" style="height:84px;border-top:none"><span class="part-label">${l}</span>`);
     expect(area).not.toContain("rule-line");
     expect(area.match(/class="answer-area/g)).toHaveLength(1);
   });
