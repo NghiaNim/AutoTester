@@ -147,4 +147,20 @@ describe.skipIf(chromePath() === null)("printed pages", () => {
     },
     120_000,
   );
+
+  it(
+    "an exam of tall blank answer spaces paginates without clipping",
+    async () => {
+      const base = mcExam(6);
+      const exam = { ...base, questions: base.questions.map((q) => ({ ...q, type: "short_answer" as const, options: null, answer_space: { kind: "blank" as const, lines: 8 } })) };
+      const result = await renderExam(exam, LETTER_LAYOUT);
+      expect(result.error).toBeNull();
+      const done = result.data!.exam;
+      expect(done.layout_manifest.pages.length).toBeGreaterThan(1);
+      const html = examHtml(done, LETTER_LAYOUT, { pages: pagesFromManifest(done, done.layout_manifest), qr: done.layout_manifest.pages.map(() => "") });
+      const problems = await withChrome((browser) => layoutProblems(html, browser));
+      expect(problems.data).toEqual([]);
+    },
+    120_000,
+  );
 });

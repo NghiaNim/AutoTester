@@ -133,9 +133,9 @@ function answerArea(q: ExamQuestion, mark: Marks[number] | undefined): string {
   const space = q.answer_space;
   const lines = Math.max(1, space.lines || (q.matching ? q.matching.left.length : 1));
   const written = mark?.text ? handwriting(mark.text) : "";
-  if (q.parts && q.parts.length > 0 && ["box", "lines", "full_page"].includes(space.kind)) {
+  if (q.parts && q.parts.length > 0 && ["box", "lines", "full_page", "blank"].includes(space.kind)) {
     const n = q.parts.length;
-    const kind = space.kind === "lines" ? "lines" : "box";
+    const kind = space.kind === "lines" ? "lines" : space.kind === "blank" ? "blank" : "box";
     const rowLines = Math.ceil(Math.max(1, lines) / n);
     // at least two line-heights, so the label never clips with many parts and few lines
     const rowHeight = Math.max(2 * LINE_HEIGHT, space.kind === "full_page" ? 640 / n : space.kind === "box" ? (Math.max(3, lines) * LINE_HEIGHT) / n : rowLines * LINE_HEIGHT);
@@ -151,7 +151,7 @@ function answerArea(q: ExamQuestion, mark: Marks[number] | undefined): string {
   }
   switch (space.kind) {
     case "blank":
-      return `${lists}<div ${attrs.replace("__KIND__", "blank")}>${written}</div>`;
+      return `${lists}<div ${attrs.replace("__KIND__", "blank")} style="height:${lines * LINE_HEIGHT}px">${written}</div>`;
     case "box":
       return `${lists}<div ${attrs.replace("__KIND__", "box")} style="height:${Math.max(3, lines) * LINE_HEIGHT}px">${written}</div>`;
     case "full_page":
@@ -243,7 +243,8 @@ body { font-family: "Times New Roman", Times, serif; font-size: 15px; line-heigh
 .rule-line { height: ${LINE_HEIGHT}px; box-sizing: border-box; border-bottom: 1px solid #888; }
 .answer-area.lines .handwriting { position: absolute; top: 0; left: 0; }
 .answer-area.box { margin-top: 6px; border: 1px solid #333; box-sizing: border-box; }
-.answer-area.blank { margin-top: 6px; height: 36px; width: 60%; border-bottom: 1px solid #333; }
+.answer-area.blank { margin-top: 6px; }
+.answer-area.blank .part-row + .part-row { border-top: none; }
 .handwriting { font-family: "Bradley Hand", "Noteworthy", "Marker Felt", "Comic Sans MS", cursive; font-size: 20px; line-height: ${LINE_HEIGHT}px; color: #1b2f8a; padding-left: 8px; }
 .answer-area.options .handwriting { padding-left: 30px; }
 `;

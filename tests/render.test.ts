@@ -239,3 +239,41 @@ describe("examHtml with parts", () => {
     expect(block.slice(area)).toContain("(ii)");
   });
 });
+
+describe("unruled (blank) answer space", () => {
+  const blankExam = (lines: number, partLabels: string[] = []): Exam => {
+    const base = mcExam(2);
+    return {
+      ...base,
+      questions: base.questions.map((q, i) =>
+        i === 0
+          ? {
+              ...q,
+              type: "short_answer" as const,
+              options: null,
+              parts: partLabels.length ? partLabels.map((label) => ({ label, prompt_md: `Prompt ${label}`, points: 1 })) : null,
+              answer_space: { kind: "blank" as const, lines },
+            }
+          : q,
+      ),
+    };
+  };
+  const areaOf = (html: string) => html.slice(html.indexOf('class="answer-area blank"'));
+
+  it("a blank answer space of 8 lines is 8 line-heights tall", () => {
+    const html = examHtml(blankExam(8), LETTER_LAYOUT, {});
+    expect(areaOf(html)).toMatch(/^class="answer-area blank" data-q="1" data-part="" style="height:224px"/);
+    expect(html).not.toMatch(/\.answer-area\.blank \{[^}]*border/);
+    expect(html).not.toMatch(/\.answer-area\.blank \{[^}]*height/);
+    expect(areaOf(html).slice(0, 400)).not.toContain("rule-line");
+  });
+
+  it("a blank answer space with three parts gets three unruled labelled rows", () => {
+    const html = examHtml(blankExam(9, ["(a)", "(b)", "(c)"]), LETTER_LAYOUT, {});
+    const area = areaOf(html).split('data-q="2"')[0]!;
+    expect(area.match(/class="part-row"/g)).toHaveLength(3);
+    for (const l of ["(a)", "(b)", "(c)"]) expect(area).toContain(`data-part="${l}" style="height:84px"><span class="part-label">${l}</span>`);
+    expect(area).not.toContain("rule-line");
+    expect(area.match(/class="answer-area/g)).toHaveLength(1);
+  });
+});
