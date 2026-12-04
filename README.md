@@ -2,7 +2,7 @@
 
 Turns a student's past tests and new study materials into printable, timed mock tests, then grades the handwritten result. Built with Next.js.
 
-Status: milestone M1 (thin slice). All seven pipeline stages run end to end on the command line, at crude quality. See `PROGRESS.md`.
+Status: study MVP on the command line (`npm run study`, below), past milestone M1. See `PROGRESS.md`.
 
 ## Setup
 
@@ -27,9 +27,28 @@ npm run stage        # lists the pipeline stages and their command-line argument
 npm run slice        # one pack from sample tests to a graded report (real model calls; cap SLICE_SPEND_CAP_USD, default $5)
 ```
 
-Eval flags: `--fresh` ignores the model-call cache, `--holdout` adds the holdout packs.
+Eval flags: `--fresh` ignores the model-call cache, `--holdout` adds the holdout packs, `--owner` adds the owner's private packs in `owner_inputs/packs` (git-ignored). `--pack a,b` and `--form deck|web|topic_list|pdf_deck` narrow a run; a narrowed or owner run never rewrites the scoreboard or counts toward a streak.
 
 Slice flags: `--pack <dir>` (default `fixtures/packs/mc-quiz`), `--out <dir>` (default `evals/runs/slice-<timestamp>`), `--fresh`. It writes each stage's JSON, `exam.pdf`, the simulated filled-in pages and `summary.json`, and exits non-zero unless the objective questions are graded exactly as the simulated answers deserve.
+
+## Study with it
+
+Put a course in one folder: past exams (any file whose name contains the word exam, midterm, final, quiz, test or practice) and lecture material (everything else). PDF, DOCX, PPTX, PNG and JPEG files are read; other files and the `study/` folder are skipped. Then:
+
+```bash
+npm run study -- prep ex/my_course          # reads everything once; writes course.json and study/
+npm run study -- exam ex/my_course          # the next mock: study/mock-1/exam.pdf, then mock-2, ...
+npm run study -- key ex/my_course 1         # the answer key for mock 1: study/mock-1/key.pdf
+npm run study -- grade ex/my_course 1 ~/Desktop/mock1-photos   # phone photos (JPEG, PNG or HEIC) → report
+```
+
+- `prep` writes `course.json`, the file list (the first past exam listed is the main style sample; reorder it to change that). It also writes `study/style.json` (sections, question types, points, time), `study/materials.json` (units and topics from the lectures) and `study/past-questions.json`. Edit any of them by hand and later commands keep your edits; `prep --redo` rebuilds them.
+- `exam` prints a QR code on every page. If some questions fail verification it says so; run it again and it retries only those. `--questions N` and `--minutes M` override the size and time.
+- `grade` takes the photos in any order and writes `readings.json`, `grade.json`, `report.html` (self-contained, opens offline) and `key.pdf` into `study/mock-<n>/`. Answers it read with low confidence are marked for you to check.
+- Every command refuses new model calls once it has spent `STUDY_SPEND_CAP_USD` (default $10); calls already in flight can take it slightly past. It prints what it spent. Model calls are cached in `.cache/llm`, so a rerun on unchanged input is free; `--fresh` ignores the cache.
+- To add lecture files later, list them in `course.json` (`prep` and `exam` name any file in the folder that `course.json` leaves out), delete `study/materials.json` and rerun `prep`: it rebuilds only what is missing and keeps your edits to `style.json`. `prep --redo` rebuilds all three files and replaces your edits.
+- If `grade` misread an answer, fix it in `study/mock-<n>/readings.json` and rerun the same `grade` command: it grades the edited readings without reading the photos again.
+- Keep course folders out of git (`ex/` is ignored).
 
 ## Where things are
 

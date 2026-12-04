@@ -231,6 +231,7 @@ Build in this order. A milestone closes when its gates pass on dev fixtures and 
 | --- | --- | --- |
 | M0 Recon and harness | Read the autograder and draft `docs/autograder-port.md`. Scaffold the project and the Zod contracts. Build the eval runner, cache and scoreboard. Create two dev style packs. | `npm run eval:all` runs, and every eval fails for the right reason instead of crashing. |
 | M1 Thin slice | A command-line run takes one pack from samples to a graded report, at crude quality. | The run completes, and each stage's output validates against its schema. |
+| Study MVP | `npm run study` makes printable mocks, keys and graded reports from one course folder of past exams and lecture PDFs: style profile v2 (mixed sections, parts, topic sections), PDF reading, unit-based planning, free-form verification, the topical-final pack and owner packs. | E1 and E2 with `--owner`; E3 on `topical-final` and the owner's course from PDF decks; the owner reads mock #1. |
 | M2 Inputs | Style extraction and material ingestion. The remaining style packs. | E1, E2 |
 | M3 Generation | Blueprint, question writing and verification. Choose models by eval score. | E3, E4, E5, E6 |
 | M4 Paper | PDF rendering and page IDs. The filled-in submission fixtures. Reading. | E7, E8 |
