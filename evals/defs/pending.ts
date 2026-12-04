@@ -103,17 +103,6 @@ export const pendingGates: EvalDef[] = [
   ),
   pending(
     {
-      id: "E11",
-      title: "Timer",
-      kind: "gate",
-      milestone: "M6",
-      measure: "Fake-clock tests: reload, close and reopen, second device, background tab across three hours, two tabs at zero, device clock changed, 1.5x extra time, upload after time.",
-      bar: "Remaining time correct within one second in every case. Exactly one time-up transition. Late uploads stamped.",
-    },
-    async () => {},
-  ),
-  pending(
-    {
       id: "E12",
       title: "End to end",
       kind: "gate",
