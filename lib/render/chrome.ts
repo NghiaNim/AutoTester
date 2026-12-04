@@ -59,7 +59,7 @@ export async function withChrome<T>(fn: (browser: Browser) => Promise<T>): Promi
 }
 
 /** Opens `html` from a temporary file (so KaTeX's fonts load from disk), waits for fonts, runs `fn`, cleans up. */
-async function onPage<T>(html: string, browser: Browser | undefined, scale: number, fn: (page: Page) => Promise<T>): Promise<T> {
+export async function onPage<T>(html: string, browser: Browser | undefined, scale: number, fn: (page: Page) => Promise<T>): Promise<T> {
   if (!browser) {
     const result = await withChrome((b) => onPage(html, b, scale, fn));
     if (result.error !== null) throw new Error(result.error);

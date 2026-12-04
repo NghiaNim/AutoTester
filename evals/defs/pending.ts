@@ -70,17 +70,6 @@ export const pendingGates: EvalDef[] = [
   ),
   pending(
     {
-      id: "E7",
-      title: "Print-ready PDF",
-      kind: "gate",
-      milestone: "M4",
-      measure: "Page size; QR decodes from a 150 dpi image of every page; leftover markup; clipped, overlapping or split content; AnswerKey content in the student PDF or any API response before submission.",
-      bar: "Every exam passes every check. Zero leaks.",
-    },
-    needExamSet,
-  ),
-  pending(
-    {
       id: "E8",
       title: "Reading",
       kind: "gate",
