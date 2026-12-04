@@ -71,13 +71,13 @@ export async function buildExamSet(packs: Pack[], deps: PipelineDeps, onlyForm?:
       for (const form of MATERIAL_FORMS.filter((f) => pack.manifest.materials[f] !== null && (onlyForm === undefined || f === onlyForm))) {
         const inputs = await materialInputs(pack, form, server.url(`/${pack.manifest.id}/page.html`));
         const materials = need(await ingestMaterials(inputs, deps), "ingestMaterials");
-        const earlier: string[] = [];
+        const earlier: { text: string; stem: string }[] = [];
         for (let generation = 1; generation <= GENERATIONS_PER_FORM; generation++) {
           const seed = `${pack.manifest.id}/${form}/${generation}`;
           const blueprint = need(planExam(style, materials, { version: generation, seed }), "planExam");
           const written = need(await writeExam(blueprint, { style, materials, avoid: [...earlier] }, deps), "writeExam");
           const rendered = need(await renderExam(written.exam, style.layout), "renderExam");
-          earlier.push(...written.exam.questions.map((q) => q.prompt_md));
+          earlier.push(...written.exam.questions.map((q) => ({ text: q.prompt_md, stem: q.prompt_md })));
           entries.push({
             pack,
             form,

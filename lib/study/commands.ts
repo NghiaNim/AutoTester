@@ -3,8 +3,8 @@ import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { z } from "zod";
-import { extractStyle, gradeAttempt, ingestMaterials, pageImages, planExam, readSubmissionWithPages, renderAnswerKey, renderExam, writeExam } from "@/lib/pipeline";
-import type { InputFile, PipelineDeps } from "@/lib/pipeline";
+import { avoidFromBlock, avoidFromQuestion, extractStyle, gradeAttempt, ingestMaterials, pageImages, planExam, readSubmissionWithPages, renderAnswerKey, renderExam, writeExam } from "@/lib/pipeline";
+import type { AvoidText, InputFile, PipelineDeps } from "@/lib/pipeline";
 import { AnswerKeySchema, MaterialSetSchema, ReadingSetSchema, RenderedExamSchema, StyleProfileSchema, formatPoints, sectionPoints, typeRuns } from "@/lib/schemas";
 import type { MaterialSet, ReadingSet, StyleProfile } from "@/lib/schemas";
 import { Result, err, ok } from "@/lib/utils/result";
@@ -226,11 +226,11 @@ export async function exam(courseDir: string, io: StudyIo, opts: { questions?: n
   const number = nextMockNumber(ws);
   const mockDir = ws.mockDir(number);
   const roundsFile = path.join(mockDir, "rounds.json");
-  const earlier: string[] = [];
+  const earlier: AvoidText[] = [];
   for (const n of await existingMocks(ws)) {
     const prior = await readJson(path.join(ws.mockDir(n), "exam.json"), RenderedExamSchema, `Delete study/mock-${n} if you no longer need it.`);
     if (prior.error !== null) return prior;
-    earlier.push(...prior.data.questions.map((q) => q.prompt_md));
+    earlier.push(...prior.data.questions.map(avoidFromQuestion));
   }
   const rounds = await readRounds(roundsFile);
   if (rounds.error !== null) return rounds;
@@ -248,7 +248,7 @@ export async function exam(courseDir: string, io: StudyIo, opts: { questions?: n
       {
         style,
         materials,
-        avoid: [...past.data.samples.flatMap((s) => s.questions), ...earlier],
+        avoid: [...past.data.samples.flatMap((s) => s.questions.map(avoidFromBlock)), ...earlier],
         rounds: rounds.data,
         finishAllSlots: true,
         onSlotFailed: (slot, reason, status) => {

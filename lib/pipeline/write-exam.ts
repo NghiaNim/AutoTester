@@ -10,11 +10,22 @@ import { Result, err, ok } from "@/lib/utils/result";
 import { NEAR_DUPLICATE, contentWordCount, similarity } from "./similarity";
 import type { PipelineDeps } from "./types";
 
+/** A text the new test must not repeat: `text` is the whole question (stem, options, parts), `stem` the stem and part prompts. The writer is shown `stem`. */
+export type AvoidText = { text: string; stem: string };
+
+/** The avoid entry for a question of an earlier test, built the same way the draft's own texts are. */
+export function avoidFromQuestion(q: Pick<WrittenQuestion, "prompt_md" | "options" | "matching"> & { parts: { prompt_md: string }[] | null }): AvoidText {
+  return { text: withParts(q, questionText(q)), stem: withParts(q, q.prompt_md) };
+}
+
+/** A block of a past exam, which has no separable stem: compared whole on both paths. */
+export const avoidFromBlock = (block: string): AvoidText => ({ text: block, stem: block });
+
 export type WriteContext = {
   style: StyleProfile;
   materials: MaterialSet;
   /** Question texts that the new test must not near-duplicate: earlier versions and the sample tests. */
-  avoid: string[];
+  avoid: AvoidText[];
   /** Slot number → round (default 1). A round above 1 asks for a fresh question; from round 3 the slot uses the next window of its topic's chunks. */
   rounds?: Record<number, number>;
   /** When true, every slot runs to the end even after one fails (study runs). */
@@ -133,7 +144,7 @@ function questionText(q: Pick<WrittenQuestion, "prompt_md" | "options" | "matchi
 }
 
 /** A question with parts is its stem plus its parts' prompts: a shared scenario stem alone does not make two questions alike. */
-const withParts = (q: Pick<WrittenQuestion, "parts">, text: string) => [text, ...(q.parts ?? []).map((p) => p.prompt_md)].join("\n");
+const withParts = (q: { parts: { prompt_md: string }[] | null }, text: string) => [text, ...(q.parts ?? []).map((p) => p.prompt_md)].join("\n");
 /** What near-duplicate checks compare: the whole question, and its stem. */
 const duplicateText = (q: WrittenQuestion) => withParts(q, questionText(q));
 const stemText = (q: WrittenQuestion) => withParts(q, q.prompt_md);
@@ -351,7 +362,7 @@ function writerUser(slot: BlueprintSlot, chunkIds: string[], round: number, cont
   ];
   if (round > 1) parts.push(`Round ${round}: earlier rounds already produced questions on this material. Write a fresh question that tests a different point from the earlier ones.`);
   if (exemplars.length > 0) parts.push(`Style references from the teacher's past tests (style reference — never copy):\n\n${exemplars.map((e) => `<reference>\n${e.text}\n</reference>`).join("\n\n")}`);
-  if (context.avoid.length > 0) parts.push(`Texts to avoid (do not repeat or closely paraphrase):\n\n${context.avoid.map((t) => `<avoid>\n${t}\n</avoid>`).join("\n\n")}`);
+  if (context.avoid.length > 0) parts.push(`Texts to avoid (do not repeat or closely paraphrase):\n\n${context.avoid.map((a) => `<avoid>\n${a.stem}\n</avoid>`).join("\n\n")}`);
   if (rejection) parts.push(`This is attempt ${rejection.attempt} of ${MAX_ATTEMPTS}. The previous draft was rejected because ${rejection.reason}. Write a new question that fixes this.`);
   return parts.join("\n\n");
 }
@@ -404,7 +415,7 @@ export async function writeExam(blueprint: Blueprint, context: WriteContext, dep
   ]);
   const targets = keyTargets(blueprint, context.style);
   const fixed = [
-    ...context.avoid.map((text, i) => ({ label: `text to avoid ${i + 1}`, text })),
+    ...context.avoid.map((a, i) => ({ label: `text to avoid ${i + 1}`, text: a.text, stem: a.stem })),
     ...context.style.exemplars.map((e, i) => ({ label: `style reference ${i + 1}`, text: e.text })),
   ];
   const acceptedTexts: { label: string; text: string; stem: string }[] = [];

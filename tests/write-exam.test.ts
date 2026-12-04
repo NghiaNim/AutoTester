@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { writeExam } from "@/lib/pipeline";
+import { avoidFromQuestion, writeExam } from "@/lib/pipeline";
 import { optionWordRange, stripPointsLabel } from "@/lib/pipeline/write-exam";
 import { NEAR_DUPLICATE, contentWordCount, similarity } from "@/lib/pipeline/similarity";
 import { AnswerKeySchema, ExamSchema, StyleProfileSchema } from "@/lib/schemas";
@@ -70,7 +70,7 @@ function mc(fact: string, overrides: Record<string, unknown> = {}) {
   };
 }
 const agree = { answer: "B", other_defensible: [], reasoning: "From the notes." };
-const context = { style, materials, avoid: [] as string[] };
+const context = { style, materials, avoid: [] as { text: string; stem: string }[] };
 const writerRequests = (llm: ReturnType<typeof fakeLlm>) => llm.requests.filter((r) => r.schema_name === "written_question");
 
 const userText = (request: { user: { type: string; text?: string }[] }) => request.user.map((p) => (p.type === "text" ? p.text : "")).join("\n");
@@ -182,10 +182,24 @@ describe("writeExam", () => {
 
   it("rejects a near-duplicate of a text to avoid", async () => {
     const llm = fakeLlm({ written_question: [mc(FACTS[0]!), mc(FACTS[1]!)], solved_question: agree });
-    const avoid = [`${FACTS[0]}?\nA. Nucleus\nB. Golgi apparatus\nC. Chloroplast\nD. Vacuole`];
+    const full = `${FACTS[0]}?\nA. Nucleus\nB. Golgi apparatus\nC. Chloroplast\nD. Vacuole`;
+    const avoid = [{ text: full, stem: full }];
     const result = await writeExam(blueprint([{}]), { ...context, avoid }, fakeDeps(llm));
     expect(result.data!.regenerated_questions).toBe(1);
     expect(result.data!.exam.questions[0]!.prompt_md).toBe(`${FACTS[1]}?`);
+  });
+
+  it("rejects a repeat of an earlier test's question built from its stem, options and parts", async () => {
+    const earlier = { number: 1, prompt_md: `${FACTS[0]}?`, options: OPTIONS.map((text_md, i) => ({ label: "ABCD"[i]!, text_md })), matching: null, parts: null };
+    const avoid = [avoidFromQuestion(earlier)];
+    expect(avoid[0]!.stem).toBe(`${FACTS[0]}?`);
+    const llm = fakeLlm({ written_question: [mc(FACTS[0]!), mc(FACTS[1]!)], solved_question: agree });
+    const result = await writeExam(blueprint([{}]), { ...context, avoid }, fakeDeps(llm));
+    expect(result.data!.regenerated_questions).toBe(1);
+    expect(result.data!.exam.questions[0]!.prompt_md).toBe(`${FACTS[1]}?`);
+    expect(writerRequests(llm)[1]!.user.map((p) => ("text" in p ? p.text : "")).join("")).toContain("near-duplicate of text to avoid 1");
+    // The writer is shown the stem only, as before.
+    expect(llm.textOf(writerRequests(llm)[0]!)).toContain(`<avoid>\n${FACTS[0]}?\n</avoid>`);
   });
 
   it("needs a rubric for an open question and never shows the key to the solver", async () => {

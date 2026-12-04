@@ -228,6 +228,29 @@ describe.skipIf(!hasChrome)("exam and key", () => {
   );
 
   it(
+    "a mock whose writer repeats an earlier mock's question word for word, options included, is rejected as a near-duplicate",
+    async () => {
+      const dir = await course();
+      const { io, llm, control } = studyIo();
+      expect((await prep(dir, io, {})).error).toBeNull();
+      expect((await exam(dir, io, {})).error).toBeNull();
+      const mock1 = RenderedExamSchema.parse(await readJson(mockFile(dir, 1, "exam.json")));
+      const copied = mock1.questions.find((q) => q.options !== null)!;
+      const target = copied.options!.find((o) => o.text_md.startsWith("Verum"))!.label;
+      control.replayTarget = target;
+      const before = llm.requests.length;
+      const second = await exam(dir, io, {});
+      expect(second.error).toBeNull();
+      expect(control.replayTarget).toBeNull();
+      const mock2 = RenderedExamSchema.parse(await readJson(mockFile(dir, 2, "exam.json")));
+      expect(mock2.questions.some((q) => q.prompt_md === copied.prompt_md)).toBe(false);
+      const writers = llm.requests.slice(before).filter((r) => r.schema_name === "written_question").map((r) => llm.textOf(r));
+      expect(writers.some((text) => /rejected because the question is a near-duplicate of text to avoid \d+/.test(text))).toBe(true);
+    },
+    300_000,
+  );
+
+  it(
     "exam honours the question count and the minutes",
     async () => {
       const dir = await course();
