@@ -107,6 +107,15 @@ describe("topical-final", () => {
   });
 });
 
+describe("deck size", () => {
+  for (const pack of packs.filter((p) => p.manifest.split === "dev" && p.manifest.materials.pdf_deck !== null)) {
+    it(`${pack.manifest.id}: every dev pack's PDF deck has at least half as many content pages as its exam has questions`, async () => {
+      const pages = (await PDFDocument.load(await readFile(path.join(pack.dir, pack.manifest.materials.pdf_deck![0]!)))).getPageCount();
+      expect(pages * 2).toBeGreaterThanOrEqual(styleQuestionCount(pack.style));
+    });
+  }
+});
+
 describe("eval registry", () => {
   it("defines every gate E1 to E13 once, plus the reported numbers", () => {
     const gates = EVALS.filter((e) => e.kind === "gate").map((e) => e.id);
