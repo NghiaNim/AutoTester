@@ -47,9 +47,15 @@ export async function sampleText(pack: Pack, sample: Sample, deps: PipelineDeps)
  * The generated test as a student sees it: the printed pages' visible text in reading order (title, general instructions,
  * section headers, point marks, stems, options, parts, page numbers), the same text E7 reads. Only the exam id in the
  * page footer, which is machine identification, is blanked. Nothing is stripped from the real samples.
+ *
+ * App-only text removed from the judge's copy, because the app adds it and a teacher's test never carries it:
+ * - the exam id in the footer (machine identification);
+ * - the "General knowledge, not your materials" notice, which the header prints when `general_knowledge` is set
+ *   (topic-list exams), so it would mark the generated test as generated.
+ * "Page n of N" and the time/total line stay: real tests carry the same kind of text.
  */
 export async function examText(exam: RenderedExam, layout: StyleProfile["layout"], browser: Browser): Promise<string> {
-  const anonymous = { ...exam, id: "" };
+  const anonymous = { ...exam, id: "", general_knowledge: false };
   const html = examHtml(anonymous, layout, { pages: pagesFromManifest(anonymous, exam.layout_manifest), qr: [] });
   return printedText(html, browser);
 }

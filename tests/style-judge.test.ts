@@ -70,6 +70,21 @@ describe("styleMeasures", () => {
   });
 });
 
+describe("examText notices", () => {
+  it(
+    "a general-knowledge exam's judge text does not contain the app's notice",
+    async () => {
+      const { exam } = (await renderExam(mcExam(3, { general_knowledge: true }), LETTER_LAYOUT)).data!;
+      expect(exam.general_knowledge).toBe(true);
+      const text = need(await withChrome((b) => examText(exam, LETTER_LAYOUT, b)), "print");
+      expect(text).not.toContain("General knowledge");
+      expect(text).not.toContain("not your materials");
+      expect(text).toContain("Page 1 of");
+    },
+    60_000,
+  );
+});
+
 describe("examText", () => {
   it(
     "prints the title, instructions, section headers and point marks around the stems, in printed order, without the exam id",
