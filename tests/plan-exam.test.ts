@@ -27,8 +27,11 @@ const style: StyleProfile = StyleProfileSchema.parse({
   source_samples: ["a.docx"],
 });
 
+/** `label` followed by plain words, `words` in all. */
+const filler = (label: string, words: number) => [label, ...Array.from({ length: Math.max(0, words - label.split(/\s+/).length) }, () => "word")].join(" ");
+
 function materials(chunkCount: number, topics: { weight: number; excluded?: boolean; chunks?: number[] }[]): MaterialSet {
-  const chunks = Array.from({ length: chunkCount }, (_, i) => ({ id: `c-${i}`, text: `chunk ${i}`, source: { kind: "topic_list" as const } }));
+  const chunks = Array.from({ length: chunkCount }, (_, i) => ({ id: `c-${i}`, text: filler(`chunk ${i}`, 30), source: { kind: "topic_list" as const } }));
   return {
     schema_version: 1,
     id: `ms-${chunkCount}`,
@@ -157,7 +160,49 @@ describe("planExam", () => {
     const thin = materials(5, [{ weight: 1 }]);
     const result = planExam(style, thin, options);
     expect(result).toMatchObject({ status: 422 });
-    expect(result.error).toMatch(/\b10\b/);
+    expect(result.error).toContain("150 words of content; at least 12 per question");
+    expect(result.error).toContain("at most 12 questions");
+  });
+
+  it("plans a 20-question test from a 9-chunk, 311-word deck", () => {
+    const words = [35, 35, 35, 35, 35, 35, 35, 35, 31];
+    const chunks = words.map((n, i) => ({ id: `c-${i}`, text: filler(`slide ${i}`, n), source: { kind: "topic_list" as const } }));
+    const deck: MaterialSet = {
+      schema_version: 1,
+      id: "ms-deck",
+      chunks,
+      topics: [{ id: "t1", name: "Deck", weight: 1, chunk_ids: chunks.map((c) => c.id), excluded: false, unit: "Materials" }],
+      topic_list_only: false,
+    };
+    const twenty = StyleProfileSchema.parse({ ...style, sections: [style.sections[0]] });
+    const result = planExam(twenty, deck, options);
+    expect(result.error).toBeNull();
+    expect(result.data!.slots).toHaveLength(20);
+  });
+
+  it("refuses a 40-question test from 60 words", () => {
+    const set = materials(2, [{ weight: 1 }]);
+    set.chunks[0]!.text = filler("a", 30);
+    set.chunks[1]!.text = filler("b", 30);
+    const forty = StyleProfileSchema.parse({
+      ...style,
+      sections: [{ ...style.sections[0]!, questions: Array.from({ length: 40 }, () => ({ type: "multiple_choice", points: 1, parts: null })) }],
+    });
+    const result = planExam(forty, set, options);
+    expect(result).toMatchObject({ status: 422 });
+    expect(result.error).toContain("60 words of content");
+    expect(result.error).toContain("at most 5 questions");
+  });
+
+  it("topic-list-only materials are not word-counted", () => {
+    const list: MaterialSet = {
+      schema_version: 1,
+      id: "ms-list2",
+      chunks: [],
+      topics: [{ id: "t1", name: "Hot spots", weight: 1, chunk_ids: [], excluded: false, unit: "Materials" }],
+      topic_list_only: true,
+    };
+    expect(planExam(style, list, options).error).toBeNull();
   });
 
   it("plans from a topic list as general knowledge", () => {
@@ -228,7 +273,7 @@ function unitMaterials(units: { name: string; topics: TopicSpec[] }[]): Material
   return {
     schema_version: 1,
     id: "ms-units",
-    chunks: topics.flatMap((t) => t.chunk_ids.map((id) => ({ id, text: `text ${id}`, source: { kind: "topic_list" as const } }))),
+    chunks: topics.flatMap((t) => t.chunk_ids.map((id) => ({ id, text: filler(`text ${id}`, 30), source: { kind: "topic_list" as const } }))),
     topics,
     topic_list_only: false,
   };

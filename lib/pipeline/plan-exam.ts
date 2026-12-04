@@ -1,5 +1,6 @@
 import { DifficultySchema, formatPoints, typeRuns } from "@/lib/schemas";
 import type { Blueprint, BlueprintSlot, Difficulty, MaterialSet, MaterialTopic, QuestionType, StyleProfile, StyleSection, StyleSlot } from "@/lib/schemas";
+import { wordCount } from "@/lib/extract/chunk";
 import { seededRandom, shortHash, shuffled } from "@/lib/utils/hash";
 import { Result, err, ok } from "@/lib/utils/result";
 
@@ -149,6 +150,9 @@ function groupsForSections(topics: MaterialTopic[], sections: number): Group[] {
   return Array.from({ length: sections }, (_, i) => groups[i % groups.length]!);
 }
 
+/** The least content, in words, each question needs; the same for a web page, a deck or a PDF. */
+export const MIN_WORDS_PER_QUESTION = 12;
+
 /**
  * Lays out the test in code: sections, slot types, points and parts from the style; topic sections take one group of
  * units each, format sections draw on every topic; topics spread by weight and difficulty by the style's mix,
@@ -164,10 +168,11 @@ export function planExam(style: StyleProfile, materials: MaterialSet, options: P
   if (topics.length === 0) return err("There are no usable topics in the materials: every topic is excluded, has no weight or has no content", 422);
 
   if (grounded) {
-    const distinct = new Set(topics.flatMap((t) => t.chunk_ids)).size;
-    if (distinct * 2 < slotCount) {
+    const used = new Set(topics.flatMap((t) => t.chunk_ids));
+    const words = materials.chunks.filter((c) => used.has(c.id)).reduce((n, c) => n + wordCount(c.text), 0);
+    if (words < MIN_WORDS_PER_QUESTION * slotCount) {
       return err(
-        `The materials are too thin for a ${slotCount}-question test (${distinct} sections of content). Add materials, or make the test at most ${2 * distinct} questions.`,
+        `The materials are too thin for a ${slotCount}-question test (${words} words of content; at least ${MIN_WORDS_PER_QUESTION} per question). Add materials, or make the test at most ${Math.floor(words / MIN_WORDS_PER_QUESTION)} questions.`,
         422,
       );
     }
