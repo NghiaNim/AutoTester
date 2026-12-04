@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { gradeObjective } from "@/lib/grade/objective";
 import { isObjectiveType } from "@/lib/schemas";
 import type { ExamQuestion, Reading, RenderedExam } from "@/lib/schemas";
-import { HANDWRITING_FONTS, OPEN_LEVELS, loadSubmissions } from "../evals/lib/submissions";
+import { HANDWRITING_FONTS, OPEN_LEVELS, loadSubmissions, unseenResponses } from "../evals/lib/submissions";
 import type { LoadedSubmissions, SubmissionAttempt, SubmissionResponse } from "../evals/lib/submissions";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -54,16 +54,17 @@ function isShuffled(attempt: SubmissionAttempt, version: Version): boolean {
 }
 
 describe("filled-in submission fixtures", () => {
-  it("the submission manifest meets the build spec", async () => {
+  it("the submission manifest meets the build spec (open responses counted per part)", async () => {
     const data = await load();
     const { manifest, exams } = data;
     const all = items(data);
-    const open = all.filter(isOpen);
+    // One open response per printed part: each part has its own answer area, its own reading and its own gold.
+    const openPerPart = all.filter(isOpen);
 
     expect(manifest.attempts.length).toBeGreaterThanOrEqual(30);
     expect(all.length).toBeGreaterThanOrEqual(400);
-    expect(open.length).toBeGreaterThanOrEqual(150);
-    for (const level of OPEN_LEVELS) expect(open.filter((i) => i.response.level === level).length, `open responses at level ${level}`).toBeGreaterThanOrEqual(20);
+    expect(openPerPart.length, "open responses, counted per part").toBeGreaterThanOrEqual(150);
+    for (const level of OPEN_LEVELS) expect(openPerPart.filter((i) => i.response.level === level).length, `open responses at level ${level}, counted per part`).toBeGreaterThanOrEqual(20);
     expect(all.filter((i) => i.response.changed_from !== undefined).length).toBeGreaterThanOrEqual(20);
 
     expect(manifest.attempts.filter((a) => VERSIONS.every((v) => isShuffled(a, v))).length).toBeGreaterThanOrEqual(3);
@@ -86,6 +87,36 @@ describe("filled-in submission fixtures", () => {
           expect(shown, `${attempt.id} uploads a page of ${upload.exam_file}`).toBeDefined();
           expect(upload.page, `${attempt.id} ${version} upload of ${upload.exam_file}`).toBeLessThanOrEqual(shown!.exam.layout_manifest.page_count);
         }
+      }
+    }
+  });
+
+  it("flags exactly the responses on missing pages as unseen, and none on an uploaded page", async () => {
+    const data = await load();
+    for (const version of VERSIONS) {
+      const flagged = data.manifest.attempts.flatMap((attempt) =>
+        unseenResponses(attempt, data.exams.get(attempt.exam_file)!.exam, version).map((r) => `${attempt.id} q${r.number}${r.part ?? ""}`),
+      );
+      expect(flagged, version).toEqual([
+        "tectonics-quiz-5 q20",
+        "cells-final-2 q14(a)",
+        "cells-final-2 q14(b)",
+        "cells-final-2 q15",
+        "cells-final-2 q16",
+        "cells-final-2 q17",
+        "calculus-midterm-3 q4(a)",
+        "calculus-midterm-3 q4(b)",
+        "calculus-midterm-3 q5(a)",
+        "calculus-midterm-3 q5(b)",
+      ]);
+    }
+    // Independently of the list: a response is flagged exactly when the page its question is printed on was not uploaded.
+    for (const item of items(data)) {
+      const pageOf = item.exam.layout_manifest.pages.find((p) => p.questions.some((q) => q.number === item.response.number))!.page;
+      for (const version of VERSIONS) {
+        const uploaded = item.attempt.uploads[version].some((u) => u.exam_file === item.attempt.exam_file && u.page === pageOf);
+        const unseen = unseenResponses(item.attempt, item.exam, version).includes(item.response);
+        expect(unseen, `${where(item)} ${version}, printed on page ${pageOf}`).toBe(!uploaded);
       }
     }
   });

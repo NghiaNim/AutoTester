@@ -64,7 +64,7 @@ export const SubmissionAttemptSchema = z
     /**
      * What the uploads imply. missing: pages of the attempt's exam never uploaded; duplicate: pages uploaded more than once;
      * foreign_upload_indexes: uploads showing a page of another exam. The answers on a missing page are written on paper
-     * (and carry gold for what is written) but were never uploaded.
+     * and carry gold for what is written, but no upload shows them: `unseenResponses` names them.
      */
     gold_pages: z.object({
       missing: z.array(z.number().int().positive()),
@@ -110,11 +110,44 @@ export type LoadedSubmissions = {
   exams: Map<string, { exam: RenderedExam; key: AnswerKey; layout: SubmissionExam["layout"] }>;
 };
 
+export type SubmissionVersion = "scan" | "photo";
+
+/** Pages of the exam on which a response's answer area is printed: its part's box for a part response, else the question's boxes. */
+export function responsePages(exam: RenderedExam, response: Pick<SubmissionResponse, "number" | "part">): number[] {
+  return exam.layout_manifest.pages
+    .filter((p) => p.questions.some((q) => q.number === response.number && (response.part === undefined || q.answer_boxes.some((b) => b.part === response.part))))
+    .map((p) => p.page);
+}
+
+/**
+ * The responses no upload of this version shows: every page their answer area is printed on is absent from the
+ * version's uploads of the attempt's own exam (a page of another exam never counts). See `loadSubmissions` for how
+ * the evals treat them. `exam` is the attempt's exam.
+ */
+export function unseenResponses(attempt: SubmissionAttempt, exam: RenderedExam, version: SubmissionVersion): SubmissionResponse[] {
+  const uploaded = new Set(attempt.uploads[version].filter((u) => u.exam_file === attempt.exam_file).map((u) => u.page));
+  return attempt.responses.filter((r) => {
+    const pages = responsePages(exam, r);
+    if (pages.length === 0) throw new Error(`${attempt.id}: question ${r.number}${r.part ?? ""} is not printed on any page of ${exam.id}`);
+    return pages.every((page) => !uploaded.has(page));
+  });
+}
+
 async function readJson(root: string, file: string): Promise<unknown> {
   return JSON.parse(await readFile(path.join(root, file), "utf8"));
 }
 
-/** Reads and checks the manifest and every exam and key it names. Throws with the file and problem when anything does not parse or match. */
+/**
+ * Reads and checks the manifest and every exam and key it names. Throws with the file and problem when anything does
+ * not parse or match.
+ *
+ * Responses on a missing page (`unseenResponses(attempt, exam, version)`) keep the gold of what is written on paper,
+ * but nothing that reads the uploads can see them:
+ * - E8 (reading) leaves them out of reading accuracy. Reading them as blank or not at all is right, not a reading error;
+ *   what E8 checks for them is that the missing page is reported.
+ * - E9 and E10 (grading) expect them graded as unseen: 0 points, with the missing page flagged. They are not compared
+ *   with their gold, and a 0 on them is not a grading error.
+ */
 export async function loadSubmissions(root: string): Promise<LoadedSubmissions> {
   const parsed = SubmissionManifestSchema.safeParse(await readJson(root, MANIFEST_FILE));
   if (!parsed.success) throw new Error(`${MANIFEST_FILE}: ${z.prettifyError(parsed.error)}`);
