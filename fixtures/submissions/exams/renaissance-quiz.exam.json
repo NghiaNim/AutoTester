@@ -1,0 +1,581 @@
+{
+  "schema_version": 1,
+  "id": "ex-sub-renaissance-quiz",
+  "title": "ARTH 101 quiz: Renaissance art — Practice test, version 1",
+  "version": 1,
+  "general_knowledge": false,
+  "time_limit_minutes": 25,
+  "general_instructions": "Answer every question on this sheet. In Part A write the letter of the matching definition on the line. In Part B write one word or short phrase in each blank. In Part C circle True or False. No notes.",
+  "total_points": 20,
+  "sections": [
+    {
+      "id": "s1",
+      "title": "Part A: Matching (6 points)",
+      "instructions": "Match each term to its definition. Each definition is used once."
+    },
+    {
+      "id": "s2",
+      "title": "Part B: Fill in the blank (8 points, 1 point each)",
+      "instructions": ""
+    },
+    {
+      "id": "s3",
+      "title": "Part C: True or false (6 points, 1 point each)",
+      "instructions": ""
+    }
+  ],
+  "questions": [
+    {
+      "number": 1,
+      "section_id": "s1",
+      "type": "matching",
+      "prompt_md": "Match each Renaissance art term on the left to its definition on the right.",
+      "options": null,
+      "matching": {
+        "left": [
+          {
+            "label": "1",
+            "text_md": "Fresco"
+          },
+          {
+            "label": "2",
+            "text_md": "Linear perspective"
+          },
+          {
+            "label": "3",
+            "text_md": "Chiaroscuro"
+          },
+          {
+            "label": "4",
+            "text_md": "Sfumato"
+          },
+          {
+            "label": "5",
+            "text_md": "Contrapposto"
+          },
+          {
+            "label": "6",
+            "text_md": "Patron"
+          }
+        ],
+        "right": [
+          {
+            "label": "A",
+            "text_md": "Soft, smoky blending of tones without sharp outlines"
+          },
+          {
+            "label": "B",
+            "text_md": "A person or group who pays for and commissions works of art"
+          },
+          {
+            "label": "C",
+            "text_md": "Painting on wet plaster so the pigment binds as it dries"
+          },
+          {
+            "label": "D",
+            "text_md": "A pose with the weight on one leg and the body gently turned"
+          },
+          {
+            "label": "E",
+            "text_md": "Lines meeting at a vanishing point to show depth"
+          },
+          {
+            "label": "F",
+            "text_md": "Strong contrast of light and dark to model form"
+          }
+        ]
+      },
+      "parts": null,
+      "points": 6,
+      "answer_space": {
+        "kind": "blank",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 2,
+      "section_id": "s2",
+      "type": "fill_in",
+      "prompt_md": "Michelangelo painted the ceiling of the ______ Chapel in Rome.",
+      "options": null,
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "blank",
+        "lines": 0
+      },
+      "topic_id": "t2",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 3,
+      "section_id": "s2",
+      "type": "fill_in",
+      "prompt_md": "The dome of Florence Cathedral was designed by ______.",
+      "options": null,
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "blank",
+        "lines": 0
+      },
+      "topic_id": "t2",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 4,
+      "section_id": "s2",
+      "type": "fill_in",
+      "prompt_md": "The banking family that paid for many artists in Florence was the ______ family.",
+      "options": null,
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "blank",
+        "lines": 0
+      },
+      "topic_id": "t2",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 5,
+      "section_id": "s2",
+      "type": "fill_in",
+      "prompt_md": "Raphael's fresco The School of ______ shows ancient philosophers.",
+      "options": null,
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "blank",
+        "lines": 0
+      },
+      "topic_id": "t2",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 6,
+      "section_id": "s2",
+      "type": "fill_in",
+      "prompt_md": "Botticelli's The Birth of ______ shows a goddess standing on a shell.",
+      "options": null,
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "blank",
+        "lines": 0
+      },
+      "topic_id": "t2",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 7,
+      "section_id": "s2",
+      "type": "fill_in",
+      "prompt_md": "Before oil paint spread, many panels were painted in egg ______.",
+      "options": null,
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "blank",
+        "lines": 0
+      },
+      "topic_id": "t2",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 8,
+      "section_id": "s2",
+      "type": "fill_in",
+      "prompt_md": "Leonardo's portrait of a smiling woman, now in the Louvre, is the ______.",
+      "options": null,
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "blank",
+        "lines": 0
+      },
+      "topic_id": "t2",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 9,
+      "section_id": "s2",
+      "type": "fill_in",
+      "prompt_md": "The revival of classical Greek and Roman learning was called ______.",
+      "options": null,
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "blank",
+        "lines": 0
+      },
+      "topic_id": "t2",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 10,
+      "section_id": "s3",
+      "type": "true_false",
+      "prompt_md": "The Renaissance began in Italy.",
+      "options": [
+        {
+          "label": "True",
+          "text_md": "True"
+        },
+        {
+          "label": "False",
+          "text_md": "False"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t3",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 11,
+      "section_id": "s3",
+      "type": "true_false",
+      "prompt_md": "Michelangelo was mainly a painter and never made sculpture.",
+      "options": [
+        {
+          "label": "True",
+          "text_md": "True"
+        },
+        {
+          "label": "False",
+          "text_md": "False"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t3",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 12,
+      "section_id": "s3",
+      "type": "true_false",
+      "prompt_md": "Jan van Eyck was a Flemish painter known for oil painting.",
+      "options": [
+        {
+          "label": "True",
+          "text_md": "True"
+        },
+        {
+          "label": "False",
+          "text_md": "False"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t3",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 13,
+      "section_id": "s3",
+      "type": "true_false",
+      "prompt_md": "Donatello was a Renaissance sculptor from Florence.",
+      "options": [
+        {
+          "label": "True",
+          "text_md": "True"
+        },
+        {
+          "label": "False",
+          "text_md": "False"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t3",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 14,
+      "section_id": "s3",
+      "type": "true_false",
+      "prompt_md": "Renaissance artists avoided showing the human body accurately.",
+      "options": [
+        {
+          "label": "True",
+          "text_md": "True"
+        },
+        {
+          "label": "False",
+          "text_md": "False"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t3",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 15,
+      "section_id": "s3",
+      "type": "true_false",
+      "prompt_md": "The printing press helped spread Renaissance ideas across Europe.",
+      "options": [
+        {
+          "label": "True",
+          "text_md": "True"
+        },
+        {
+          "label": "False",
+          "text_md": "False"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t3",
+      "source_chunk_ids": []
+    }
+  ],
+  "layout_manifest": {
+    "paper_size": "letter",
+    "unit": "pt",
+    "page_count": 3,
+    "pages": [
+      {
+        "page": 1,
+        "qr_payload": "MTS1:ex-sub-renaissance-quiz:1/3",
+        "questions": [
+          {
+            "number": 1,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 357.59765625,
+                "width": 285.29296875,
+                "height": 27.75
+              }
+            ]
+          },
+          {
+            "number": 2,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 463.1953125,
+                "width": 285.29296875,
+                "height": 27.75
+              }
+            ]
+          },
+          {
+            "number": 3,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 521.6953125,
+                "width": 285.29296875,
+                "height": 27.75
+              }
+            ]
+          },
+          {
+            "number": 4,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 580.1953125,
+                "width": 285.29296875,
+                "height": 27.75
+              }
+            ]
+          },
+          {
+            "number": 5,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 638.6953125,
+                "width": 285.29296875,
+                "height": 27.75
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "page": 2,
+        "qr_payload": "MTS1:ex-sub-renaissance-quiz:2/3",
+        "questions": [
+          {
+            "number": 6,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 74.25,
+                "width": 285.29296875,
+                "height": 27.75
+              }
+            ]
+          },
+          {
+            "number": 7,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 132.75,
+                "width": 285.29296875,
+                "height": 27.75
+              }
+            ]
+          },
+          {
+            "number": 8,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 191.25,
+                "width": 285.29296875,
+                "height": 27.75
+              }
+            ]
+          },
+          {
+            "number": 9,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 249.75,
+                "width": 285.29296875,
+                "height": 27.75
+              }
+            ]
+          },
+          {
+            "number": 10,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 355.34765625,
+                "width": 475.5,
+                "height": 37.5
+              }
+            ]
+          },
+          {
+            "number": 11,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 423.59765625,
+                "width": 475.5,
+                "height": 37.5
+              }
+            ]
+          },
+          {
+            "number": 12,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 491.84765625,
+                "width": 475.5,
+                "height": 37.5
+              }
+            ]
+          },
+          {
+            "number": 13,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 560.09765625,
+                "width": 475.5,
+                "height": 37.5
+              }
+            ]
+          },
+          {
+            "number": 14,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 628.34765625,
+                "width": 475.5,
+                "height": 37.5
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "page": 3,
+        "qr_payload": "MTS1:ex-sub-renaissance-quiz:3/3",
+        "questions": [
+          {
+            "number": 15,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 74.25,
+                "width": 475.5,
+                "height": 37.5
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,1014 @@
+{
+  "schema_version": 1,
+  "id": "ex-sub-cells-final",
+  "title": "BIOL 110 Cell Biology final exam — Practice test, version 1",
+  "version": 1,
+  "general_knowledge": false,
+  "time_limit_minutes": 60,
+  "general_instructions": "This exam has two kinds of questions: multiple choice and short answer. For each multiple-choice question, choose the ONE best answer and circle its letter. Answer each part of a short-answer question in the box beneath it. There is no penalty for wrong answers, so answer every question. No calculators or notes.",
+  "total_points": 39,
+  "sections": [
+    {
+      "id": "s1",
+      "title": "Part 1: Cell structure (13 points)",
+      "instructions": ""
+    },
+    {
+      "id": "s2",
+      "title": "Part 2: Membranes and transport (13 points)",
+      "instructions": ""
+    },
+    {
+      "id": "s3",
+      "title": "Part 3: Cell division (13 points)",
+      "instructions": ""
+    }
+  ],
+  "questions": [
+    {
+      "number": 1,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "Which structure is found in plant cells but not in animal cells?",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Mitochondrion"
+        },
+        {
+          "label": "B",
+          "text_md": "Cell wall"
+        },
+        {
+          "label": "C",
+          "text_md": "Ribosome"
+        },
+        {
+          "label": "D",
+          "text_md": "Cell membrane"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 2,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "Aerobic respiration takes place mainly in the:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Mitochondria"
+        },
+        {
+          "label": "B",
+          "text_md": "Golgi apparatus"
+        },
+        {
+          "label": "C",
+          "text_md": "Nucleolus"
+        },
+        {
+          "label": "D",
+          "text_md": "Vacuole"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 3,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "Proteins are assembled from amino acids at the:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Lysosomes"
+        },
+        {
+          "label": "B",
+          "text_md": "Centrioles"
+        },
+        {
+          "label": "C",
+          "text_md": "Cell wall"
+        },
+        {
+          "label": "D",
+          "text_md": "Ribosomes"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 4,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "Prokaryotic cells differ from eukaryotic cells because they lack:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "DNA"
+        },
+        {
+          "label": "B",
+          "text_md": "Ribosomes"
+        },
+        {
+          "label": "C",
+          "text_md": "A membrane-bound nucleus"
+        },
+        {
+          "label": "D",
+          "text_md": "A cell membrane"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 5,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "A cell that secretes large amounts of a protein hormone will contain a lot of:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Rough endoplasmic reticulum"
+        },
+        {
+          "label": "B",
+          "text_md": "Chloroplasts"
+        },
+        {
+          "label": "C",
+          "text_md": "Cell wall"
+        },
+        {
+          "label": "D",
+          "text_md": "Starch grains"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 2,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 6,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "A drug stops a cell's lysosomes from working. The cell will be less able to:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Make ATP"
+        },
+        {
+          "label": "B",
+          "text_md": "Copy its DNA"
+        },
+        {
+          "label": "C",
+          "text_md": "Break down worn-out organelles"
+        },
+        {
+          "label": "D",
+          "text_md": "Make ribosomes"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 2,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 7,
+      "section_id": "s1",
+      "type": "short_answer",
+      "prompt_md": "A student looks at a cheek cell under a light microscope. The image of the cell is 6 mm wide and the microscope magnifies 400 times.",
+      "options": null,
+      "matching": null,
+      "parts": [
+        {
+          "label": "(a)",
+          "prompt_md": "Calculate the actual width of the cell in micrometres. Show your work.",
+          "points": 2
+        },
+        {
+          "label": "(b)",
+          "prompt_md": "This cell has no cell wall and no chloroplasts. Explain why an animal cell lacks each of them, and name the structure that controls what enters and leaves the cell.",
+          "points": 3
+        }
+      ],
+      "points": 5,
+      "answer_space": {
+        "kind": "box",
+        "lines": 8
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 8,
+      "section_id": "s2",
+      "type": "multiple_choice",
+      "prompt_md": "The cell membrane is made mainly of:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Cellulose fibres"
+        },
+        {
+          "label": "B",
+          "text_md": "A single layer of protein"
+        },
+        {
+          "label": "C",
+          "text_md": "Starch"
+        },
+        {
+          "label": "D",
+          "text_md": "A phospholipid bilayer with proteins"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t2",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 9,
+      "section_id": "s2",
+      "type": "multiple_choice",
+      "prompt_md": "Osmosis is the movement of:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Salt into a cell"
+        },
+        {
+          "label": "B",
+          "text_md": "Water across a partially permeable membrane"
+        },
+        {
+          "label": "C",
+          "text_md": "Glucose against its gradient"
+        },
+        {
+          "label": "D",
+          "text_md": "Proteins out of a cell"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t2",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 10,
+      "section_id": "s2",
+      "type": "multiple_choice",
+      "prompt_md": "Which process needs energy from ATP?",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Active transport"
+        },
+        {
+          "label": "B",
+          "text_md": "Diffusion"
+        },
+        {
+          "label": "C",
+          "text_md": "Osmosis"
+        },
+        {
+          "label": "D",
+          "text_md": "Facilitated diffusion"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t2",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 11,
+      "section_id": "s2",
+      "type": "multiple_choice",
+      "prompt_md": "A red blood cell placed in pure water will:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Shrink"
+        },
+        {
+          "label": "B",
+          "text_md": "Stay the same"
+        },
+        {
+          "label": "C",
+          "text_md": "Swell and may burst"
+        },
+        {
+          "label": "D",
+          "text_md": "Lose all its water"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t2",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 12,
+      "section_id": "s2",
+      "type": "multiple_choice",
+      "prompt_md": "Oxygen moves from the air sacs of the lungs into the blood because:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "It is pumped by active transport"
+        },
+        {
+          "label": "B",
+          "text_md": "Its concentration is higher in the air sacs"
+        },
+        {
+          "label": "C",
+          "text_md": "The blood pulls it in by osmosis"
+        },
+        {
+          "label": "D",
+          "text_md": "Red blood cells engulf it"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 2,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t2",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 13,
+      "section_id": "s2",
+      "type": "multiple_choice",
+      "prompt_md": "Root hair cells take in nitrate ions from soil where nitrate is less concentrated than inside the cell. This uptake must be:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Osmosis"
+        },
+        {
+          "label": "B",
+          "text_md": "Simple diffusion"
+        },
+        {
+          "label": "C",
+          "text_md": "Facilitated diffusion"
+        },
+        {
+          "label": "D",
+          "text_md": "Active transport"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 2,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t2",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 14,
+      "section_id": "s2",
+      "type": "short_answer",
+      "prompt_md": "A cylinder of potato is soaked in a salt solution for an hour. Its mass falls from 5.0 g to 4.6 g.",
+      "options": null,
+      "matching": null,
+      "parts": [
+        {
+          "label": "(a)",
+          "prompt_md": "Calculate the percentage change in mass. Show your work.",
+          "points": 2
+        },
+        {
+          "label": "(b)",
+          "prompt_md": "Explain the change in mass in terms of water movement, and predict what would happen to a cylinder soaked in pure water.",
+          "points": 3
+        }
+      ],
+      "points": 5,
+      "answer_space": {
+        "kind": "box",
+        "lines": 8
+      },
+      "topic_id": "t2",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 15,
+      "section_id": "s3",
+      "type": "multiple_choice",
+      "prompt_md": "Mitosis produces two daughter cells that are:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Different from the parent"
+        },
+        {
+          "label": "B",
+          "text_md": "Gametes"
+        },
+        {
+          "label": "C",
+          "text_md": "Genetically identical to the parent"
+        },
+        {
+          "label": "D",
+          "text_md": "Half the parent's chromosome number"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t3",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 16,
+      "section_id": "s3",
+      "type": "multiple_choice",
+      "prompt_md": "A normal human body cell contains:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "46 chromosomes"
+        },
+        {
+          "label": "B",
+          "text_md": "23 chromosomes"
+        },
+        {
+          "label": "C",
+          "text_md": "44 chromosomes"
+        },
+        {
+          "label": "D",
+          "text_md": "92 chromosomes"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t3",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 17,
+      "section_id": "s3",
+      "type": "multiple_choice",
+      "prompt_md": "Meiosis produces:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Skin cells"
+        },
+        {
+          "label": "B",
+          "text_md": "Root tip cells"
+        },
+        {
+          "label": "C",
+          "text_md": "Red blood cells"
+        },
+        {
+          "label": "D",
+          "text_md": "Gametes"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t3",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 18,
+      "section_id": "s3",
+      "type": "multiple_choice",
+      "prompt_md": "During which stage of mitosis do the chromosomes line up across the middle of the cell?",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Prophase"
+        },
+        {
+          "label": "B",
+          "text_md": "Metaphase"
+        },
+        {
+          "label": "C",
+          "text_md": "Anaphase"
+        },
+        {
+          "label": "D",
+          "text_md": "Telophase"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t3",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 19,
+      "section_id": "s3",
+      "type": "multiple_choice",
+      "prompt_md": "A cell with 20 chromosomes divides by meiosis. Each gamete it produces has:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "40 chromosomes"
+        },
+        {
+          "label": "B",
+          "text_md": "20 chromosomes"
+        },
+        {
+          "label": "C",
+          "text_md": "10 chromosomes"
+        },
+        {
+          "label": "D",
+          "text_md": "5 chromosomes"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 2,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t3",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 20,
+      "section_id": "s3",
+      "type": "multiple_choice",
+      "prompt_md": "Cancer cells differ from normal cells mainly because they:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Divide without control"
+        },
+        {
+          "label": "B",
+          "text_md": "Have no DNA"
+        },
+        {
+          "label": "C",
+          "text_md": "Cannot divide"
+        },
+        {
+          "label": "D",
+          "text_md": "Lack a cell membrane"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 2,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t3",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 21,
+      "section_id": "s3",
+      "type": "short_answer",
+      "prompt_md": "A biologist counts 500 cells in a root tip and finds 40 of them in mitosis. One cell cycle in this root tip takes 20 hours.",
+      "options": null,
+      "matching": null,
+      "parts": [
+        {
+          "label": "(a)",
+          "prompt_md": "Estimate how long mitosis lasts, in hours. Show your work.",
+          "points": 2
+        },
+        {
+          "label": "(b)",
+          "prompt_md": "Explain why cells in a root tip divide by mitosis rather than meiosis, and state why the plant needs this division.",
+          "points": 3
+        }
+      ],
+      "points": 5,
+      "answer_space": {
+        "kind": "box",
+        "lines": 8
+      },
+      "topic_id": "t3",
+      "source_chunk_ids": []
+    }
+  ],
+  "layout_manifest": {
+    "paper_size": "letter",
+    "unit": "pt",
+    "page_count": 5,
+    "pages": [
+      {
+        "page": 1,
+        "qr_payload": "MTS1:ex-sub-cells-final:1/5",
+        "questions": [
+          {
+            "number": 1,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 242.84765625,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 2,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 348.59765625,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 3,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 454.34765625,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 4,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 560.09765625,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "page": 2,
+        "qr_payload": "MTS1:ex-sub-cells-final:2/5",
+        "questions": [
+          {
+            "number": 5,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 74.25,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 6,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 180,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 7,
+            "answer_boxes": [
+              {
+                "part": "(a)",
+                "x": 83.25,
+                "y": 357,
+                "width": 474,
+                "height": 84
+              },
+              {
+                "part": "(b)",
+                "x": 83.25,
+                "y": 441,
+                "width": 474,
+                "height": 84
+              }
+            ]
+          },
+          {
+            "number": 8,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 587.84765625,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "page": 3,
+        "qr_payload": "MTS1:ex-sub-cells-final:3/5",
+        "questions": [
+          {
+            "number": 9,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 74.25,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 10,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 180,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 11,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 285.75,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 12,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 391.5,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 13,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 513,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "page": 4,
+        "qr_payload": "MTS1:ex-sub-cells-final:4/5",
+        "questions": [
+          {
+            "number": 14,
+            "answer_boxes": [
+              {
+                "part": "(a)",
+                "x": 83.25,
+                "y": 129.75,
+                "width": 474,
+                "height": 84
+              },
+              {
+                "part": "(b)",
+                "x": 83.25,
+                "y": 213.75,
+                "width": 474,
+                "height": 84
+              }
+            ]
+          },
+          {
+            "number": 15,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 360.59765625,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 16,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 466.34765625,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 17,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 572.09765625,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "page": 5,
+        "qr_payload": "MTS1:ex-sub-cells-final:5/5",
+        "questions": [
+          {
+            "number": 18,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 74.25,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 19,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 180,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 20,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 285.75,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 21,
+            "answer_boxes": [
+              {
+                "part": "(a)",
+                "x": 83.25,
+                "y": 462.75,
+                "width": 474,
+                "height": 84
+              },
+              {
+                "part": "(b)",
+                "x": 83.25,
+                "y": 546.75,
+                "width": 474,
+                "height": 84
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

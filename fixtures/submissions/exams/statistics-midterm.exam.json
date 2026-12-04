@@ -1,0 +1,280 @@
+{
+  "schema_version": 1,
+  "id": "ex-sub-statistics-midterm",
+  "title": "STAT 101 midterm — Practice test, version 1",
+  "version": 1,
+  "general_knowledge": false,
+  "time_limit_minutes": 50,
+  "general_instructions": "",
+  "total_points": 50,
+  "sections": [
+    {
+      "id": "s1",
+      "title": "",
+      "instructions": "Show all work. Answers without justification receive no credit. No calculators. There are 5 problems worth a total of 50 points."
+    }
+  ],
+  "questions": [
+    {
+      "number": 1,
+      "section_id": "s1",
+      "type": "worked_problem",
+      "prompt_md": "The numbers of books eight students read over the summer are $2, 4, 4, 4, 5, 5, 7, 9$.",
+      "options": null,
+      "matching": null,
+      "parts": [
+        {
+          "label": "(a)",
+          "prompt_md": "Find the mean and the median.",
+          "points": 4
+        },
+        {
+          "label": "(b)",
+          "prompt_md": "Treating the data as a whole population, find the variance and the standard deviation.",
+          "points": 6
+        }
+      ],
+      "points": 10,
+      "answer_space": {
+        "kind": "box",
+        "lines": 10
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 2,
+      "section_id": "s1",
+      "type": "worked_problem",
+      "prompt_md": "A fair six-sided die is rolled twice.",
+      "options": null,
+      "matching": null,
+      "parts": [
+        {
+          "label": "(a)",
+          "prompt_md": "Find the probability that the two numbers add up to $8$.",
+          "points": 6
+        },
+        {
+          "label": "(b)",
+          "prompt_md": "Find the probability that at least one of the rolls is a $6$.",
+          "points": 6
+        }
+      ],
+      "points": 12,
+      "answer_space": {
+        "kind": "box",
+        "lines": 10
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 3,
+      "section_id": "s1",
+      "type": "worked_problem",
+      "prompt_md": "In a class of $40$ students, $24$ play a sport, $10$ play a musical instrument and $6$ do both.",
+      "options": null,
+      "matching": null,
+      "parts": [
+        {
+          "label": "(a)",
+          "prompt_md": "How many students do neither?",
+          "points": 5
+        },
+        {
+          "label": "(b)",
+          "prompt_md": "A student who plays a sport is chosen at random. Find the probability that this student also plays an instrument.",
+          "points": 5
+        }
+      ],
+      "points": 10,
+      "answer_space": {
+        "kind": "box",
+        "lines": 10
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 4,
+      "section_id": "s1",
+      "type": "worked_problem",
+      "prompt_md": "Heights of adult women in a town are approximately normal with mean $165$ cm and standard deviation $6$ cm.",
+      "options": null,
+      "matching": null,
+      "parts": [
+        {
+          "label": "(a)",
+          "prompt_md": "Use the 68–95–99.7 rule to estimate the percentage of women between $153$ cm and $177$ cm tall.",
+          "points": 5
+        },
+        {
+          "label": "(b)",
+          "prompt_md": "One woman is $180$ cm tall. Find her $z$-score and state in one sentence whether her height is unusual.",
+          "points": 3
+        }
+      ],
+      "points": 8,
+      "answer_space": {
+        "kind": "box",
+        "lines": 10
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 5,
+      "section_id": "s1",
+      "type": "worked_problem",
+      "prompt_md": "A game costs 2 dollars to play. You roll a fair die once; if it shows a $6$ you win 9 dollars, otherwise you win nothing.",
+      "options": null,
+      "matching": null,
+      "parts": [
+        {
+          "label": "(a)",
+          "prompt_md": "Find the expected winnings from one game, before paying to play.",
+          "points": 4
+        },
+        {
+          "label": "(b)",
+          "prompt_md": "Find the expected net gain per game, and explain whether a player should expect to gain or lose money over many games.",
+          "points": 6
+        }
+      ],
+      "points": 10,
+      "answer_space": {
+        "kind": "box",
+        "lines": 10
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    }
+  ],
+  "layout_manifest": {
+    "paper_size": "letter",
+    "unit": "pt",
+    "page_count": 4,
+    "pages": [
+      {
+        "page": 1,
+        "qr_payload": "MTS1:ex-sub-statistics-midterm:1/4",
+        "questions": [
+          {
+            "number": 1,
+            "answer_boxes": [
+              {
+                "part": "(a)",
+                "x": 113.0390625,
+                "y": 250.5,
+                "width": 444.2109375,
+                "height": 105
+              },
+              {
+                "part": "(b)",
+                "x": 113.0390625,
+                "y": 355.5,
+                "width": 444.2109375,
+                "height": 105
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "page": 2,
+        "qr_payload": "MTS1:ex-sub-statistics-midterm:2/4",
+        "questions": [
+          {
+            "number": 2,
+            "answer_boxes": [
+              {
+                "part": "(a)",
+                "x": 113.0390625,
+                "y": 115.5,
+                "width": 444.2109375,
+                "height": 105
+              },
+              {
+                "part": "(b)",
+                "x": 113.0390625,
+                "y": 220.5,
+                "width": 444.2109375,
+                "height": 105
+              }
+            ]
+          },
+          {
+            "number": 3,
+            "answer_boxes": [
+              {
+                "part": "(a)",
+                "x": 113.0390625,
+                "y": 429,
+                "width": 444.2109375,
+                "height": 105
+              },
+              {
+                "part": "(b)",
+                "x": 113.0390625,
+                "y": 534,
+                "width": 444.2109375,
+                "height": 105
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "page": 3,
+        "qr_payload": "MTS1:ex-sub-statistics-midterm:3/4",
+        "questions": [
+          {
+            "number": 4,
+            "answer_boxes": [
+              {
+                "part": "(a)",
+                "x": 113.0390625,
+                "y": 164.8359375,
+                "width": 444.2109375,
+                "height": 105
+              },
+              {
+                "part": "(b)",
+                "x": 113.0390625,
+                "y": 269.8359375,
+                "width": 444.2109375,
+                "height": 105
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "page": 4,
+        "qr_payload": "MTS1:ex-sub-statistics-midterm:4/4",
+        "questions": [
+          {
+            "number": 5,
+            "answer_boxes": [
+              {
+                "part": "(a)",
+                "x": 113.0390625,
+                "y": 146.25,
+                "width": 444.2109375,
+                "height": 105
+              },
+              {
+                "part": "(b)",
+                "x": 113.0390625,
+                "y": 251.25,
+                "width": 444.2109375,
+                "height": 105
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

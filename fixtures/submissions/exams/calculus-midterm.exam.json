@@ -1,0 +1,274 @@
+{
+  "schema_version": 1,
+  "id": "ex-sub-calculus-midterm",
+  "title": "MATH 140 midterm — Practice test, version 1",
+  "version": 1,
+  "general_knowledge": false,
+  "time_limit_minutes": 50,
+  "general_instructions": "",
+  "total_points": 50,
+  "sections": [
+    {
+      "id": "s1",
+      "title": "",
+      "instructions": "Show all work. Answers without justification receive no credit. No calculators. There are 5 problems worth a total of 50 points."
+    }
+  ],
+  "questions": [
+    {
+      "number": 1,
+      "section_id": "s1",
+      "type": "worked_problem",
+      "prompt_md": "Evaluate each limit. If a limit does not exist, explain why.",
+      "options": null,
+      "matching": null,
+      "parts": [
+        {
+          "label": "(a)",
+          "prompt_md": "$\\displaystyle \\lim_{x \\to 4} \\frac{x^2 - 16}{x - 4}$",
+          "points": 5
+        },
+        {
+          "label": "(b)",
+          "prompt_md": "$\\displaystyle \\lim_{x \\to \\infty} \\frac{6x^2 + 1}{3x^2 - 2x}$",
+          "points": 5
+        }
+      ],
+      "points": 10,
+      "answer_space": {
+        "kind": "box",
+        "lines": 10
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 2,
+      "section_id": "s1",
+      "type": "worked_problem",
+      "prompt_md": "Differentiate each function. You do not need to simplify your answers.",
+      "options": null,
+      "matching": null,
+      "parts": [
+        {
+          "label": "(a)",
+          "prompt_md": "$f(x) = e^{x} \\sin x$",
+          "points": 6
+        },
+        {
+          "label": "(b)",
+          "prompt_md": "$g(x) = (x^2 + 3x)^4$",
+          "points": 6
+        }
+      ],
+      "points": 12,
+      "answer_space": {
+        "kind": "box",
+        "lines": 10
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 3,
+      "section_id": "s1",
+      "type": "worked_problem",
+      "prompt_md": "Consider the circle $x^2 + y^2 = 25$.",
+      "options": null,
+      "matching": null,
+      "parts": [
+        {
+          "label": "(a)",
+          "prompt_md": "Use implicit differentiation to find $\\dfrac{dy}{dx}$.",
+          "points": 6
+        },
+        {
+          "label": "(b)",
+          "prompt_md": "Find an equation of the tangent line to the circle at the point $(3, 4)$.",
+          "points": 4
+        }
+      ],
+      "points": 10,
+      "answer_space": {
+        "kind": "box",
+        "lines": 10
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 4,
+      "section_id": "s1",
+      "type": "worked_problem",
+      "prompt_md": "Each side of a square grows at a constant rate of $2\\ \\text{cm}/\\text{s}$.",
+      "options": null,
+      "matching": null,
+      "parts": [
+        {
+          "label": "(a)",
+          "prompt_md": "How fast is the area of the square increasing at the instant when each side is $10$ cm long?",
+          "points": 5
+        },
+        {
+          "label": "(b)",
+          "prompt_md": "State the units of your answer and explain in one sentence what it means.",
+          "points": 3
+        }
+      ],
+      "points": 8,
+      "answer_space": {
+        "kind": "box",
+        "lines": 10
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 5,
+      "section_id": "s1",
+      "type": "worked_problem",
+      "prompt_md": "Two positive numbers have a sum of $20$.",
+      "options": null,
+      "matching": null,
+      "parts": [
+        {
+          "label": "(a)",
+          "prompt_md": "Write their product as a function of one of the numbers and state its domain.",
+          "points": 4
+        },
+        {
+          "label": "(b)",
+          "prompt_md": "Find the two numbers that make the product as large as possible. Justify that your answer is a maximum.",
+          "points": 6
+        }
+      ],
+      "points": 10,
+      "answer_space": {
+        "kind": "box",
+        "lines": 10
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    }
+  ],
+  "layout_manifest": {
+    "paper_size": "letter",
+    "unit": "pt",
+    "page_count": 3,
+    "pages": [
+      {
+        "page": 1,
+        "qr_payload": "MTS1:ex-sub-calculus-midterm:1/3",
+        "questions": [
+          {
+            "number": 1,
+            "answer_boxes": [
+              {
+                "part": "(a)",
+                "x": 113.0390625,
+                "y": 264.0234375,
+                "width": 444.2109375,
+                "height": 105
+              },
+              {
+                "part": "(b)",
+                "x": 113.0390625,
+                "y": 369.0234375,
+                "width": 444.2109375,
+                "height": 105
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "page": 2,
+        "qr_payload": "MTS1:ex-sub-calculus-midterm:2/3",
+        "questions": [
+          {
+            "number": 2,
+            "answer_boxes": [
+              {
+                "part": "(a)",
+                "x": 113.0390625,
+                "y": 116.671875,
+                "width": 444.2109375,
+                "height": 105
+              },
+              {
+                "part": "(b)",
+                "x": 113.0390625,
+                "y": 221.671875,
+                "width": 444.2109375,
+                "height": 105
+              }
+            ]
+          },
+          {
+            "number": 3,
+            "answer_boxes": [
+              {
+                "part": "(a)",
+                "x": 113.0390625,
+                "y": 412.25390625,
+                "width": 444.2109375,
+                "height": 105
+              },
+              {
+                "part": "(b)",
+                "x": 113.0390625,
+                "y": 517.25390625,
+                "width": 444.2109375,
+                "height": 105
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "page": 3,
+        "qr_payload": "MTS1:ex-sub-calculus-midterm:3/3",
+        "questions": [
+          {
+            "number": 4,
+            "answer_boxes": [
+              {
+                "part": "(a)",
+                "x": 113.0390625,
+                "y": 131.25,
+                "width": 444.2109375,
+                "height": 105
+              },
+              {
+                "part": "(b)",
+                "x": 113.0390625,
+                "y": 236.25,
+                "width": 444.2109375,
+                "height": 105
+              }
+            ]
+          },
+          {
+            "number": 5,
+            "answer_boxes": [
+              {
+                "part": "(a)",
+                "x": 113.0390625,
+                "y": 429,
+                "width": 444.2109375,
+                "height": 105
+              },
+              {
+                "part": "(b)",
+                "x": 113.0390625,
+                "y": 534,
+                "width": 444.2109375,
+                "height": 105
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

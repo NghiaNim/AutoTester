@@ -1,0 +1,1020 @@
+{
+  "schema_version": 1,
+  "id": "ex-sub-coastal-final",
+  "title": "MARS 120 Coastal Ecosystems final exam — Practice test, version 1",
+  "version": 1,
+  "general_knowledge": false,
+  "time_limit_minutes": 60,
+  "general_instructions": "This exam has two kinds of questions: multiple choice and short answer. For each multiple-choice question, choose the ONE best answer and circle its letter. Answer each part of a short-answer question in the box beneath it. There is no penalty for wrong answers, so answer every question. No calculators or notes.",
+  "total_points": 39,
+  "sections": [
+    {
+      "id": "s1",
+      "title": "Part 1: Salt marshes and estuaries (13 points)",
+      "instructions": ""
+    },
+    {
+      "id": "s2",
+      "title": "Part 2: Coral reefs (13 points)",
+      "instructions": ""
+    },
+    {
+      "id": "s3",
+      "title": "Part 3: Mangrove forests (13 points)",
+      "instructions": ""
+    }
+  ],
+  "questions": [
+    {
+      "number": 1,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "An estuary is a place where:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "A river meets the sea"
+        },
+        {
+          "label": "B",
+          "text_md": "Two ocean currents meet"
+        },
+        {
+          "label": "C",
+          "text_md": "A glacier reaches the ocean"
+        },
+        {
+          "label": "D",
+          "text_md": "A lake drains underground"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 2,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "The dominant plant of a low salt marsh on the Atlantic coast of North America is:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Red mangrove"
+        },
+        {
+          "label": "B",
+          "text_md": "Giant kelp"
+        },
+        {
+          "label": "C",
+          "text_md": "Smooth cordgrass"
+        },
+        {
+          "label": "D",
+          "text_md": "Eelgrass"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 3,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "Water whose salinity lies between that of fresh water and seawater is called:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Hypersaline"
+        },
+        {
+          "label": "B",
+          "text_md": "Brackish"
+        },
+        {
+          "label": "C",
+          "text_md": "Distilled"
+        },
+        {
+          "label": "D",
+          "text_md": "Groundwater"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 4,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "Salt marshes reduce coastal flooding mainly because their plants:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Absorb all incoming seawater"
+        },
+        {
+          "label": "B",
+          "text_md": "Raise the air temperature"
+        },
+        {
+          "label": "C",
+          "text_md": "Pump water back out to sea"
+        },
+        {
+          "label": "D",
+          "text_md": "Slow the water and reduce wave energy"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 5,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "Fertilizer runoff carries extra nitrogen into an estuary. The most likely result is:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Algal blooms followed by low oxygen"
+        },
+        {
+          "label": "B",
+          "text_md": "Clearer water and more seagrass"
+        },
+        {
+          "label": "C",
+          "text_md": "Lower water temperature"
+        },
+        {
+          "label": "D",
+          "text_md": "Higher salinity throughout"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 2,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 6,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "Sea level is rising faster than a salt marsh can build up sediment. Which change would best help the marsh keep pace?",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "A seawall along the marsh edge"
+        },
+        {
+          "label": "B",
+          "text_md": "Deeper dredging of the main channel"
+        },
+        {
+          "label": "C",
+          "text_md": "More sediment delivered by the river"
+        },
+        {
+          "label": "D",
+          "text_md": "Removal of the marsh grasses"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 2,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 7,
+      "section_id": "s1",
+      "type": "short_answer",
+      "prompt_md": "A salt marsh builds up 4 mm of sediment a year, while local sea level rises 6 mm a year.",
+      "options": null,
+      "matching": null,
+      "parts": [
+        {
+          "label": "(a)",
+          "prompt_md": "Calculate how far the marsh surface falls relative to sea level over 10 years. Show your work.",
+          "points": 2
+        },
+        {
+          "label": "(b)",
+          "prompt_md": "Explain what is likely to happen to the marsh plants as a result, and name one action that could help the marsh survive.",
+          "points": 3
+        }
+      ],
+      "points": 5,
+      "answer_space": {
+        "kind": "box",
+        "lines": 8
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 8,
+      "section_id": "s2",
+      "type": "multiple_choice",
+      "prompt_md": "Reef-building corals get most of their food from:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Plankton caught at night"
+        },
+        {
+          "label": "B",
+          "text_md": "Algae living in their tissues"
+        },
+        {
+          "label": "C",
+          "text_md": "Minerals dissolved in seawater"
+        },
+        {
+          "label": "D",
+          "text_md": "Bacteria on the seafloor"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t2",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 9,
+      "section_id": "s2",
+      "type": "multiple_choice",
+      "prompt_md": "Coral bleaching happens when stressed corals:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Grow their skeletons too fast"
+        },
+        {
+          "label": "B",
+          "text_md": "Are buried by sand"
+        },
+        {
+          "label": "C",
+          "text_md": "Release their eggs"
+        },
+        {
+          "label": "D",
+          "text_md": "Expel their symbiotic algae"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t2",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 10,
+      "section_id": "s2",
+      "type": "multiple_choice",
+      "prompt_md": "Coral skeletons are made mainly of:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Calcium carbonate"
+        },
+        {
+          "label": "B",
+          "text_md": "Silica"
+        },
+        {
+          "label": "C",
+          "text_md": "Chitin"
+        },
+        {
+          "label": "D",
+          "text_md": "Cellulose"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t2",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 11,
+      "section_id": "s2",
+      "type": "multiple_choice",
+      "prompt_md": "Reef-building corals grow best in water that is:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Cold and deep"
+        },
+        {
+          "label": "B",
+          "text_md": "Muddy and fresh"
+        },
+        {
+          "label": "C",
+          "text_md": "Warm, clear and shallow"
+        },
+        {
+          "label": "D",
+          "text_md": "Dark and nutrient-rich"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t2",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 12,
+      "section_id": "s2",
+      "type": "multiple_choice",
+      "prompt_md": "Ocean acidification harms corals mainly because it:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Raises the water temperature"
+        },
+        {
+          "label": "B",
+          "text_md": "Makes it harder to build skeletons"
+        },
+        {
+          "label": "C",
+          "text_md": "Blocks sunlight from the reef"
+        },
+        {
+          "label": "D",
+          "text_md": "Kills the fish that eat corals"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 2,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t2",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 13,
+      "section_id": "s2",
+      "type": "multiple_choice",
+      "prompt_md": "Parrotfish that graze seaweed are overfished on a reef. Over the next few years the reef will most likely see:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Faster coral growth"
+        },
+        {
+          "label": "B",
+          "text_md": "Clearer water"
+        },
+        {
+          "label": "C",
+          "text_md": "Less coral bleaching"
+        },
+        {
+          "label": "D",
+          "text_md": "More seaweed covering the corals"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 2,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t2",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 14,
+      "section_id": "s2",
+      "type": "short_answer",
+      "prompt_md": "Divers survey 200 coral colonies on a reef after a summer heat wave and find that 70 of them are bleached.",
+      "options": null,
+      "matching": null,
+      "parts": [
+        {
+          "label": "(a)",
+          "prompt_md": "Calculate the percentage of the colonies that are bleached. Show your work.",
+          "points": 2
+        },
+        {
+          "label": "(b)",
+          "prompt_md": "Explain why a bleached coral may still recover, and give one local action that would improve its chances.",
+          "points": 3
+        }
+      ],
+      "points": 5,
+      "answer_space": {
+        "kind": "box",
+        "lines": 8
+      },
+      "topic_id": "t2",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 15,
+      "section_id": "s3",
+      "type": "multiple_choice",
+      "prompt_md": "Mangrove forests grow mainly along:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Tropical and subtropical coasts"
+        },
+        {
+          "label": "B",
+          "text_md": "Arctic shorelines"
+        },
+        {
+          "label": "C",
+          "text_md": "High mountain lakes"
+        },
+        {
+          "label": "D",
+          "text_md": "Desert rivers"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t3",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 16,
+      "section_id": "s3",
+      "type": "multiple_choice",
+      "prompt_md": "Many mangroves get oxygen in waterlogged mud through:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Their leaves only"
+        },
+        {
+          "label": "B",
+          "text_md": "Deep tap roots"
+        },
+        {
+          "label": "C",
+          "text_md": "Aerial roots that poke above the mud"
+        },
+        {
+          "label": "D",
+          "text_md": "Underground stems"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t3",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 17,
+      "section_id": "s3",
+      "type": "multiple_choice",
+      "prompt_md": "Mangrove roots make good nurseries for young fish mainly because they:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Warm the water"
+        },
+        {
+          "label": "B",
+          "text_md": "Shelter the fish from predators"
+        },
+        {
+          "label": "C",
+          "text_md": "Filter out all salt"
+        },
+        {
+          "label": "D",
+          "text_md": "Feed the fish directly"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t3",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 18,
+      "section_id": "s3",
+      "type": "multiple_choice",
+      "prompt_md": "Some mangroves get rid of excess salt by:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Storing it in their seeds"
+        },
+        {
+          "label": "B",
+          "text_md": "Turning it into sugar"
+        },
+        {
+          "label": "C",
+          "text_md": "Dissolving it in rainwater"
+        },
+        {
+          "label": "D",
+          "text_md": "Excreting it through glands on their leaves"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t3",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 19,
+      "section_id": "s3",
+      "type": "multiple_choice",
+      "prompt_md": "Mangrove forests store large amounts of carbon in their soils mainly because:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "The trees never shed leaves"
+        },
+        {
+          "label": "B",
+          "text_md": "Waterlogged mud slows decay"
+        },
+        {
+          "label": "C",
+          "text_md": "Seawater is rich in carbon dioxide"
+        },
+        {
+          "label": "D",
+          "text_md": "Crabs bury the fallen wood"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 2,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t3",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 20,
+      "section_id": "s3",
+      "type": "multiple_choice",
+      "prompt_md": "Sea level rises along a coast where a road and a seawall run just behind the mangroves. The mangroves are most likely to:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Move inland as the sea rises"
+        },
+        {
+          "label": "B",
+          "text_md": "Grow taller to stay above water"
+        },
+        {
+          "label": "C",
+          "text_md": "Be squeezed out between the sea and the wall"
+        },
+        {
+          "label": "D",
+          "text_md": "Stop needing sediment"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 2,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t3",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 21,
+      "section_id": "s3",
+      "type": "short_answer",
+      "prompt_md": "A survey finds that a 400-hectare mangrove forest has shrunk to 300 hectares over 20 years.",
+      "options": null,
+      "matching": null,
+      "parts": [
+        {
+          "label": "(a)",
+          "prompt_md": "Calculate the percentage of the original forest that was lost. Show your work.",
+          "points": 2
+        },
+        {
+          "label": "(b)",
+          "prompt_md": "Give two ways the loss of these mangroves could harm the people living nearby, and explain one of them.",
+          "points": 3
+        }
+      ],
+      "points": 5,
+      "answer_space": {
+        "kind": "box",
+        "lines": 8
+      },
+      "topic_id": "t3",
+      "source_chunk_ids": []
+    }
+  ],
+  "layout_manifest": {
+    "paper_size": "letter",
+    "unit": "pt",
+    "page_count": 6,
+    "pages": [
+      {
+        "page": 1,
+        "qr_payload": "MTS1:ex-sub-coastal-final:1/6",
+        "questions": [
+          {
+            "number": 1,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 242.84765625,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 2,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 348.59765625,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 3,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 454.34765625,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 4,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 560.09765625,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "page": 2,
+        "qr_payload": "MTS1:ex-sub-coastal-final:2/6",
+        "questions": [
+          {
+            "number": 5,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 74.25,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 6,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 195.75,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 7,
+            "answer_boxes": [
+              {
+                "part": "(a)",
+                "x": 83.25,
+                "y": 372.75,
+                "width": 474,
+                "height": 84
+              },
+              {
+                "part": "(b)",
+                "x": 83.25,
+                "y": 456.75,
+                "width": 474,
+                "height": 84
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "page": 3,
+        "qr_payload": "MTS1:ex-sub-coastal-final:3/6",
+        "questions": [
+          {
+            "number": 8,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 105.59765625,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 9,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 211.34765625,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 10,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 317.09765625,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 11,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 422.84765625,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 12,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 528.59765625,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "page": 4,
+        "qr_payload": "MTS1:ex-sub-coastal-final:4/6",
+        "questions": [
+          {
+            "number": 13,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 90,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 14,
+            "answer_boxes": [
+              {
+                "part": "(a)",
+                "x": 83.25,
+                "y": 267,
+                "width": 474,
+                "height": 84
+              },
+              {
+                "part": "(b)",
+                "x": 83.25,
+                "y": 351,
+                "width": 474,
+                "height": 84
+              }
+            ]
+          },
+          {
+            "number": 15,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 497.84765625,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "page": 5,
+        "qr_payload": "MTS1:ex-sub-coastal-final:5/6",
+        "questions": [
+          {
+            "number": 16,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 74.25,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 17,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 180,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 18,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 285.75,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 19,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 391.5,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 20,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 513,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "page": 6,
+        "qr_payload": "MTS1:ex-sub-coastal-final:6/6",
+        "questions": [
+          {
+            "number": 21,
+            "answer_boxes": [
+              {
+                "part": "(a)",
+                "x": 83.25,
+                "y": 129.75,
+                "width": 474,
+                "height": 84
+              },
+              {
+                "part": "(b)",
+                "x": 83.25,
+                "y": 213.75,
+                "width": 474,
+                "height": 84
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

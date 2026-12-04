@@ -1,0 +1,956 @@
+{
+  "schema_version": 1,
+  "id": "ex-sub-tectonics-quiz",
+  "title": "GEOL 105 unit quiz: plate tectonics — Practice test, version 1",
+  "version": 1,
+  "general_knowledge": false,
+  "time_limit_minutes": 25,
+  "general_instructions": "",
+  "total_points": 20,
+  "sections": [
+    {
+      "id": "s1",
+      "title": "",
+      "instructions": "Choose the ONE best answer for each question. Circle the letter of your choice. Each question is worth 1 point."
+    }
+  ],
+  "questions": [
+    {
+      "number": 1,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "The rigid outer layer of Earth that is broken into plates is the:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Asthenosphere"
+        },
+        {
+          "label": "B",
+          "text_md": "Lithosphere"
+        },
+        {
+          "label": "C",
+          "text_md": "Outer core"
+        },
+        {
+          "label": "D",
+          "text_md": "Lower mantle"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 2,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "The scientist who proposed continental drift in 1912 was:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Charles Darwin"
+        },
+        {
+          "label": "B",
+          "text_md": "Harry Hess"
+        },
+        {
+          "label": "C",
+          "text_md": "Alfred Wegener"
+        },
+        {
+          "label": "D",
+          "text_md": "James Hutton"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 3,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "New ocean floor is created at:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Mid-ocean ridges"
+        },
+        {
+          "label": "B",
+          "text_md": "Deep-sea trenches"
+        },
+        {
+          "label": "C",
+          "text_md": "Transform faults"
+        },
+        {
+          "label": "D",
+          "text_md": "Continental shelves"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 4,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "Two plates that slide horizontally past each other meet at a:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Divergent boundary"
+        },
+        {
+          "label": "B",
+          "text_md": "Convergent boundary"
+        },
+        {
+          "label": "C",
+          "text_md": "Subduction zone"
+        },
+        {
+          "label": "D",
+          "text_md": "Transform boundary"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 5,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "All of the following support the idea of continental drift EXCEPT:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Matching fossils on distant continents"
+        },
+        {
+          "label": "B",
+          "text_md": "The fit of coastlines across the Atlantic"
+        },
+        {
+          "label": "C",
+          "text_md": "The height of Mount Everest"
+        },
+        {
+          "label": "D",
+          "text_md": "Matching rock layers on opposite coasts"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 6,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "The sinking of one plate beneath another is called:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Subduction"
+        },
+        {
+          "label": "B",
+          "text_md": "Rifting"
+        },
+        {
+          "label": "C",
+          "text_md": "Weathering"
+        },
+        {
+          "label": "D",
+          "text_md": "Folding"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 7,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "A student observes that seafloor rocks get older with distance from a mid-ocean ridge. This pattern supports:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "A shrinking Earth"
+        },
+        {
+          "label": "B",
+          "text_md": "Seafloor spreading"
+        },
+        {
+          "label": "C",
+          "text_md": "Glacial erosion"
+        },
+        {
+          "label": "D",
+          "text_md": "Subduction at the ridge"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 8,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "The Himalayas formed where:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "An oceanic plate sank beneath a continent"
+        },
+        {
+          "label": "B",
+          "text_md": "Two plates moved apart"
+        },
+        {
+          "label": "C",
+          "text_md": "A hot spot rose beneath a plate"
+        },
+        {
+          "label": "D",
+          "text_md": "Two continental plates collided"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 9,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "The Hawaiian Islands formed over a:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Hot spot"
+        },
+        {
+          "label": "B",
+          "text_md": "Mid-ocean ridge"
+        },
+        {
+          "label": "C",
+          "text_md": "Transform fault"
+        },
+        {
+          "label": "D",
+          "text_md": "Continental rift"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 10,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "Which feature is NOT found where an oceanic plate subducts beneath a continent?",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "A deep-sea trench"
+        },
+        {
+          "label": "B",
+          "text_md": "A chain of volcanoes"
+        },
+        {
+          "label": "C",
+          "text_md": "A mid-ocean ridge"
+        },
+        {
+          "label": "D",
+          "text_md": "Deep earthquakes"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 11,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "Plates move at roughly the speed at which:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "A person walks"
+        },
+        {
+          "label": "B",
+          "text_md": "Fingernails grow"
+        },
+        {
+          "label": "C",
+          "text_md": "Rivers flow"
+        },
+        {
+          "label": "D",
+          "text_md": "Sound travels"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 12,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "California's San Andreas Fault is an example of a:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Divergent boundary"
+        },
+        {
+          "label": "B",
+          "text_md": "Hot spot"
+        },
+        {
+          "label": "C",
+          "text_md": "Subduction zone"
+        },
+        {
+          "label": "D",
+          "text_md": "Transform boundary"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 13,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "Magnetic stripes on the seafloor record:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Reversals of Earth's magnetic field"
+        },
+        {
+          "label": "B",
+          "text_md": "Changes in sea level"
+        },
+        {
+          "label": "C",
+          "text_md": "Past earthquake strength"
+        },
+        {
+          "label": "D",
+          "text_md": "The paths of ocean currents"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 14,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "A student observes a long valley where East Africa is splitting apart. This valley is a:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Deep-sea trench"
+        },
+        {
+          "label": "B",
+          "text_md": "Volcanic arc"
+        },
+        {
+          "label": "C",
+          "text_md": "Continental rift"
+        },
+        {
+          "label": "D",
+          "text_md": "Fold mountain belt"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 15,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "Large earthquakes are common in all of the following settings EXCEPT:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Subduction zones"
+        },
+        {
+          "label": "B",
+          "text_md": "Transform faults"
+        },
+        {
+          "label": "C",
+          "text_md": "Continental collisions"
+        },
+        {
+          "label": "D",
+          "text_md": "The interior of a stable continent"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 16,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "The pull of a cold, dense plate sinking into the mantle, dragging the rest of the plate behind it, is called:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Ridge push"
+        },
+        {
+          "label": "B",
+          "text_md": "Slab pull"
+        },
+        {
+          "label": "C",
+          "text_md": "Mantle drag"
+        },
+        {
+          "label": "D",
+          "text_md": "Tidal friction"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 17,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "The volcanoes of the Andes formed because:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "The Nazca Plate subducts beneath South America"
+        },
+        {
+          "label": "B",
+          "text_md": "South America sits over a hot spot"
+        },
+        {
+          "label": "C",
+          "text_md": "Two continents collided"
+        },
+        {
+          "label": "D",
+          "text_md": "A mid-ocean ridge runs along the coast"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 18,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "A student observes that the Atlantic Ocean widens by a few centimetres each year. The cause is:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Rising sea level"
+        },
+        {
+          "label": "B",
+          "text_md": "Erosion of the coastlines"
+        },
+        {
+          "label": "C",
+          "text_md": "Spreading at the Mid-Atlantic Ridge"
+        },
+        {
+          "label": "D",
+          "text_md": "Subduction beneath Europe"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 19,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "Pangaea was a:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Mountain range in Asia"
+        },
+        {
+          "label": "B",
+          "text_md": "Type of volcanic rock"
+        },
+        {
+          "label": "C",
+          "text_md": "Fossil reptile"
+        },
+        {
+          "label": "D",
+          "text_md": "Supercontinent that later broke apart"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    },
+    {
+      "number": 20,
+      "section_id": "s1",
+      "type": "multiple_choice",
+      "prompt_md": "All of the following happen at a divergent boundary EXCEPT:",
+      "options": [
+        {
+          "label": "A",
+          "text_md": "Magma rises toward the surface"
+        },
+        {
+          "label": "B",
+          "text_md": "One plate sinks beneath another"
+        },
+        {
+          "label": "C",
+          "text_md": "New crust forms"
+        },
+        {
+          "label": "D",
+          "text_md": "The plates move apart"
+        }
+      ],
+      "matching": null,
+      "parts": null,
+      "points": 1,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "topic_id": "t1",
+      "source_chunk_ids": []
+    }
+  ],
+  "layout_manifest": {
+    "paper_size": "letter",
+    "unit": "pt",
+    "page_count": 5,
+    "pages": [
+      {
+        "page": 1,
+        "qr_payload": "MTS1:ex-sub-tectonics-quiz:1/5",
+        "questions": [
+          {
+            "number": 1,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 194.25,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 2,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 300,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 3,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 405.75,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 4,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 511.5,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "page": 2,
+        "qr_payload": "MTS1:ex-sub-tectonics-quiz:2/5",
+        "questions": [
+          {
+            "number": 5,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 74.25,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 6,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 180,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 7,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 301.5,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 8,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 407.25,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 9,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 513,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "page": 3,
+        "qr_payload": "MTS1:ex-sub-tectonics-quiz:3/5",
+        "questions": [
+          {
+            "number": 10,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 74.25,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 11,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 180,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 12,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 285.75,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 13,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 391.5,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 14,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 497.25,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "page": 4,
+        "qr_payload": "MTS1:ex-sub-tectonics-quiz:4/5",
+        "questions": [
+          {
+            "number": 15,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 74.25,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 16,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 180,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 17,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 285.75,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 18,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 391.5,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          },
+          {
+            "number": 19,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 497.25,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "page": 5,
+        "qr_payload": "MTS1:ex-sub-tectonics-quiz:5/5",
+        "questions": [
+          {
+            "number": 20,
+            "answer_boxes": [
+              {
+                "part": null,
+                "x": 82.5,
+                "y": 74.25,
+                "width": 475.5,
+                "height": 75
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
