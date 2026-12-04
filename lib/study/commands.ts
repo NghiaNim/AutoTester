@@ -1,16 +1,17 @@
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { z } from "zod";
-import { extractStyle, ingestMaterials, planExam, renderAnswerKey, renderExam, writeExam } from "@/lib/pipeline";
-import type { PipelineDeps } from "@/lib/pipeline";
-import { AnswerKeySchema, MaterialSetSchema, RenderedExamSchema, StyleProfileSchema, formatPoints, sectionPoints, typeRuns } from "@/lib/schemas";
-import type { MaterialSet, StyleProfile } from "@/lib/schemas";
+import { extractStyle, gradeAttempt, ingestMaterials, planExam, readSubmission, renderAnswerKey, renderExam, writeExam } from "@/lib/pipeline";
+import type { InputFile, PipelineDeps } from "@/lib/pipeline";
+import { AnswerKeySchema, MaterialSetSchema, ReadingSetSchema, RenderedExamSchema, StyleProfileSchema, formatPoints, sectionPoints, typeRuns } from "@/lib/schemas";
+import type { MaterialSet, ReadingSet, StyleProfile } from "@/lib/schemas";
 import { Result, err, ok } from "@/lib/utils/result";
 import { CourseSchema, discoverCourse, ignoredFiles } from "./course";
 import type { Course } from "./course";
 import { pastQuestionTexts, readSample } from "./past-questions";
+import { reportHtml } from "./report";
 import { isOwnerEdited, loadInput, openWorkspace, writeGenerated } from "./workspace";
 import type { Workspace } from "./workspace";
 
@@ -281,4 +282,86 @@ export async function key(courseDir: string, n: number, io: StudyIo): Promise<Re
   const pdf = path.relative(ws.dir, path.join(mockDir, "key.pdf")).split(path.sep).join("/");
   io.log(`key ${n}: ${pdf}`);
   return ok({ pdf });
+}
+
+const PHOTO_MIME: Record<string, string> = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".heic": "image/heic", ".heif": "image/heif" };
+
+/** The photos to read: each path is a file, or a folder whose pictures are taken in name order. */
+async function loadPhotos(uploads: string[]): Promise<Result<InputFile[]>> {
+  const files: string[] = [];
+  for (const upload of uploads) {
+    const info = await stat(upload).catch(() => null);
+    if (info === null) return err(`${upload} does not exist. Give photo files, or one folder of photos.`, 400);
+    if (!info.isDirectory()) {
+      files.push(upload);
+      continue;
+    }
+    const names = (await readdir(upload)).filter((n) => !n.startsWith(".") && path.extname(n).toLowerCase() in PHOTO_MIME).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    files.push(...names.map((n) => path.join(upload, n)));
+  }
+  if (files.length === 0) return err(`No photos found in ${uploads.join(", ")}. Photos must be JPEG, PNG or HEIC.`, 400);
+  const photos: InputFile[] = [];
+  for (const file of files) {
+    const mime = PHOTO_MIME[path.extname(file).toLowerCase()] ?? "application/octet-stream";
+    photos.push({ name: path.basename(file), mime, bytes: new Uint8Array(await readFile(file)) });
+  }
+  return ok(photos);
+}
+
+function logPageReport(io: StudyIo, readings: ReadingSet): void {
+  const r = readings.page_report;
+  io.log(`pages: ${r.expected_pages - r.missing.length} of ${r.expected_pages} found`);
+  if (r.missing.length > 0) io.log(`missing pages: ${r.missing.join(", ")} (their questions score 0)`);
+  if (r.duplicate.length > 0) io.log(`duplicate pages: ${r.duplicate.join(", ")} (only the first copy was read)`);
+  for (const f of r.foreign) io.log(`photo ${f.upload_index + 1} was not used: ${f.reason}`);
+}
+
+/**
+ * Grades a mock from photos of the filled pages. Writes study/mock-<n>/readings.json, grade.json, report.html and key.pdf.
+ * A readings.json you edited is graded as it is and the photos are not read again.
+ */
+export async function grade(courseDir: string, n: number, uploads: string[], io: StudyIo): Promise<Result<{ total: number; max: number; report: string }>> {
+  const ws = openWorkspace(courseDir);
+  const mockDir = ws.mockDir(n);
+  const fix = `Run \`npm run study -- exam <course folder>\` to make mock ${n}.`;
+  const style = await readJson(path.join(ws.study, "style.json"), StyleProfileSchema, PREP_FIRST);
+  if (style.error !== null) return style;
+  const materials = await readJson(path.join(ws.study, "materials.json"), MaterialSetSchema, PREP_FIRST);
+  if (materials.error !== null) return materials;
+  const mock = await readJson(path.join(mockDir, "exam.json"), RenderedExamSchema, fix);
+  if (mock.error !== null) return err(existsSync(path.join(mockDir, "exam.json")) ? mock.error : `mock ${n} does not exist. ${fix}`, mock.status);
+  const answers = await readJson(path.join(mockDir, "key.json"), AnswerKeySchema, fix);
+  if (answers.error !== null) return answers;
+
+  const readingsName = `mock-${n}/readings.json`;
+  let readings: ReadingSet;
+  if (await isOwnerEdited(ws, readingsName)) {
+    const kept = await readJson(path.join(ws.study, readingsName), ReadingSetSchema, `Fix it, or delete it to read the photos again.`);
+    if (kept.error !== null) return kept;
+    io.log(`using your edited study/${readingsName}; the photos are not read again (delete it to read them again)`);
+    readings = kept.data;
+  } else {
+    const photos = await loadPhotos(uploads);
+    if (photos.error !== null) return photos;
+    const read = await step(io, "read photos", () => readSubmission(mock.data, photos.data, io.deps));
+    if (read.error !== null) return read;
+    readings = read.data;
+    if (readings.page_report.missing.length === readings.page_report.expected_pages) {
+      logPageReport(io, readings);
+      return err(`None of the ${photos.data.length} photo${photos.data.length === 1 ? "" : "s"} could be matched to a page of mock ${n}. Check they are photos of that mock's printed pages (the page code in the corner must be in the picture).`, 422);
+    }
+    await writeGenerated(ws, readingsName, pretty(readings));
+  }
+  logPageReport(io, readings);
+
+  const graded = await step(io, "grade", () => gradeAttempt({ attempt_id: `mock-${n}`, exam: mock.data, key: answers.data, readings, pages: [], time_used_minutes: null, minutes_late: 0 }, io.deps));
+  if (graded.error !== null) return err(`mock ${n}: ${graded.error}. Rerun the same command; answers already paid for are cached.`, graded.status);
+  await writeGenerated(ws, `mock-${n}/grade.json`, pretty(graded.data));
+  await writeFile(path.join(mockDir, "report.html"), reportHtml({ exam: mock.data, key: answers.data, readings, report: graded.data, materials: materials.data, layout: style.data.layout }));
+  const madeKey = await key(courseDir, n, io);
+  if (madeKey.error !== null) return madeKey;
+
+  const report = path.relative(ws.dir, path.join(mockDir, "report.html")).split(path.sep).join("/");
+  io.log(`mock ${n}: ${formatPoints(graded.data.total_points)} / ${formatPoints(graded.data.max_points)} points → ${report}`);
+  return ok({ total: graded.data.total_points, max: graded.data.max_points, report });
 }

@@ -19,7 +19,7 @@ function sourceLines(q: ExamQuestion, chunks: Chunks | null): string[] {
   return lines;
 }
 
-function answerLine(q: ExamQuestion, entry: AnswerKeyEntry): string {
+export function answerLine(q: ExamQuestion, entry: AnswerKeyEntry): string {
   const a = entry.answer;
   switch (a.kind) {
     case "option": {

@@ -4,13 +4,14 @@
  *   npm run study -- prep <course folder> [--redo]
  *   npm run study -- exam <course folder> [--questions N] [--minutes M]
  *   npm run study -- key  <course folder> <mock number>
+ *   npm run study -- grade <course folder> <mock number> <photos... | folder>
  *
  * Exits 0 on success and 1 on any failure. Spend is capped by STUDY_SPEND_CAP_USD (default 10).
  */
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { createDeps } from "@/lib/config/deps";
-import { exam, key, prep } from "@/lib/study/commands";
+import { exam, grade, key, prep } from "@/lib/study/commands";
 import type { StudyIo } from "@/lib/study/commands";
 import { USAGE, UsageError, parseArgs } from "@/lib/study/args";
 import type { StudyArgs } from "@/lib/study/args";
@@ -48,7 +49,9 @@ async function main(): Promise<number> {
         ? await prep(courseDir, io, { redo: args.redo })
         : args.command === "exam"
           ? await exam(courseDir, io, { questions: args.questions, minutes: args.minutes })
-          : await key(courseDir, args.n, io);
+          : args.command === "key"
+            ? await key(courseDir, args.n, io)
+            : await grade(courseDir, args.n, args.uploads.map((u) => path.resolve(root, u)), io);
   } catch (e) {
     result = { data: null, error: `${args.command} stopped unexpectedly: ${e instanceof Error ? e.message : String(e)}. Rerun the same command; answers already paid for are cached.`, status: 500 };
   }

@@ -5,11 +5,14 @@ export const USAGE = `Usage:
   npm run study -- exam <course folder> [--questions N] [--minutes M] [--fresh]
       Write the next mock exam to study/mock-<n>/exam.pdf (rerun it to retry failed questions).
   npm run study -- key <course folder> <mock number> [--fresh]
-      Write the answer key for a mock to study/mock-<n>/key.pdf.`;
+      Write the answer key for a mock to study/mock-<n>/key.pdf.
+  npm run study -- grade <course folder> <mock number> <photos... | folder> [--fresh]
+      Read photos of your handwritten answers (JPEG, PNG or HEIC; one folder is read in name order),
+      grade the mock, and write readings.json, grade.json, report.html and key.pdf in study/mock-<n>/.`;
 
 export class UsageError extends Error {}
 
-export type StudyArgs = { command: "prep" | "exam" | "key"; course: string; n: number; redo: boolean; fresh: boolean; questions?: number; minutes?: number };
+export type StudyArgs = { command: "prep" | "exam" | "key" | "grade"; course: string; n: number; uploads: string[]; redo: boolean; fresh: boolean; questions?: number; minutes?: number };
 
 function positiveInt(flag: string, value: string | undefined): number {
   const n = Number(value);
@@ -31,14 +34,19 @@ export function parseArgs(argv: string[]): StudyArgs {
     else positional.push(arg);
   }
   const [command, course, extra, ...rest] = positional;
-  if (command !== "prep" && command !== "exam" && command !== "key") throw new UsageError(command ? `unknown command "${command}"` : "no command given");
+  if (command !== "prep" && command !== "exam" && command !== "key" && command !== "grade") throw new UsageError(command ? `unknown command "${command}"` : "no command given");
   if (!course) throw new UsageError(`${command} needs the course folder`);
-  if (command === "key") {
+  if (command === "grade") {
+    if (extra === undefined) throw new UsageError("grade needs the mock number and the photos, for example: npm run study -- grade my-course 1 photos/");
+    out.n = positiveInt("the mock number", extra);
+    if (rest.length === 0) throw new UsageError("grade needs the photos (files, or one folder of them) after the mock number");
+    out.uploads = rest;
+  } else if (command === "key") {
     if (extra === undefined) throw new UsageError("key needs the mock number, for example: npm run study -- key my-course 1");
     out.n = positiveInt("the mock number", extra);
     if (rest.length > 0) throw new UsageError(`unexpected extra argument "${rest[0]}"`);
   } else if (extra !== undefined) throw new UsageError(`unexpected extra argument "${extra}"`);
   if (command !== "prep" && out.redo) throw new UsageError("--redo only applies to prep");
   if (command !== "exam" && (out.questions !== undefined || out.minutes !== undefined)) throw new UsageError("--questions and --minutes only apply to exam");
-  return { ...out, command, course, n: out.n ?? 0 } as StudyArgs;
+  return { ...out, command, course, n: out.n ?? 0, uploads: out.uploads ?? [] } as StudyArgs;
 }

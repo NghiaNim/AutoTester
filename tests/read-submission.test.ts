@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { renderFilledPages, simulateResponses } from "@/evals/lib/simulate-submission";
@@ -131,11 +133,12 @@ describe("readSubmission", () => {
     expect(llm.requests.every((r) => r.role === "read" && r.user.some((p) => p.type === "image"))).toBe(true);
   });
 
-  it("refuses HEIC and PDF uploads, naming the file", async () => {
+  it("refuses undecodable HEIC (422) and PDF (415) uploads, naming the file", async () => {
     const exam = renderedExam();
     const heic = await readSubmission(exam, [{ name: "IMG_0001.HEIC", mime: "image/heic", bytes: new Uint8Array([0, 1]) }], fakeDeps(fakeLlm({})));
-    expect(heic).toMatchObject({ status: 415 });
+    expect(heic).toMatchObject({ status: 422 });
     expect(heic.error).toMatch(/IMG_0001\.HEIC/);
+    expect(heic.error).toMatch(/could not be decoded/);
     const pdf = await readSubmission(exam, [{ name: "scan.pdf", mime: "application/pdf", bytes: new Uint8Array([37, 80, 68, 70]) }], fakeDeps(fakeLlm({})));
     expect(pdf).toMatchObject({ status: 415 });
     expect(pdf.error).toMatch(/scan\.pdf/);
@@ -177,4 +180,38 @@ describe.skipIf(chromePath() === null)("renderFilledPages in Chrome", () => {
     },
     120_000,
   );
+});
+
+describe("readSubmission with a HEIC photo", () => {
+  it("a HEIC photo is converted and read", async () => {
+    // A real filled page 1 (questions 1-4 of a 12-question, 3-page exam), made by renderFilledPages, 1000 px wide, converted with `sips -s format heic`.
+    const base = mcExam(12);
+    const box = { part: null, x: 72, y: 100, width: 400, height: 80 };
+    const pages = [[1, 2, 3, 4], [5, 6, 7, 8, 9], [10, 11, 12]];
+    const exam = RenderedExamSchema.parse({
+      ...base,
+      layout_manifest: {
+        paper_size: "letter",
+        unit: "pt",
+        page_count: 3,
+        pages: pages.map((numbers, i) => ({ page: i + 1, qr_payload: qrPayload(base.id, i + 1, 3), questions: numbers.map((number) => ({ number, answer_boxes: [box] })) })),
+      },
+    });
+    const llm = fakeLlm({
+      page_reading: (request) => ({
+        questions: [...llm.textOf(request).matchAll(/Question (\d+)/g)].map((m) => ({ number: Number(m[1]), state: "answered", selected_option: "B", transcription: null, confidence: 0.9 })),
+      }),
+    });
+    const bytes = new Uint8Array(await readFile(path.join(import.meta.dirname, "fixtures", "filled-page-1.heic")));
+    const result = await readSubmission(exam, [{ name: "IMG_0001.HEIC", mime: "image/heic", bytes }], fakeDeps(llm));
+    expect(result.error).toBeNull();
+    const set = ReadingSetSchema.parse(result.data);
+    expect(set.page_report).toEqual({ expected_pages: 3, missing: [2, 3], duplicate: [], foreign: [] });
+    for (const r of set.readings.slice(0, 4)) expect(r).toMatchObject({ state: "answered", selected_option: "B", page: 1 });
+    for (const r of set.readings.slice(4)) expect(r).toMatchObject({ state: "unreadable", page: null });
+    expect(llm.requests).toHaveLength(1);
+    const sent = llm.requests[0]!.user.find((p) => p.type === "image");
+    expect(sent).toBeDefined();
+    expect(sent!.type === "image" && sent!.data_url.startsWith("data:image/png;base64,")).toBe(true);
+  });
 });

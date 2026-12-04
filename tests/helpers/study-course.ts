@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { StudyIo } from "@/lib/study/commands";
 import { fakeDeps, fakeLlm } from "./fake-llm";
+import type { FakeReply } from "./fake-llm";
 import { makePdf } from "./make-pdf";
 
 export const COURSE_NAME = "intro-course";
@@ -50,7 +51,7 @@ export type StudyControl = {
 const textOfParts = (request: { user: { type: string; text?: string }[] }) => request.user.map((p) => (p.type === "text" ? p.text ?? "" : "")).join("\n");
 
 /** A scripted fake model for every stage prep, exam and key use. Never sees a key; the solver reads the writer's marked option. */
-export function studyLlm() {
+export function studyLlm(extra: Record<string, FakeReply> = {}) {
   const control: StudyControl = { failApplicationsShortAnswer: false };
   let written = 0;
   const llm = fakeLlm({
@@ -113,6 +114,7 @@ export function studyLlm() {
     solved_question: (request) => ({ answer: /([A-D])\. Verum/.exec(textOfParts(request))?.[1] ?? "?", other_defensible: [], reasoning: "" }),
     solved_open: { answer_md: "A complete answer." },
     open_agreement: { conflicts: [] },
+    ...extra,
   });
   return { llm, control };
 }
@@ -131,8 +133,8 @@ export async function makeCourse(extra: Record<string, string | Uint8Array> = {}
 }
 
 /** The io a command gets in tests: the scripted fake model and a log that collects its lines. */
-export function studyIo() {
-  const { llm, control } = studyLlm();
+export function studyIo(extra: Record<string, FakeReply> = {}) {
+  const { llm, control } = studyLlm(extra);
   const lines: string[] = [];
   const io: StudyIo = { deps: fakeDeps(llm), log: (line) => lines.push(line) };
   return { io, llm, control, lines };

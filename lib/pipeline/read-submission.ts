@@ -1,4 +1,5 @@
 import path from "node:path";
+import convertHeic from "heic-convert";
 import sharp from "sharp";
 import { z } from "zod";
 import { matchOptionLabel } from "@/lib/grade/objective";
@@ -64,17 +65,22 @@ export function pageReport(decoded: DecodedPage[], exam: RenderedExam): { report
   return { report: { expected_pages: expected, missing, duplicate: [...duplicate].sort((a, b) => a - b), foreign }, pageForUpload };
 }
 
-/** Upright PNG at most 1700 px wide; HEIC and PDF are refused for now. */
+/** Upright PNG at most 1700 px wide. HEIC photos are decoded first; PDF is refused for now. */
 async function normalizeUpload(file: InputFile): Promise<Result<Uint8Array>> {
   const mime = file.mime.toLowerCase();
   const ext = path.extname(file.name).toLowerCase();
+  let bytes: Uint8Array = file.bytes;
   if (mime === "image/heic" || mime === "image/heif" || ext === ".heic" || ext === ".heif") {
-    return err(`${file.name}: HEIC photos are not supported yet; set the camera to "Most Compatible" (JPEG) or export as JPEG`, 415);
-  }
-  if (mime === "application/pdf" || ext === ".pdf") return err(`${file.name}: PDF uploads are not supported yet; upload a photo of each page`, 415);
-  if (!mime.startsWith("image/")) return err(`${file.name}: upload pages as photos (JPEG or PNG), not ${file.mime}`, 415);
+    try {
+      bytes = new Uint8Array(await convertHeic({ buffer: file.bytes, format: "PNG" }));
+    } catch (e) {
+      return err(`${file.name} could not be decoded as a HEIC photo (${e instanceof Error ? e.message : String(e)}); export it as JPEG and try again`, 422);
+    }
+  } else if (mime === "application/pdf" || ext === ".pdf") {
+    return err(`${file.name}: PDF uploads are not supported yet; upload a photo of each page`, 415);
+  } else if (!mime.startsWith("image/")) return err(`${file.name}: upload pages as photos (JPEG or PNG), not ${file.mime}`, 415);
   try {
-    const png = await sharp(file.bytes).rotate().resize({ width: MAX_WIDTH, withoutEnlargement: true }).png().toBuffer();
+    const png = await sharp(bytes).rotate().resize({ width: MAX_WIDTH, withoutEnlargement: true }).png().toBuffer();
     return ok(new Uint8Array(png));
   } catch (e) {
     return err(`${file.name} could not be read as a picture: ${e instanceof Error ? e.message : String(e)}`, 422);
@@ -83,7 +89,8 @@ async function normalizeUpload(file: InputFile): Promise<Result<Uint8Array>> {
 
 function describeQuestion(q: ExamQuestion): string {
   const type = q.type.replace(/_/g, " ");
-  return q.options ? `Question ${q.number} (${type}; options ${q.options.map((o) => o.label).join(", ")})` : `Question ${q.number} (${type})`;
+  const parts = q.parts ? `; parts ${q.parts.map((p) => p.label).join(", ")}` : "";
+  return q.options ? `Question ${q.number} (${type}; options ${q.options.map((o) => o.label).join(", ")})` : `Question ${q.number} (${type}${parts})`;
 }
 
 const unreadable = (number: number, confidence: number, page: number | null): Reading => ({ number, state: "unreadable", transcription: null, selected_option: null, confidence, page });
@@ -123,7 +130,7 @@ export async function readSubmission(exam: RenderedExam, pages: InputFile[], dep
   }));
   const { report, pageForUpload } = pageReport(decoded, exam);
 
-  const prompt = await loadPrompt("read-page");
+  const prompt = await loadPrompt("read-page", 2);
   const { model, temperature } = deps.models.read;
   const identified = pageForUpload.flatMap((page, upload) => (page === null ? [] : [{ page, upload }]));
   const pageReadings = await mapLimit(identified, CONCURRENCY, async ({ page, upload }): Promise<Result<Reading[]>> => {
