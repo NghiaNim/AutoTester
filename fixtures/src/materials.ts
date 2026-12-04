@@ -953,4 +953,211 @@ export const BUNDLES: Bundle[] = [
       "Monitoring the oceans",
     ],
   },
+  {
+    pack: "code-reading",
+    deckTitle: "Graph Algorithms",
+    deckSubtitle: "CS 210 · Lecture 12",
+    slides: [
+      {
+        title: "What a graph is",
+        bullets: [
+          "A graph is a set of vertices joined by edges",
+          "Edges can be undirected or directed",
+          "A weighted graph gives each edge a number, such as a distance or a cost",
+        ],
+      },
+      {
+        title: "Representing a graph",
+        bullets: [
+          "An adjacency list keeps, for each vertex, a list of its neighbors and uses space proportional to V + E",
+          "An adjacency matrix keeps a table with one cell per pair of vertices and uses V squared space",
+          "Sparse graphs, with few edges, are usually stored as adjacency lists",
+        ],
+      },
+      {
+        title: "Breadth-first search",
+        bullets: [
+          "Breadth-first search explores a graph in layers, starting from a source vertex",
+          "It uses a queue: visit the vertex at the front, then add its unvisited neighbors to the back",
+          "Vertices are visited in order of their distance from the source",
+        ],
+      },
+      {
+        title: "Running time of breadth-first search",
+        bullets: [
+          "Each vertex enters the queue at most once, and each edge is examined a constant number of times",
+          "With an adjacency list, breadth-first search takes O(V + E) time",
+        ],
+      },
+      {
+        title: "Shortest paths in unweighted graphs",
+        bullets: [
+          "In an unweighted graph, breadth-first search finds a shortest path, counted in edges, to every reachable vertex",
+          "Store a parent pointer for each vertex and walk the pointers back from the target to recover the path",
+        ],
+      },
+      {
+        title: "Depth-first search",
+        bullets: [
+          "Depth-first search goes as deep as it can along each branch before it backtracks",
+          "It is written recursively, or with an explicit stack",
+          "Unlike breadth-first search, it does not find shortest paths",
+        ],
+      },
+      {
+        title: "Discovery and finish times",
+        bullets: [
+          "Depth-first search stamps each vertex with a discovery time, when it is first reached",
+          "It also stamps a finish time, when all of the vertex's neighbors have been explored",
+          "Edges are classed as tree edges, back edges, forward edges and cross edges from these times",
+        ],
+      },
+      {
+        title: "Depth-first search applications",
+        bullets: [
+          "Finding the connected components of an undirected graph",
+          "Detecting cycles",
+          "Computing a topological order of a directed graph",
+        ],
+      },
+      {
+        title: "Topological sort",
+        bullets: [
+          "A topological order lists the vertices so that every edge points forward",
+          "It exists only for a directed acyclic graph, called a DAG",
+          "Run depth-first search and list the vertices in decreasing order of finish time",
+        ],
+      },
+      {
+        title: "Finding cycles",
+        bullets: [
+          "In a directed graph, a back edge found during depth-first search means there is a cycle",
+          "In an undirected graph, an edge to an already visited vertex other than the parent means a cycle",
+        ],
+      },
+      {
+        title: "Dijkstra's algorithm",
+        bullets: [
+          "Edsger Dijkstra published his shortest-path algorithm in 1959",
+          "It finds the shortest paths from one source in a weighted graph",
+          "It is a greedy algorithm: it always finishes the closest unfinished vertex next, using a priority queue",
+        ],
+      },
+      {
+        title: "How Dijkstra's algorithm works",
+        bullets: [
+          "Set the distance of the source to 0 and every other distance to infinity",
+          "Repeatedly remove the vertex with the smallest distance from the priority queue",
+          "Relax each of its edges: if going through this vertex gives a shorter route, update the neighbor's distance",
+        ],
+      },
+      {
+        title: "Negative edge weights",
+        bullets: [
+          "Dijkstra's algorithm fails when an edge weight is negative, because a finished vertex may later get a shorter route",
+          "Use the Bellman-Ford algorithm instead; it also detects negative cycles",
+        ],
+      },
+      {
+        title: "Key numbers",
+        imageRows: [
+          ["Dijkstra with a binary heap", "O((V + E) log V)"],
+          ["Floyd-Warshall (all pairs)", "O(V cubed)"],
+        ],
+      },
+      {
+        title: "Choosing a graph algorithm",
+        bullets: [
+          "Unweighted shortest paths: breadth-first search",
+          "Weighted shortest paths with no negative edges: Dijkstra's algorithm",
+          "Ordering tasks that depend on each other: topological sort",
+        ],
+      },
+      {
+        title: "Graphs on a grid",
+        bullets: [
+          "A maze or game map is a graph whose vertices are cells and whose edges join neighboring cells",
+          "Breadth-first search gives the shortest route through a maze with equal step costs",
+          "Give each cell type a cost, such as mud or road, and use Dijkstra's algorithm",
+        ],
+      },
+      {
+        title: "Summary",
+        bullets: [
+          "Breadth-first search and depth-first search both visit every vertex and edge once; the order differs",
+          "Dijkstra's algorithm extends breadth-first search to weighted edges, as long as no weight is negative",
+        ],
+      },
+    ],
+    webTitle: "Graph Algorithms: A Study Guide",
+    webIntro:
+      "Graphs model maps, networks and dependencies. This guide covers how to store a graph, the two basic searches, and how to find shortest paths.",
+    webSections: [
+      {
+        heading: "Graphs and how to store them",
+        paragraphs: [
+          "A graph is a set of vertices joined by edges. Edges can be undirected or directed, and a weighted graph gives each edge a number, such as a distance or a cost.",
+          "An adjacency list keeps, for each vertex, a list of its neighbors and uses space proportional to V + E. An adjacency matrix keeps a table with one cell per pair of vertices and uses V squared space. Sparse graphs, with few edges, are usually stored as adjacency lists.",
+        ],
+      },
+      {
+        heading: "Breadth-first search",
+        paragraphs: [
+          "Breadth-first search explores a graph in layers, starting from a source vertex. It uses a queue: visit the vertex at the front, then add its unvisited neighbors to the back, so vertices are visited in order of their distance from the source.",
+          "Each vertex enters the queue at most once and each edge is examined a constant number of times, so with an adjacency list breadth-first search takes O(V + E) time.",
+          "In an unweighted graph, breadth-first search finds a shortest path, counted in edges, to every reachable vertex. Store a parent pointer for each vertex and walk the pointers back from the target to recover the path.",
+          "A maze or game map is a graph whose vertices are cells and whose edges join neighboring cells; breadth-first search gives the shortest route through a maze with equal step costs.",
+        ],
+      },
+      {
+        heading: "Depth-first search",
+        paragraphs: [
+          "Depth-first search goes as deep as it can along each branch before it backtracks. It is written recursively, or with an explicit stack, and unlike breadth-first search it does not find shortest paths.",
+          "It stamps each vertex with a discovery time, when the vertex is first reached, and a finish time, when all of its neighbors have been explored. Edges are classed as tree edges, back edges, forward edges and cross edges from these times.",
+        ],
+        list: [
+          "Finding the connected components of an undirected graph",
+          "Detecting cycles",
+          "Computing a topological order of a directed graph",
+        ],
+      },
+      {
+        heading: "Topological order and cycles",
+        paragraphs: [
+          "A topological order lists the vertices so that every edge points forward. It exists only for a directed acyclic graph, called a DAG. Run depth-first search and list the vertices in decreasing order of finish time.",
+          "In a directed graph, a back edge found during depth-first search means there is a cycle. In an undirected graph, an edge to an already visited vertex other than the parent means a cycle.",
+        ],
+      },
+      {
+        heading: "Dijkstra's algorithm",
+        paragraphs: [
+          "Edsger Dijkstra published his shortest-path algorithm in 1959. It finds the shortest paths from one source in a weighted graph. It is a greedy algorithm: it always finishes the closest unfinished vertex next, using a priority queue.",
+          "Set the distance of the source to 0 and every other distance to infinity. Repeatedly remove the vertex with the smallest distance from the priority queue, then relax each of its edges: if going through this vertex gives a shorter route, update the neighbor's distance. Give each grid cell type a cost, such as mud or road, to use it on a map.",
+          "Dijkstra's algorithm fails when an edge weight is negative, because a finished vertex may later get a shorter route. Use the Bellman-Ford algorithm instead; it also detects negative cycles.",
+        ],
+        table: [
+          ["Dijkstra with a binary heap", "O((V + E) log V)"],
+          ["Floyd-Warshall (all pairs)", "O(V cubed)"],
+        ],
+      },
+    ],
+    topicList: [
+      "What a graph is",
+      "Representing a graph",
+      "Breadth-first search",
+      "Running time of breadth-first search",
+      "Shortest paths in unweighted graphs",
+      "Depth-first search",
+      "Discovery and finish times",
+      "Depth-first search applications",
+      "Topological sort",
+      "Finding cycles",
+      "Dijkstra's algorithm",
+      "How Dijkstra's algorithm works",
+      "Negative edge weights",
+      "Algorithm running times: key numbers",
+      "Choosing a graph algorithm",
+      "Graphs on a grid",
+    ],
+  },
 ];

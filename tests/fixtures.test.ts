@@ -1,4 +1,5 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile, copyFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -8,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import { makePdf } from "./helpers/make-pdf";
 import { StyleProfileSchema, sectionPoints, styleQuestionCount, styleSectionPointsSum, typeRuns } from "@/lib/schemas";
 import { EVALS } from "../evals/defs";
+import { CODE_EXAMS } from "../fixtures/src/code-reading";
 import { factSurvives } from "../evals/lib/facts";
 import { PackManifestSchema, loadPack, loadPacks } from "../evals/lib/packs";
 
@@ -160,6 +162,61 @@ describe("essay-exam", () => {
         const fontDict = fonts ? pdf.context.lookupMaybe(fonts, PDFDict) : undefined;
         expect(fontDict === undefined || fontDict.keys().length === 0).toBe(true);
         expect(resources?.get(PDFName.of("XObject"))).toBeDefined();
+      }
+    }
+  });
+});
+
+describe("code-reading", () => {
+  const pack = packs.find((p) => p.manifest.id === "code-reading");
+
+  it("code-reading is a holdout pack with three two-page samples, one held back, a valid v2 gold of 14 questions and 42 points, and 15 planted facts", () => {
+    expect(pack).toBeDefined();
+    const { manifest, style } = pack!;
+    expect(manifest.split).toBe("holdout");
+    expect(manifest.covers).toEqual(["code_reading", "multiple_choice", "short_answer"]);
+    expect(manifest.samples).toHaveLength(3);
+    expect(manifest.samples.filter((s) => s.held_back)).toHaveLength(1);
+    expect(manifest.samples.every((s) => s.file.endsWith(".pdf") && s.authoring_tool === "pdf-lib 1 (npm), drawn text" && s.pages === 2)).toBe(true);
+    expect(StyleProfileSchema.safeParse(style).success).toBe(true);
+    expect(style.total_points.value).toBe(42);
+    expect(style.time_limit?.minutes).toBe(50);
+    expect(styleQuestionCount(style)).toBe(14);
+    expect(style.sections.map((s) => [s.questions.length, new Set(s.questions.map((q) => q.type)), new Set(s.questions.map((q) => q.points))])).toEqual([
+      [6, new Set(["code_reading"]), new Set([3])],
+      [6, new Set(["multiple_choice"]), new Set([2])],
+      [2, new Set(["short_answer"]), new Set([6])],
+    ]);
+    expect(pack!.plantedFacts).toHaveLength(15);
+    expect(pack!.plantedFacts.filter((f) => f.deck_image_only)).toHaveLength(2);
+  });
+
+  it("code-reading samples are two-page PDFs drawn with Helvetica and Courier", async () => {
+    expect(pack).toBeDefined();
+    for (const sample of pack!.manifest.samples) {
+      const pdf = await PDFDocument.load(await readFile(path.join(pack!.dir, sample.file)));
+      expect(pdf.getPageCount()).toBe(2);
+      const names = pdf.context
+        .enumerateIndirectObjects()
+        .flatMap(([, obj]) => (obj instanceof PDFDict ? [obj.get(PDFName.of("BaseFont"))?.toString()] : []))
+        .filter(Boolean);
+      expect(names).toEqual(expect.arrayContaining(["/Helvetica", "/Courier"]));
+    }
+  });
+
+  const python = spawnSync("python3", ["-I", "-c", "print(1)"]).status === 0;
+  it.skipIf(!python)("code-reading snippets print what the exams' source says they print", () => {
+    const run = (code: string[]) => spawnSync("python3", ["-I", "-c", code.join("\n")], { encoding: "utf8" });
+    for (const exam of CODE_EXAMS) {
+      expect(exam.code).toHaveLength(6);
+      for (const q of exam.code) {
+        expect(q.code.length).toBeGreaterThanOrEqual(6);
+        expect(q.code.length).toBeLessThanOrEqual(15);
+        expect(run(q.code).stdout.trimEnd()).toBe(q.output);
+      }
+      for (const q of exam.bugs) {
+        const r = run(q.code);
+        expect((r.status === 0 ? r.stdout : r.stderr).trim().split("\n").pop()).toBe(q.result);
       }
     }
   });

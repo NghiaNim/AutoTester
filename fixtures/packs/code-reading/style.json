@@ -1,0 +1,207 @@
+{
+  "schema_version": 2,
+  "general_instructions": "Answer every question on this paper. All code is Python 3 and runs exactly as printed. For Section 1 write what the program prints in the box beside it. No notes, books or computers.",
+  "name": "CS 110 Python exam",
+  "time_limit": {
+    "minutes": 50,
+    "provenance": "stated"
+  },
+  "total_points": {
+    "value": 42,
+    "provenance": "stated"
+  },
+  "sections": [
+    {
+      "id": "s1",
+      "basis": "format",
+      "title_template": "Section 1: Code reading ({points} points)",
+      "instructions": "Each question is worth 3 points. Write exactly what the program prints in the box beside it.",
+      "questions": [
+        {
+          "type": "code_reading",
+          "points": 3,
+          "parts": null
+        },
+        {
+          "type": "code_reading",
+          "points": 3,
+          "parts": null
+        },
+        {
+          "type": "code_reading",
+          "points": 3,
+          "parts": null
+        },
+        {
+          "type": "code_reading",
+          "points": 3,
+          "parts": null
+        },
+        {
+          "type": "code_reading",
+          "points": 3,
+          "parts": null
+        },
+        {
+          "type": "code_reading",
+          "points": 3,
+          "parts": null
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "basis": "format",
+      "title_template": "Section 2: Multiple choice ({points} points)",
+      "instructions": "Each question is worth 2 points. Circle the one best answer.",
+      "questions": [
+        {
+          "type": "multiple_choice",
+          "points": 2,
+          "parts": null
+        },
+        {
+          "type": "multiple_choice",
+          "points": 2,
+          "parts": null
+        },
+        {
+          "type": "multiple_choice",
+          "points": 2,
+          "parts": null
+        },
+        {
+          "type": "multiple_choice",
+          "points": 2,
+          "parts": null
+        },
+        {
+          "type": "multiple_choice",
+          "points": 2,
+          "parts": null
+        },
+        {
+          "type": "multiple_choice",
+          "points": 2,
+          "parts": null
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "basis": "format",
+      "title_template": "Section 3: Explain the bug ({points} points)",
+      "instructions": "Each question is worth 6 points. Write your answer on the lines below the code.",
+      "questions": [
+        {
+          "type": "short_answer",
+          "points": 6,
+          "parts": null
+        },
+        {
+          "type": "short_answer",
+          "points": 6,
+          "parts": null
+        }
+      ]
+    }
+  ],
+  "question_types": [
+    {
+      "question_type": "code_reading",
+      "stem_words": {
+        "min": 5,
+        "max": 5
+      },
+      "options": null,
+      "sub_parts": null,
+      "answer_space": {
+        "kind": "box",
+        "lines": 4
+      },
+      "show_work": false
+    },
+    {
+      "question_type": "multiple_choice",
+      "stem_words": {
+        "min": 4,
+        "max": 12
+      },
+      "options": {
+        "count": 4,
+        "labels": [
+          "A",
+          "B",
+          "C",
+          "D"
+        ]
+      },
+      "sub_parts": null,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "show_work": false
+    },
+    {
+      "question_type": "short_answer",
+      "stem_words": {
+        "min": 17,
+        "max": 24
+      },
+      "options": null,
+      "sub_parts": null,
+      "answer_space": {
+        "kind": "lines",
+        "lines": 3
+      },
+      "show_work": false
+    }
+  ],
+  "difficulty_mix": {
+    "recall": 0.2,
+    "apply": 0.5,
+    "analyze": 0.3
+  },
+  "voice_notes": [
+    "Fourteen questions in three sections: six code-reading questions of 3 points, six multiple-choice questions of 2 points, two explain-the-bug questions of 6 points.",
+    "Every code-reading question is the same one-line prompt, 'What does this code print?', over a 6 to 11 line Python 3 snippet in a monospaced shaded block; a bordered 'Output:' box sits beside the snippet for the answer.",
+    "Snippets are small, self-contained and correct; each tests one idea such as slicing, dictionary iteration, closures, recursion, string methods, mutable default arguments, comprehension scope, generators or try/finally.",
+    "Multiple-choice stems are one short sentence, sometimes with a Python expression in it; four options labeled A. to D. run along one or two rows rather than one per line.",
+    "Explain-the-bug questions say what the function should do and what goes wrong, then show a 5 to 8 line snippet with its failing call and give three ruled lines for the explanation and the fix.",
+    "Every question begins with its number and points in bold, such as '1. (3 points)', then the prompt. Numbering runs 1 to 14 across the sections.",
+    "Plain, terse instructional voice; code is never pseudo-code."
+  ],
+  "exemplars": [
+    {
+      "question_type": "code_reading",
+      "text": "What does this code print?\nitems = [4, 8, 15, 16]\nprint(items[1:3])\nprint(items[::-1])",
+      "never_copy": true
+    },
+    {
+      "question_type": "multiple_choice",
+      "text": "Which of these types is mutable?\nA. str\nB. tuple\nC. list\nD. int",
+      "never_copy": true
+    },
+    {
+      "question_type": "short_answer",
+      "text": "This function should return the largest number in a list, but it returns the wrong value for a list of negative numbers. Explain the bug and the fix.\ndef largest(xs):\n    best = 0\n    for x in xs:\n        if x > best:\n            best = x\n    return best",
+      "never_copy": true
+    }
+  ],
+  "layout": {
+    "paper_size": "letter",
+    "columns": 1,
+    "numbering": "continuous",
+    "number_format": "1.",
+    "points_placement": "before_stem",
+    "part_points": "none"
+  },
+  "not_reproduced": [],
+  "disagreements": [],
+  "source_samples": [
+    "exam-1-lists-and-dicts.pdf",
+    "exam-2-comprehensions-and-scope.pdf",
+    "exam-3-flow-and-sorting.pdf"
+  ]
+}

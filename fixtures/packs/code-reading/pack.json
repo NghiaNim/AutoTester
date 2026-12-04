@@ -1,0 +1,47 @@
+{
+  "id": "code-reading",
+  "split": "holdout",
+  "description": "A 42-point, 50-minute Python exam on two pages: six code-reading questions (3 points each, a short snippet with a box for what it prints), six multiple-choice questions (2 points each) and two explain-the-bug questions (6 points each). Synthetic; samples are drawn directly into the PDF with Helvetica and Courier. Holdout: never used for tuning.",
+  "covers": [
+    "code_reading",
+    "multiple_choice",
+    "short_answer"
+  ],
+  "sample_subject": "Python programming",
+  "samples": [
+    {
+      "file": "samples/exam-1-lists-and-dicts.pdf",
+      "held_back": false,
+      "authoring_tool": "pdf-lib 1 (npm), drawn text",
+      "pages": 2,
+      "words": 519
+    },
+    {
+      "file": "samples/exam-2-comprehensions-and-scope.pdf",
+      "held_back": false,
+      "authoring_tool": "pdf-lib 1 (npm), drawn text",
+      "pages": 2,
+      "words": 493
+    },
+    {
+      "file": "samples/exam-3-flow-and-sorting.pdf",
+      "held_back": true,
+      "authoring_tool": "pdf-lib 1 (npm), drawn text",
+      "pages": 2,
+      "words": 474
+    }
+  ],
+  "materials": {
+    "subject": "Graph algorithms (BFS, DFS, Dijkstra)",
+    "deck": "materials/deck.pptx",
+    "web": {
+      "live_url": null,
+      "snapshot": "materials/web/snapshot.html"
+    },
+    "topic_list": "materials/topic-list.txt",
+    "pdf_deck": [
+      "materials/deck.pdf"
+    ],
+    "scanned_pdf": "materials/deck-scanned.pdf"
+  }
+}

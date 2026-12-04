@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Graph Algorithms: A Study Guide | Open Course Notes</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{font-family:Georgia,serif;max-width:46rem;margin:2rem auto;line-height:1.6}nav a{margin-right:1rem}aside{border:1px solid #ccc;padding:1rem}</style>
+<script>window.dataLayer = window.dataLayer || []; function track(e){ dataLayer.push({event: e}); } track("pageview");</script>
+</head>
+<body>
+<div id="cookie-banner" role="dialog">We use cookies to remember your reading position. <button>Accept all</button> <button>Manage choices</button></div>
+<header>
+<nav><a href="/">Home</a><a href="/courses">Courses</a><a href="/library">Library</a><a href="/login">Sign in</a></nav>
+</header>
+<main>
+<article>
+<h1>Graph Algorithms: A Study Guide</h1>
+<p class="byline">Open Course Notes · 9 minute read</p>
+<p>Graphs model maps, networks and dependencies. This guide covers how to store a graph, the two basic searches, and how to find shortest paths.</p>
+<h2>Graphs and how to store them</h2>
+<p>A graph is a set of vertices joined by edges. Edges can be undirected or directed, and a weighted graph gives each edge a number, such as a distance or a cost.</p>
+<p>An adjacency list keeps, for each vertex, a list of its neighbors and uses space proportional to V + E. An adjacency matrix keeps a table with one cell per pair of vertices and uses V squared space. Sparse graphs, with few edges, are usually stored as adjacency lists.</p>
+<h2>Breadth-first search</h2>
+<p>Breadth-first search explores a graph in layers, starting from a source vertex. It uses a queue: visit the vertex at the front, then add its unvisited neighbors to the back, so vertices are visited in order of their distance from the source.</p>
+<p>Each vertex enters the queue at most once and each edge is examined a constant number of times, so with an adjacency list breadth-first search takes O(V + E) time.</p>
+<p>In an unweighted graph, breadth-first search finds a shortest path, counted in edges, to every reachable vertex. Store a parent pointer for each vertex and walk the pointers back from the target to recover the path.</p>
+<p>A maze or game map is a graph whose vertices are cells and whose edges join neighboring cells; breadth-first search gives the shortest route through a maze with equal step costs.</p>
+<h2>Depth-first search</h2>
+<p>Depth-first search goes as deep as it can along each branch before it backtracks. It is written recursively, or with an explicit stack, and unlike breadth-first search it does not find shortest paths.</p>
+<p>It stamps each vertex with a discovery time, when the vertex is first reached, and a finish time, when all of its neighbors have been explored. Edges are classed as tree edges, back edges, forward edges and cross edges from these times.</p>
+<ul>
+  <li>Finding the connected components of an undirected graph</li>
+  <li>Detecting cycles</li>
+  <li>Computing a topological order of a directed graph</li>
+</ul>
+<h2>Topological order and cycles</h2>
+<p>A topological order lists the vertices so that every edge points forward. It exists only for a directed acyclic graph, called a DAG. Run depth-first search and list the vertices in decreasing order of finish time.</p>
+<p>In a directed graph, a back edge found during depth-first search means there is a cycle. In an undirected graph, an edge to an already visited vertex other than the parent means a cycle.</p>
+<h2>Dijkstra's algorithm</h2>
+<p>Edsger Dijkstra published his shortest-path algorithm in 1959. It finds the shortest paths from one source in a weighted graph. It is a greedy algorithm: it always finishes the closest unfinished vertex next, using a priority queue.</p>
+<p>Set the distance of the source to 0 and every other distance to infinity. Repeatedly remove the vertex with the smallest distance from the priority queue, then relax each of its edges: if going through this vertex gives a shorter route, update the neighbor's distance. Give each grid cell type a cost, such as mud or road, to use it on a map.</p>
+<p>Dijkstra's algorithm fails when an edge weight is negative, because a finished vertex may later get a shorter route. Use the Bellman-Ford algorithm instead; it also detects negative cycles.</p>
+<table>
+  <tr><th scope="row">Dijkstra with a binary heap</th><td>O((V + E) log V)</td></tr>
+  <tr><th scope="row">Floyd-Warshall (all pairs)</th><td>O(V cubed)</td></tr>
+</table>
+</article>
+<aside>
+<h3>Popular this week</h3>
+<ul><li><a href="/notes/study-habits">Ten study habits that work</a></li><li><a href="/notes/exam-anxiety">Managing exam anxiety</a></li><li><a href="/notes/citation">How to cite a source</a></li></ul>
+<p>Subscribe to the newsletter for weekly study tips.</p>
+</aside>
+</main>
+<footer><p>© Open Course Notes. Terms of use · Privacy policy · Contact</p></footer>
+<script>document.getElementById("cookie-banner").addEventListener("click", function(){ this.remove(); });</script>
+</body>
+</html>

@@ -15,6 +15,7 @@ import sharp from "sharp";
 import { printPdf, screenshotPages } from "../lib/render/chrome";
 import { countWords } from "../evals/lib/exam-text";
 import { BUNDLES, Bundle, WebSection } from "./src/materials";
+import { CODE_COURSE, CODE_EXAMS, CODE_INSTRUCTIONS, CODE_MINUTES, CODE_TOTAL_POINTS, CodeExam } from "./src/code-reading";
 import { ESSAY_COURSE, ESSAY_EXAMS, ESSAY_INSTRUCTIONS, ESSAY_MINUTES, ESSAY_TOTAL_POINTS, EssayExam } from "./src/essay-exam";
 import { FILL_COURSE, FILL_INSTRUCTIONS, FILL_MINUTES, FILL_QUIZZES, FILL_TOTAL_POINTS, FillQuiz } from "./src/fill-in-quiz";
 import { MC_COURSE, MC_INSTRUCTIONS, MC_NAME_LINE, MC_QUIZZES, McQuiz } from "./src/mc-quiz";
@@ -316,6 +317,152 @@ async function buildEssaySamples() {
   }
 }
 
+/* ---------- code-reading samples: drawn straight into the PDF with Helvetica and Courier; built only when asked (--samples-pdflib) ---------- */
+
+/** Two-page Python exams. No metadata is stamped, so a rebuild gives the same bytes. */
+async function buildCodeSample(exam: CodeExam): Promise<{ bytes: Uint8Array; pages: number; words: number }> {
+  const pdf = await PDFDocument.create({ updateMetadata: false });
+  const regular = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const italic = await pdf.embedFont(StandardFonts.HelveticaOblique);
+  const mono = await pdf.embedFont(StandardFonts.Courier);
+  const W = 612;
+  const H = 792;
+  const LEFT = 44;
+  const RIGHT = W - 44;
+  const BOTTOM = 36;
+  const ink = rgb(0.08, 0.08, 0.08);
+  const drawn: string[] = [];
+  let page = pdf.addPage([W, H]);
+  let y = H - 40;
+
+  const need = (height: number) => {
+    if (y - height < BOTTOM) {
+      page = pdf.addPage([W, H]);
+      y = H - 40;
+    }
+  };
+  const text = (raw: string, x: number, size: number, font: PDFFont = regular) => {
+    const t = winAnsi(raw);
+    drawn.push(t);
+    page.drawText(t, { x, y, size, font, color: ink });
+  };
+  const paragraph = (raw: string, size: number, font: PDFFont = regular, width = RIGHT - LEFT) => {
+    for (const line of wrapLines(raw, font, size, width)) {
+      text(line, LEFT, size, font);
+      y -= size + 3.5;
+    }
+  };
+  const heading = (title: string, note: string) => {
+    need(50);
+    y -= 3;
+    text(title, LEFT, 12, bold);
+    page.drawLine({ start: { x: LEFT, y: y - 3 }, end: { x: RIGHT, y: y - 3 }, thickness: 0.8, color: ink });
+    y -= 16;
+    paragraph(note, 9, italic);
+  };
+  /** The bold number and points, then the prompt wrapped to the page. */
+  const stem = (n: number, points: number, prompt: string) => {
+    const label = `${n}. (${points} points) `;
+    const indent = bold.widthOfTextAtSize(label, 10);
+    const lines = wrapLines(prompt, regular, 10, RIGHT - LEFT - indent);
+    text(label, LEFT, 10, bold);
+    lines.forEach((line, i) => {
+      text(line, LEFT + indent, 10);
+      if (i < lines.length - 1) y -= 12.5;
+    });
+    y -= 14;
+    return lines.length;
+  };
+  const CODE = 8;
+  const LH = 9.6;
+  const codeBox = (lines: string[], width: number) => {
+    const height = lines.length * LH + 10;
+    page.drawRectangle({ x: LEFT + 6, y: y - height + 4, width, height, color: rgb(0.94, 0.94, 0.94), borderColor: rgb(0.6, 0.6, 0.6), borderWidth: 0.5 });
+    lines.forEach((line, i) => {
+      const t = winAnsi(line);
+      if (t.trim()) drawn.push(t);
+      page.drawText(t, { x: LEFT + 11, y: y - 1 - CODE * 0.78 - 5 - i * LH, size: CODE, font: mono, color: ink });
+    });
+    return height;
+  };
+
+  // Header
+  text(CODE_COURSE, LEFT, 15, bold);
+  y -= 19;
+  text(`${exam.title}, ${exam.term}`, LEFT, 11.5);
+  y -= 17;
+  text("Name: ______________________________", LEFT, 10);
+  const right = winAnsi(`Time: ${CODE_MINUTES} minutes  |  Total: ${CODE_TOTAL_POINTS} points`);
+  text(right, RIGHT - regular.widthOfTextAtSize(right, 10), 10);
+  y -= 16;
+  paragraph(`Instructions. ${CODE_INSTRUCTIONS}`, 9.5, italic);
+
+  // Section 1: code reading, the answer box beside each snippet
+  heading("Section 1: Code reading (18 points)", "Each question is worth 3 points. Write exactly what the program prints in the box beside it.");
+  let n = 1;
+  for (const q of exam.code) {
+    const height = q.code.length * LH + 10;
+    need(14 + Math.max(height, 44) + 8);
+    stem(n++, 3, q.prompt);
+    y += 3;
+    const codeWidth = 300;
+    codeBox(q.code, codeWidth);
+    const boxHeight = Math.max(height, 44);
+    page.drawRectangle({ x: LEFT + 6 + codeWidth + 14, y: y - boxHeight + 4, width: RIGHT - (LEFT + 6 + codeWidth + 14), height: boxHeight, borderColor: ink, borderWidth: 0.8 });
+    const saved = y;
+    y -= 13;
+    text("Output:", LEFT + 6 + codeWidth + 20, 8.5, italic);
+    y = saved;
+    y -= boxHeight + 7;
+  }
+
+  // Section 2: multiple choice
+  heading("Section 2: Multiple choice (12 points)", "Each question is worth 2 points. Circle the one best answer.");
+  for (const q of exam.choice) {
+    need(14 + 2 * 13 + 8);
+    stem(n++, 2, q.stem);
+    y += 3;
+    const row = q.options.map((option, i) => winAnsi(`${"ABCD"[i]}. ${option}`));
+    const oneRow = row.reduce((sum, o) => sum + regular.widthOfTextAtSize(o, 9.5), 0) + 3 * 30 < RIGHT - LEFT - 18;
+    let x = LEFT + 18;
+    row.forEach((option, i) => {
+      if (!oneRow && i === 2) {
+        y -= 13;
+        x = LEFT + 18;
+      }
+      text(option, x, 9.5);
+      x += oneRow ? regular.widthOfTextAtSize(option, 9.5) + 30 : 250;
+    });
+    y -= 17;
+  }
+
+  // Section 3: explain the bug
+  heading("Section 3: Explain the bug (12 points)", "Each question is worth 6 points. Write your answer on the lines below the code.");
+  for (const q of exam.bugs) {
+    const lines = wrapLines(q.prompt, regular, 10, RIGHT - LEFT - bold.widthOfTextAtSize("14. (6 points) ", 10)).length;
+    need(lines * 12.5 + 14 + q.code.length * LH + 10 + 8 + 3 * 13 + 8);
+    stem(n++, 6, q.prompt);
+    y += 3;
+    y -= codeBox(q.code, 330) + 8;
+    for (let i = 0; i < 3; i++) {
+      page.drawLine({ start: { x: LEFT + 6, y: y - 4 }, end: { x: RIGHT, y: y - 4 }, thickness: 0.5, color: rgb(0.35, 0.35, 0.35) });
+      y -= 13;
+    }
+    y -= 4;
+  }
+
+  return { bytes: await pdf.save(), pages: pdf.getPageCount(), words: countWords(drawn.join(" ")) };
+}
+
+async function buildCodeSamples() {
+  for (const exam of CODE_EXAMS) {
+    const { bytes, pages, words } = await buildCodeSample(exam);
+    write(packDir("code-reading", "samples", exam.file), bytes);
+    stats[`code-reading/${exam.file}`] = { pages, words };
+  }
+}
+
 /* ---------- materials: PPTX, HTML snapshot, topic list ---------- */
 
 const escapeXml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -532,6 +679,11 @@ async function main() {
   }
   if (process.argv.includes("--samples-scan")) {
     await buildEssaySamples();
+    console.log(JSON.stringify(stats, null, 2));
+    return;
+  }
+  if (process.argv.includes("--samples-pdflib")) {
+    await buildCodeSamples();
     console.log(JSON.stringify(stats, null, 2));
     return;
   }

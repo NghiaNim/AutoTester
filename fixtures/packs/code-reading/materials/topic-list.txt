@@ -1,0 +1,16 @@
+What a graph is
+Representing a graph
+Breadth-first search
+Running time of breadth-first search
+Shortest paths in unweighted graphs
+Depth-first search
+Discovery and finish times
+Depth-first search applications
+Topological sort
+Finding cycles
+Dijkstra's algorithm
+How Dijkstra's algorithm works
+Negative edge weights
+Algorithm running times: key numbers
+Choosing a graph algorithm
+Graphs on a grid

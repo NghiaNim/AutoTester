@@ -1,0 +1,17 @@
+[
+  {"id": "f01", "fact": "A graph is made of vertices and edges; a weighted graph gives each edge a number such as a distance or cost.", "needles": [["vertices"], ["edges"], ["weighted"]], "deck_image_only": false},
+  {"id": "f02", "fact": "An adjacency list uses space proportional to V + E, while an adjacency matrix uses V squared.", "needles": [["adjacency list"], ["adjacency matrix"], ["v squared"]], "deck_image_only": false},
+  {"id": "f03", "fact": "Breadth-first search uses a queue and visits vertices in order of their distance from the start.", "needles": [["breadth-first"], ["queue"]], "deck_image_only": false},
+  {"id": "f04", "fact": "Breadth-first search runs in O(V + E) time on an adjacency list.", "needles": [["breadth-first"], ["o(v + e)"]], "deck_image_only": false},
+  {"id": "f05", "fact": "Breadth-first search finds shortest paths, counted in edges, in an unweighted graph.", "needles": [["unweighted"], ["shortest"], ["breadth-first"]], "deck_image_only": false},
+  {"id": "f06", "fact": "Depth-first search goes as deep as it can along each branch before it backtracks.", "needles": [["depth-first"], ["backtrack"]], "deck_image_only": false},
+  {"id": "f07", "fact": "Depth-first search records a discovery time and a finish time for every vertex.", "needles": [["discovery"], ["finish time"]], "deck_image_only": false},
+  {"id": "f08", "fact": "A topological order exists only for a directed acyclic graph.", "needles": [["topological"], ["acyclic"]], "deck_image_only": false},
+  {"id": "f09", "fact": "A back edge found during depth-first search means a directed graph has a cycle.", "needles": [["back edge"], ["cycle"]], "deck_image_only": false},
+  {"id": "f10", "fact": "Edsger Dijkstra published his shortest-path algorithm in 1959.", "needles": [["dijkstra"], ["1959"]], "deck_image_only": false},
+  {"id": "f11", "fact": "Dijkstra's algorithm is greedy and uses a priority queue to pick the closest unfinished vertex.", "needles": [["priority queue"], ["greedy"]], "deck_image_only": false},
+  {"id": "f12", "fact": "Dijkstra's algorithm starts with distance 0 at the source and infinity elsewhere, then relaxes edges.", "needles": [["relax"], ["infinity"]], "deck_image_only": false},
+  {"id": "f13", "fact": "Dijkstra's algorithm fails when an edge weight is negative; Bellman-Ford handles negative weights.", "needles": [["negative"], ["bellman-ford"]], "deck_image_only": false},
+  {"id": "f14", "fact": "Dijkstra's algorithm with a binary heap runs in O((V + E) log V) time.", "needles": [["binary heap"], ["log v"]], "deck_image_only": true},
+  {"id": "f15", "fact": "Floyd-Warshall finds all-pairs shortest paths in O(V cubed) time.", "needles": [["floyd-warshall"], ["v cubed"]], "deck_image_only": true}
+]
