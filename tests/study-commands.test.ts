@@ -86,6 +86,23 @@ describe("prep", () => {
     expect(llm.requests).toHaveLength(0);
   });
 
+  it("prep's advice for a PDF range the reader keeps failing names the --fresh command, in one clean sentence", async () => {
+    const dir = await course();
+    const { io } = studyIo({
+      pdf_pages: (request) => {
+        const text = request.user.map((p) => (p.type === "text" ? p.text : "")).join("\n");
+        const [, file = "", count = "1"] = /File (\S+), pages \d+ to \d+: this file has (\d+) page/.exec(text) ?? [];
+        const all = Array.from({ length: Number(count) }, (_, i) => ({ page: i + 1, text: `Page ${i + 1} text of ${file} with several words in it.` }));
+        return { pages: file.includes("week1") ? all.slice(1) : all };
+      },
+    });
+    const result = await prep(dir, io, {});
+    expect(result.error).toMatch(/^materials\.json: week1-slides\.pdf: pages 1.\d+ could not be read: missing page\(s\) 1; the reader's failing answers are cached/);
+    expect(result.error).toContain("Rerun with `npm run study -- prep <course folder> --fresh`; --fresh reads every file prep reads again, about the cost of the first prep.");
+    expect(result.error).not.toContain("..");
+    expect(result.error).not.toMatch(/Fix the lecture files/);
+  });
+
   it("a single photo of a past exam is still allowed", async () => {
     const made = await makeCourse({ "2022-quiz.png": "x" });
     cleanups.push(made.cleanup);
@@ -246,7 +263,10 @@ describe.skipIf(!hasChrome)("exam and key", () => {
       const mock2 = RenderedExamSchema.parse(await readJson(mockFile(dir, 2, "exam.json")));
       expect(mock2.questions.some((q) => q.prompt_md === copied.prompt_md)).toBe(false);
       const writers = llm.requests.slice(before).filter((r) => r.schema_name === "written_question").map((r) => llm.textOf(r));
-      expect(writers.some((text) => /rejected because the question is a near-duplicate of text to avoid \d+/.test(text))).toBe(true);
+      // Avoid items are numbered past-exam blocks first, then mock 1's questions in order.
+      const past = (await readJson(path.join(dir, "study", "past-questions.json"))) as { samples: { questions: string[] }[] };
+      const index = past.samples.reduce((n, sample) => n + sample.questions.length, 0) + mock1.questions.indexOf(copied) + 1;
+      expect(writers.some((text) => text.includes(`rejected because the question is a near-duplicate of text to avoid ${index} (`))).toBe(true);
     },
     300_000,
   );

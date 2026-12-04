@@ -154,7 +154,7 @@ export async function prep(courseDir: string, io: StudyIo, opts: { redo?: boolea
   const style = await generated(ws, io, "style.json", redo, StyleProfileSchema, async () => {
     const samples = await Promise.all(course.data.samples.map((f) => loadInput(ws, f)));
     const made = await extractStyle(samples, io.deps);
-    return made.error === null ? made : err(`style.json: ${made.error}. Fix the past exams listed in course.json and rerun prep.`, made.status);
+    return made.error === null ? made : err(prepFailure("style.json", made.error, "past exams"), made.status);
   });
   if (style.error !== null) return style;
   printStructure(io, style.data, course.data);
@@ -162,7 +162,7 @@ export async function prep(courseDir: string, io: StudyIo, opts: { redo?: boolea
   const materials = await generated(ws, io, "materials.json", redo, MaterialSetSchema, async () => {
     const files = await Promise.all(course.data.materials.map((f) => loadInput(ws, f)));
     const made = await ingestMaterials(files.map((file) => ({ kind: "file" as const, file })), io.deps);
-    return made.error === null ? made : err(`materials.json: ${made.error}. Fix the lecture files listed in course.json and rerun prep.`, made.status);
+    return made.error === null ? made : err(prepFailure("materials.json", made.error, "lecture files"), made.status);
   });
   if (materials.error !== null) return materials;
   warnMaterialsDrift(io, course.data, materials.data);
@@ -170,7 +170,7 @@ export async function prep(courseDir: string, io: StudyIo, opts: { redo?: boolea
 
   const past = await generated(ws, io, "past-questions.json", redo, PastQuestionsSchema, async () => {
     const made = await readPastQuestions(ws, course.data, io.deps);
-    return made.error === null ? made : err(`past-questions.json: ${made.error}. Fix the past exams listed in course.json and rerun prep.`, made.status);
+    return made.error === null ? made : err(prepFailure("past-questions.json", made.error, "past exams"), made.status);
   });
   if (past.error !== null) return past;
   return ok({ style: style.data, materials: materials.data });
@@ -283,6 +283,13 @@ export async function exam(courseDir: string, io: StudyIo, opts: { questions?: n
   const minutes = rendered.data.exam.time_limit_minutes;
   io.log(`mock ${number}: ${rendered.data.exam.questions.length} questions, ${pages} page${pages === 1 ? "" : "s"}, ${formatPoints(minutes)} minutes → ${pdf}`);
   return ok({ number, pdf, pages });
+}
+
+/** Wraps a failure of one of prep's generated files: what to fix, or for a cached PDF read failure the command that reads again. */
+function prepFailure(file: string, error: string, what: string): string {
+  const base = error.replace(/[.\s]+$/, "");
+  if (error.includes("cached answers replay")) return `${file}: ${base}. Rerun with \`npm run study -- prep <course folder> --fresh\`; --fresh reads every file prep reads again, about the cost of the first prep.`;
+  return `${file}: ${base}. Fix the ${what} listed in course.json and rerun prep.`;
 }
 
 /** The chunks a mock's questions cite: its own sources.json; mocks made before that fall back to the course's materials. */

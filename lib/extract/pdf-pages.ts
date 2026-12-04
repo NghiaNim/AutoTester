@@ -66,7 +66,7 @@ async function readRange(file: InputFile, part: { first: number; last: number; b
     repeated = check.repeated;
   }
   const what = missing.length > 0 ? `missing page(s) ${missing.map((n) => part.first + n - 1).join(", ")}` : "pages repeated or numbered outside the file";
-  return err(`${file.name}: pages ${part.first}–${part.last} could not be read: ${what}. The reader's answers are cached, so a plain rerun replays them; run \`npm run study -- prep <course folder> --fresh\` to read the file again (it costs a new read).`, 502);
+  return err(`${file.name}: pages ${part.first}–${part.last} could not be read: ${what}; the reader's failing answers are cached, so cached answers replay on a rerun`, 502);
 }
 
 /** Reads every page of a PDF to text with the vision model, 20 pages per call. Page numbers are absolute and each appears once. */

@@ -23,7 +23,7 @@ Read this, `DECISIONS.md` and `evals/SCOREBOARD.md` at the start of every sessio
   - a draft cannot drop parts;
   - matching keys get a solver;
   - photo exams of several pages are refused with a clear message.
-- **Checks:** `npm test` has 381 tests passing; typecheck and lint are clean.
+- **Checks:** `npm test` has 389 tests passing (1 skipped); typecheck and lint are clean.
 
 ### Proven on which data
 

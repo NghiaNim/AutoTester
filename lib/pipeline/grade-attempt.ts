@@ -65,12 +65,23 @@ function settleOpen(q: ExamQuestion, rubric: Rubric, grade: OpenGrade, reading: 
   const norm = (name: string) => name.trim().toLowerCase();
   const byName = new Map<string, OpenGrade["criteria"]>();
   for (const c of grade.criteria) byName.set(norm(c.criterion_name), [...(byName.get(norm(c.criterion_name)) ?? []), c]);
+  // Names claim their entries first; criteria no name matched then take, by index, the entries no name claimed (only when the counts are equal).
   const seen = new Map<string, number>();
-  const criteria: CriterionGrade[] = parts.map((part, i) => {
+  const matched: (OpenGrade["criteria"][number] | undefined)[] = parts.map((part) => {
     const key = norm(part.name);
     const k = seen.get(key) ?? 0;
     seen.set(key, k + 1);
-    const given = byName.get(key)?.[k] ?? (grade.criteria.length === parts.length ? grade.criteria[i] : undefined);
+    return byName.get(key)?.[k];
+  });
+  const unclaimed = grade.criteria.map((c, i) => ({ c, i })).filter(({ c }) => !matched.includes(c));
+  const fill = grade.criteria.length === parts.length ? [...unclaimed] : [];
+  const criteria: CriterionGrade[] = parts.map((part, i) => {
+    let given = matched[i];
+    if (given === undefined) {
+      const at = fill.findIndex((u) => u.i === i);
+      const take = at >= 0 ? at : fill.length > 0 ? 0 : -1;
+      if (take >= 0) given = fill.splice(take, 1)[0]!.c;
+    }
     return {
       criterion_name: part.name,
       level: rubric.kind === "criteria" ? (given?.level ?? null) : null,
