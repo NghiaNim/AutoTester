@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { writeExam } from "@/lib/pipeline";
-import { NEAR_DUPLICATE, similarity } from "@/lib/pipeline/similarity";
+import { optionWordRange, stripPointsLabel } from "@/lib/pipeline/write-exam";
+import { NEAR_DUPLICATE, contentWordCount, similarity } from "@/lib/pipeline/similarity";
 import { AnswerKeySchema, ExamSchema, StyleProfileSchema } from "@/lib/schemas";
 import type { Blueprint, BlueprintSlot, MaterialSet, StyleProfile } from "@/lib/schemas";
 import { fakeDeps, fakeLlm } from "./helpers/fake-llm";
@@ -429,5 +430,137 @@ describe("writeExam", () => {
     expect(result.error).toBeNull();
     expect(result.data!.exam.sections).toEqual(bp.sections);
     expect(result.data!.exam.general_instructions).toBe("Use a pencil. No notes.");
+  });
+});
+
+const withExemplars = (texts: string[], type: "multiple_choice" | "short_answer" = "multiple_choice"): StyleProfile => ({
+  ...style,
+  exemplars: texts.map((text) => ({ question_type: type, text, never_copy: true as const })),
+});
+
+describe("optionWordRange", () => {
+  it("measures inline options after the stem", () => {
+    const range = optionWordRange(withExemplars(["What is the shape of QK? A. Q from decoder. B. K from encoder. C. Both. D. None of these."]));
+    expect(range).toEqual({ median: 3, min: 1, max: 3 });
+  });
+
+  it("measures options on their own lines", () => {
+    const range = optionWordRange(withExemplars(["A shock demanded:\nA. Rises\nB. Falls\nC. Stays the same\nD. Becomes unpredictable"]));
+    expect(range).toEqual({ median: 1.5, min: 1, max: 3 });
+  });
+
+  it("reads (A) and A) markers and pools several exemplars", () => {
+    const range = optionWordRange(withExemplars(["Stem one\n(A) One two three four five six\n(B) Two\n(C) Three\n(D) Four", "Stem two\nA) Five\nB) Six\nC) Seven\nD) Eight"]));
+    expect(range).toMatchObject({ min: 1, max: 6 });
+  });
+
+  it("is null without choice exemplars or without options in them", () => {
+    expect(optionWordRange(withExemplars([]))).toBeNull();
+    expect(optionWordRange(withExemplars(["Explain A. Then B. Then C."], "short_answer"))).toBeNull();
+    expect(optionWordRange(withExemplars(["Which organelle packages proteins?"]))).toBeNull();
+  });
+});
+
+describe("the writer's option length", () => {
+  it("tells a choice slot the teacher's option length and a short-answer slot nothing", async () => {
+    const sample = withExemplars(["What is the shape of QK? A. Q from decoder. B. K from encoder. C. Both. D. None of these."]);
+    const llm = fakeLlm({ written_question: (request) => (request.system.includes("- Type: short answer") ? openDraft() : mc(FACTS[0]!)), solved_question: agree, ...noOpenConflicts });
+    const result = await writeExam(blueprint([{}, { section_id: "s2", type: "short_answer", points: 5, topic_id: "t2", chunk_ids: ["c2"] }]), { ...context, style: sample }, fakeDeps(llm));
+    expect(result.error).toBeNull();
+    const [choice, open] = writerRequests(llm);
+    expect(choice!.system).toContain("Option length: about 3 words each (the teacher's options run 1 to 3 words)");
+    expect(open!.system).not.toMatch(/about \d+ words each/);
+    expect(open!.system).toContain("Option length: none");
+  });
+
+  it("falls back to the style references when no option can be measured", async () => {
+    const llm = fakeLlm({ written_question: mc(FACTS[0]!), solved_question: agree });
+    await writeExam(blueprint([{}]), { ...context, style: withExemplars([]) }, fakeDeps(llm));
+    expect(writerRequests(llm)[0]!.system).toContain("Option length: as long as the options in the style references");
+  });
+
+  it("uses write-question version 3", async () => {
+    const llm = fakeLlm({ written_question: mc(FACTS[0]!), solved_question: agree });
+    await writeExam(blueprint([{}]), context, fakeDeps(llm));
+    expect(writerRequests(llm)[0]!.prompt_version).toBe("write-question.v3");
+  });
+});
+
+describe("duplicate stems", () => {
+  const stem = "Mitochondria produce ATP through cellular respiration";
+  const other = (words: string[]) => ({ options: words.map((text_md, i) => ({ label: "ABCD"[i]!, text_md })) });
+
+  it("rejects a draft whose stem repeats an accepted one even when the options differ", async () => {
+    const llm = fakeLlm({
+      written_question: [
+        mc(FACTS[0]!, { prompt_md: `${stem}?`, ...other(["Nucleus", "Vacuole", "Chloroplast", "Ribosome"]) }),
+        mc(FACTS[1]!, { prompt_md: `${stem}?`, ...other(["Lysosome", "Centriole", "Cilium", "Peroxisome"]) }),
+        mc(FACTS[1]!),
+      ],
+      solved_question: agree,
+    });
+    const result = await writeExam(blueprint([{}, {}]), context, fakeDeps(llm));
+    expect(result.error).toBeNull();
+    expect(result.data!.regenerated_questions).toBe(1);
+    expect(new Set(result.data!.exam.questions.map((q) => q.prompt_md)).size).toBe(2);
+    const retry = writerRequests(llm).find((r) => /rejected because/.test(llm.textOf(r)));
+    expect(llm.textOf(retry!)).toMatch(/near-duplicate of question \d of this test/);
+  });
+
+  it("does not reject stems with fewer than 4 content words for that alone", async () => {
+    expect(contentWordCount("Which is true?")).toBeLessThan(4);
+    const llm = fakeLlm({
+      written_question: [
+        mc(FACTS[0]!, { prompt_md: "Which is true?", ...other(["Nucleus", "Vacuole", "Chloroplast", "Ribosome"]) }),
+        mc(FACTS[1]!, { prompt_md: "Which is true?", ...other(["Lysosome", "Centriole", "Cilium", "Peroxisome"]) }),
+      ],
+      solved_question: agree,
+    });
+    const result = await writeExam(blueprint([{}, {}]), context, fakeDeps(llm));
+    expect(result.error).toBeNull();
+    expect(result.data!.regenerated_questions).toBe(0);
+  });
+});
+
+describe("stripPointsLabel", () => {
+  it.each([
+    ["*(1 point)* Which function", "Which function"],
+    ["(3+4 points) Teaching", "Teaching"],
+    ["**2 points** Explain", "Explain"],
+    ["[2 marks] Explain", "Explain"],
+    ["(1 pt) Name it", "Name it"],
+    ["**(2 pts)** Name it", "Name it"],
+    ["2 points: Name it", "Name it"],
+    ["(1 point). Name it", "Name it"],
+  ])("removes the label from %j", (input, expected) => {
+    expect(stripPointsLabel(input)).toBe(expected);
+  });
+
+  it.each([
+    "2 points on a line determine it",
+    "Which of the following (2 points) is right?",
+    "Plot 3 marks on the axis",
+    "(a) State the rule",
+    "(1) Which",
+  ])("leaves %j alone", (input) => {
+    expect(stripPointsLabel(input)).toBe(input);
+  });
+
+  it("strips the label from a written stem and from its parts before any check", async () => {
+    const mcDraft = mc(FACTS[0]!, { prompt_md: `*(1 point)* ${FACTS[0]}?` });
+    const llmMc = fakeLlm({ written_question: mcDraft, solved_question: agree });
+    const one = await writeExam(blueprint([{}]), context, fakeDeps(llmMc));
+    expect(one.data!.exam.questions[0]!.prompt_md).toBe(`${FACTS[0]}?`);
+
+    const draft = openDraft({
+      prompt_md: "(3+4 points) Answer both parts about the mitochondrion.",
+      parts: [{ label: "(i)", prompt_md: "**3 points** State the organelle's main product." }, { label: "(ii)", prompt_md: "[4 marks] Explain how the cell gets it." }],
+      rubric: { kind: "steps", steps: [{ description: "Names ATP", points: 3, part: "(i)" }, { description: "Names respiration", points: 4, part: "(ii)" }] },
+    });
+    const llm = fakeLlm({ written_question: draft, ...noOpenConflicts });
+    const two = await writeExam(blueprint([partSlot]), context, fakeDeps(llm));
+    const q = two.data!.exam.questions[0]!;
+    expect(q.prompt_md).toBe("Answer both parts about the mitochondrion.");
+    expect(q.parts!.map((p) => p.prompt_md)).toEqual(["State the organelle's main product.", "Explain how the cell gets it."]);
   });
 });

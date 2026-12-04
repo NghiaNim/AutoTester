@@ -7,7 +7,7 @@ import type { AnswerKey, Blueprint, BlueprintSlot, Exam, ExamQuestion, MaterialC
 import { mapLimit } from "@/lib/utils/concurrency";
 import { seededRandom, shortHash, shuffled } from "@/lib/utils/hash";
 import { Result, err, ok } from "@/lib/utils/result";
-import { NEAR_DUPLICATE, similarity } from "./similarity";
+import { NEAR_DUPLICATE, contentWordCount, similarity } from "./similarity";
 import type { PipelineDeps } from "./types";
 
 export type WriteContext = {
@@ -68,6 +68,60 @@ const ANSWER_KINDS: Record<QuestionType, readonly string[]> = {
   code_reading: ["open"],
 };
 
+/** The words of a text, as the evals count them: whitespace-separated tokens with a letter or digit. */
+const wordCount = (text: string) => text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** The texts of the options in a sample question, found by the style's option labels in order (inline or on their own lines). */
+function optionTexts(text: string, labels: string[]): string[] {
+  const found: { start: number; end: number }[] = [];
+  let from = 0;
+  for (const label of labels) {
+    const l = escapeRegExp(label);
+    const marker = new RegExp(`(?<![\\p{L}\\p{N}])(?:\\(${l}\\)|${l}[.)])(?=\\s|$)`, "gu");
+    marker.lastIndex = from;
+    const m = marker.exec(text);
+    if (!m) break;
+    found.push({ start: m.index, end: m.index + m[0].length });
+    from = m.index + m[0].length;
+  }
+  if (found.length < 2) return [];
+  return found.map((f, i) => text.slice(f.end, found[i + 1]?.start ?? text.length).trim());
+}
+
+/** Median, shortest and longest option of the teacher's own choice questions, in words; null when no option can be found. */
+export function optionWordRange(style: StyleProfile): { median: number; min: number; max: number } | null {
+  const lengths: number[] = [];
+  for (const e of style.exemplars) {
+    if (!CHOICE_TYPES.has(e.question_type)) continue;
+    const labels = style.question_types.find((t) => t.question_type === e.question_type)?.options?.labels;
+    if (!labels) continue;
+    for (const text of optionTexts(e.text, labels)) lengths.push(wordCount(text));
+  }
+  if (lengths.length === 0) return null;
+  lengths.sort((a, b) => a - b);
+  const mid = lengths.length >> 1;
+  const median = lengths.length % 2 === 1 ? lengths[mid]! : (lengths[mid - 1]! + lengths[mid]!) / 2;
+  return { median, min: lengths[0]!, max: lengths[lengths.length - 1]! };
+}
+
+const POINTS_BODY = String.raw`\d+(?:\.\d+)?(?:\s*\+\s*\d+(?:\.\d+)?)*\s*(?:points?|pts?|marks?)\b[:.]?`;
+const POINTS_LABELS = [
+  String.raw`^\s*(\*{1,3}|_{1,3})\s*[\[(]\s*${POINTS_BODY}\s*[\])]\s*\1\s*[:.]?\s*`,
+  String.raw`^\s*[\[(]\s*${POINTS_BODY}\s*[\])]\s*[:.]?\s*`,
+  String.raw`^\s*(\*{1,3}|_{1,3})\s*${POINTS_BODY}\s*\1\s*[:.]?\s*`,
+  String.raw`^\s*\d+(?:\.\d+)?(?:\s*\+\s*\d+(?:\.\d+)?)*\s*(?:points?|pts?|marks?)\s*:\s*`,
+].map((r) => new RegExp(r, "i"));
+
+/** Removes a leading points label such as `*(1 point)*`, `(3+4 points)`, `**2 points**` or `[2 marks]`; the test prints its own. */
+export function stripPointsLabel(text: string): string {
+  for (const label of POINTS_LABELS) {
+    const stripped = text.replace(label, "");
+    if (stripped !== text) return stripped.trim().length > 0 ? stripped : text;
+  }
+  return text;
+}
+
 type Accepted = { slot: BlueprintSlot; question: WrittenQuestion; attempts: number; chunkIds: string[] };
 
 /** The text a question is compared on for near-duplicates: its stem, options and matching lists. */
@@ -82,7 +136,7 @@ function expectedLabels(style: StyleProfile, type: QuestionType): string[] | nul
 }
 
 /** Code's checks on a draft, before the solver sees it. Returns why the draft is rejected, or null. */
-function checkDraft(slot: BlueprintSlot, q: WrittenQuestion, style: StyleProfile, compareWith: { label: string; text: string }[]): string | null {
+function checkDraft(slot: BlueprintSlot, q: WrittenQuestion, style: StyleProfile, compareWith: { label: string; text: string; stem?: string }[]): string | null {
   if (!ANSWER_KINDS[slot.type].includes(q.answer.kind)) return `a ${slot.type} question needs an answer of kind ${ANSWER_KINDS[slot.type].join(" or ")}, not ${q.answer.kind}`;
 
   if (CHOICE_TYPES.has(slot.type)) {
@@ -148,11 +202,18 @@ function checkRubricParts(slot: BlueprintSlot, rubric: NonNullable<WrittenQuesti
   return null;
 }
 
-function nearDuplicate(q: WrittenQuestion, compareWith: { label: string; text: string }[]): string | null {
+/** Questions already accepted in this exam also compare on the stem alone, so different options cannot hide the same stem. */
+const MIN_STEM_WORDS = 4;
+
+function nearDuplicate(q: WrittenQuestion, compareWith: { label: string; text: string; stem?: string }[]): string | null {
   const text = questionText(q);
   for (const other of compareWith) {
     const score = similarity(text, other.text);
     if (score >= NEAR_DUPLICATE) return `the question is a near-duplicate of ${other.label} (similarity ${score.toFixed(2)})`;
+    if (other.stem !== undefined && contentWordCount(q.prompt_md) >= MIN_STEM_WORDS && contentWordCount(other.stem) >= MIN_STEM_WORDS) {
+      const stemScore = similarity(q.prompt_md, other.stem);
+      if (stemScore >= NEAR_DUPLICATE) return `the question is a near-duplicate of ${other.label}: the stems match (similarity ${stemScore.toFixed(2)})`;
+    }
   }
   return null;
 }
@@ -203,9 +264,14 @@ function writerSystem(prompt: Prompt, slot: BlueprintSlot, context: WriteContext
   const labels = expectedLabels(context.style, slot.type);
   const topic = context.materials.topics.find((t) => t.id === slot.topic_id)?.name ?? slot.topic_id;
   let options = "none (not a choice question)";
+  let optionWords = "none (not a choice question)";
   if (CHOICE_TYPES.has(slot.type)) {
     options = labels ? `${labels.length} options labelled ${labels.join(", ")}` : "the options the teacher's tests use";
     if (target) options += `. The correct answer is option ${target}`;
+    const range = optionWordRange(context.style);
+    optionWords = range
+      ? `about ${Math.max(1, Math.round(range.median))} words each (the teacher's options run ${range.min} to ${range.max} words)`
+      : "as long as the options in the style references";
   }
   return fillPrompt(prompt.text, {
     type: slot.type.replace(/_/g, " "),
@@ -218,6 +284,7 @@ function writerSystem(prompt: Prompt, slot: BlueprintSlot, context: WriteContext
       : "none (the question has no parts)",
     stem_words: typeStyle ? `${typeStyle.stem_words.min} to ${typeStyle.stem_words.max}` : "a typical number of",
     options,
+    option_words: optionWords,
     voice_notes: context.style.voice_notes.length > 0 ? context.style.voice_notes.map((n) => `- ${n}`).join("\n") : "- (none recorded)",
   });
 }
@@ -290,7 +357,7 @@ export async function writeExam(blueprint: Blueprint, context: WriteContext, dep
     }
   }
   const [writePrompt, solvePrompt, openPrompt, judgePrompt] = await Promise.all([
-    loadPrompt("write-question", 2),
+    loadPrompt("write-question", 3),
     loadPrompt("solve-question"),
     loadPrompt("solve-open"),
     loadPrompt("compare-open"),
@@ -300,7 +367,7 @@ export async function writeExam(blueprint: Blueprint, context: WriteContext, dep
     ...context.avoid.map((text, i) => ({ label: `text to avoid ${i + 1}`, text })),
     ...context.style.exemplars.map((e, i) => ({ label: `style reference ${i + 1}`, text: e.text })),
   ];
-  const acceptedTexts: { label: string; text: string }[] = [];
+  const acceptedTexts: { label: string; text: string; stem: string }[] = [];
   let failed = false;
   const finishAll = context.finishAllSlots === true;
   const fail = <T,>(slot: BlueprintSlot, reason: string, status: number, legacy: string): Result<T> => {
@@ -330,7 +397,8 @@ export async function writeExam(blueprint: Blueprint, context: WriteContext, dep
         const reason = `the writer call failed: ${written.error}`;
         return fail(slot, reason, written.status, `question ${slot.number}: ${reason}`);
       }
-      const q = written.data.value;
+      const draft = written.data.value;
+      const q: WrittenQuestion = { ...draft, prompt_md: stripPointsLabel(draft.prompt_md), parts: draft.parts?.map((p) => ({ ...p, prompt_md: stripPointsLabel(p.prompt_md) })) ?? null };
 
       let reason = checkDraft(slot, q, context.style, [...fixed, ...acceptedTexts]);
       if (reason === null && SOLVED_TYPES.has(slot.type)) {
@@ -384,7 +452,7 @@ export async function writeExam(blueprint: Blueprint, context: WriteContext, dep
       // Accepted questions of this exam are compared at acceptance time, so a near-duplicate written in parallel is still caught.
       if (reason === null) reason = nearDuplicate(q, acceptedTexts);
       if (reason === null) {
-        acceptedTexts.push({ label: `question ${slot.number} of this test`, text: questionText(q) });
+        acceptedTexts.push({ label: `question ${slot.number} of this test`, text: questionText(q), stem: q.prompt_md });
         return ok({ slot, question: q, attempts: attempt, chunkIds });
       }
       rejection = { attempt: attempt + 1, reason };
