@@ -505,6 +505,8 @@ describe("duplicate stems", () => {
     expect(new Set(result.data!.exam.questions.map((q) => q.prompt_md)).size).toBe(2);
     const retry = writerRequests(llm).find((r) => /rejected because/.test(llm.textOf(r)));
     expect(llm.textOf(retry!)).toMatch(/near-duplicate of question \d of this test/);
+    expect(userText(retry!)).toContain(`"${stem}?"`);
+    expect(userText(retry!)).toContain("Write about a different fact or angle of the topic.");
   });
 
   it("does not reject stems with fewer than 4 content words for that alone", async () => {

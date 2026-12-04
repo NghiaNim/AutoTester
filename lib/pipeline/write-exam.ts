@@ -205,14 +205,21 @@ function checkRubricParts(slot: BlueprintSlot, rubric: NonNullable<WrittenQuesti
 /** Questions already accepted in this exam also compare on the stem alone, so different options cannot hide the same stem. */
 const MIN_STEM_WORDS = 4;
 
+/** The rejection reason names the other text, shortened, so the retry can steer away from it. */
+function duplicateReason(other: { label: string; text: string; stem?: string }, score: number): string {
+  const shown = (other.stem ?? other.text).replace(/\s+/g, " ").trim();
+  const quote = shown.length > 300 ? `${shown.slice(0, 299)}…` : shown;
+  return `the question is a near-duplicate of ${other.label} (similarity ${score.toFixed(2)}): ${JSON.stringify(quote)}. Write about a different fact or angle of the topic.`;
+}
+
 function nearDuplicate(q: WrittenQuestion, compareWith: { label: string; text: string; stem?: string }[]): string | null {
   const text = questionText(q);
   for (const other of compareWith) {
     const score = similarity(text, other.text);
-    if (score >= NEAR_DUPLICATE) return `the question is a near-duplicate of ${other.label} (similarity ${score.toFixed(2)})`;
+    if (score >= NEAR_DUPLICATE) return duplicateReason(other, score);
     if (other.stem !== undefined && contentWordCount(q.prompt_md) >= MIN_STEM_WORDS && contentWordCount(other.stem) >= MIN_STEM_WORDS) {
       const stemScore = similarity(q.prompt_md, other.stem);
-      if (stemScore >= NEAR_DUPLICATE) return `the question is a near-duplicate of ${other.label}: the stems match (similarity ${stemScore.toFixed(2)})`;
+      if (stemScore >= NEAR_DUPLICATE) return duplicateReason(other, stemScore);
     }
   }
   return null;
