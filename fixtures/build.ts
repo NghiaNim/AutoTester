@@ -250,17 +250,18 @@ const ESSAY_PAGE_H = 1056;
 
 function essayExamHtml(exam: EssayExam): string {
   const e = escapeXml;
-  const lines = `<div class="lines"></div>`;
+  const lines = (n: number) => `<div class="lines" style="height:${n * 32}px"></div>`;
   const question = (n: number, points: number, text: string) =>
     `<div class="q"><b>${n}.</b> <b>(${points} points)</b> ${e(text)}</div>`;
+  // A cover page carries the header; every short essay then has the same 22 ruled lines, the long essay 22 and 27.
   const pages = [
     `<section class="page"><div class="head"><div class="course">${e(ESSAY_COURSE)}</div><div class="exam">${e(exam.title)}, ${e(exam.term)}</div>
 <div class="meta"><span>Name: ______________________________</span><span>Time: ${ESSAY_MINUTES} minutes &nbsp;·&nbsp; Total: ${ESSAY_TOTAL_POINTS} points</span></div>
-<p><i>Instructions.</i> ${e(ESSAY_INSTRUCTIONS)}</p>
-<h2>Section A: Short essays (30 points)</h2><p class="sm">Answer both questions. Each is worth 15 points; write on the lines below it.</p></div>${question(1, 15, exam.short[0])}${lines}</section>`,
-    `<section class="page">${question(2, 15, exam.short[1])}${lines}</section>`,
-    `<section class="page"><h2>Section B: Long essay (30 points)</h2><p class="sm">Answer the question below. Plan before you write; you have two pages.</p>${question(3, 30, exam.long)}${lines}</section>`,
-    `<section class="page"><div class="cont">Question 3, continued</div>${lines}</section>`,
+<p><i>Instructions.</i> ${e(ESSAY_INSTRUCTIONS)}</p></div></section>`,
+    `<section class="page"><h2>Section A: Short essays (30 points)</h2><p class="sm">Answer both questions. Each is worth 15 points; write on the lines below it.</p>${question(1, 15, exam.short[0])}${lines(22)}</section>`,
+    `<section class="page">${question(2, 15, exam.short[1])}${lines(22)}</section>`,
+    `<section class="page"><h2>Section B: Long essay (30 points)</h2><p class="sm">Answer the question below. Plan before you write; you have two pages.</p>${question(3, 30, exam.long)}${lines(22)}</section>`,
+    `<section class="page"><div class="cont">Question 3, continued</div>${lines(27)}</section>`,
   ];
   return `<!doctype html><html><head><meta charset="utf-8"><style>
 body{margin:0;font-family:"Times New Roman",Times,serif;font-size:15px;line-height:1.35;color:#151515}
@@ -268,7 +269,7 @@ body{margin:0;font-family:"Times New Roman",Times,serif;font-size:15px;line-heig
 .course{font-size:22px;font-weight:bold}.exam{font-size:17px;margin:2px 0 10px}.meta{display:flex;justify-content:space-between;margin:6px 0}
 h2{font-size:16px;margin:14px 0 2px;border-bottom:1px solid #333;padding-bottom:2px}.sm{margin:4px 0 8px;font-size:13px}
 .q{margin:12px 0 10px}.cont{font-style:italic;margin-bottom:6px;font-size:13px}
-.lines{flex:1;margin-top:6px;background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 31px,#555 31px,#555 32px)}
+.lines{flex:none;margin-top:6px;background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 31px,#555 31px,#555 32px)}
 </style></head><body>${pages.join("")}</body></html>`;
 }
 

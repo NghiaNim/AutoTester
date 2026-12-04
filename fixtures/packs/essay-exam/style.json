@@ -47,14 +47,14 @@
     {
       "question_type": "essay",
       "stem_words": {
-        "min": 25,
-        "max": 65
+        "min": 17,
+        "max": 67
       },
       "options": null,
       "sub_parts": null,
       "answer_space": {
         "kind": "lines",
-        "lines": 20
+        "lines": 22
       },
       "show_work": false
     }
@@ -66,7 +66,7 @@
   },
   "voice_notes": [
     "Three essays in two sections: Section A holds two short essays of 15 points, Section B one long essay of 30 points.",
-    "Each short essay gets one full page of ruled lines (about 20 lines, the first below the exam header); the long essay gets two pages, the second headed 'Question 3, continued'.",
+    "The exam opens with a cover page holding the header and instructions. Each short essay then gets one page of 22 ruled lines under its prompt; the long essay gets two pages, 22 lines under its prompt and 27 more on the continuation page headed 'Question 3, continued' (49 lines in all).",
     "Every question begins with its number and points in bold, such as '1. (15 points)', then the prompt; the section heading and a one-line note give the points again.",
     "Short prompts are one or two sentences that ask to explain or describe a specific event, treaty or policy and name what the answer must include.",
     "The long prompt sets up a debate among historians, asks the student to choose a position and argue it against alternatives, and requires at least four specific events or decisions as evidence.",

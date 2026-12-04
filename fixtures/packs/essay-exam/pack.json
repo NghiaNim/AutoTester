@@ -1,7 +1,7 @@
 {
   "id": "essay-exam",
   "split": "holdout",
-  "description": "A 60-point, 75-minute history exam of three essays: two short essays of 15 points (one page of ruled lines each) and one long essay of 30 points (two pages). Synthetic; samples are typeset, then scanned: page images only, with no text layer. Holdout: never used for tuning.",
+  "description": "A 60-point, 75-minute history exam of three essays: two short essays of 15 points (one page of ruled lines each) and one long essay of 30 points (two pages), after a cover page with the header and instructions. Synthetic; samples are typeset, then scanned: page images only, with no text layer. Holdout: never used for tuning.",
   "covers": [
     "essay"
   ],
@@ -11,21 +11,21 @@
       "file": "samples/exam-1-origins-of-war.pdf",
       "held_back": false,
       "authoring_tool": "scanned, image-only PDF",
-      "pages": 4,
+      "pages": 5,
       "words": 146
     },
     {
       "file": "samples/exam-2-interwar-europe.pdf",
       "held_back": false,
       "authoring_tool": "scanned, image-only PDF",
-      "pages": 4,
+      "pages": 5,
       "words": 129
     },
     {
       "file": "samples/exam-3-cold-war-europe.pdf",
       "held_back": true,
       "authoring_tool": "scanned, image-only PDF",
-      "pages": 4,
+      "pages": 5,
       "words": 140
     }
   ],

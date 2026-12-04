@@ -140,7 +140,7 @@ describe("essay-exam", () => {
     expect(manifest.covers).toEqual(["essay"]);
     expect(manifest.samples).toHaveLength(3);
     expect(manifest.samples.filter((s) => s.held_back)).toHaveLength(1);
-    expect(manifest.samples.every((s) => s.file.endsWith(".pdf") && s.authoring_tool === "scanned, image-only PDF" && s.pages === 4)).toBe(true);
+    expect(manifest.samples.every((s) => s.file.endsWith(".pdf") && s.authoring_tool === "scanned, image-only PDF" && s.pages === 5)).toBe(true);
     expect(StyleProfileSchema.safeParse(style).success).toBe(true);
     expect(style.total_points.value).toBe(60);
     expect(style.time_limit?.minutes).toBe(75);
