@@ -84,6 +84,9 @@ function sameAsWriterWindow(entry: KeyEntry, q: ExamQuestion): boolean {
   return topic.size > 0 && topic.size === cited.size && [...topic].every((id) => cited.has(id));
 }
 
+/** First line of every eval solver request, with or without material, so no eval request equals the writer's and the call cache never replays it. */
+const CHECK_HEADER = "Independent answer check of a finished test question.\n\n";
+
 const printed = (q: ExamQuestion) => questionText(q);
 
 export type SolveRow = { exam: string; pack: string; form: string; generation: number; number: number; agree: boolean; reason: string | null; same_context_as_writer: boolean };
@@ -102,7 +105,7 @@ export async function solveAll(entries: KeyEntry[], deps: PipelineDeps): Promise
       let reason: string | null;
       if (k.answer.kind === "matching") {
         const left = (items: { label: string; text_md: string }[]) => items.map((o) => `${o.label}. ${o.text_md}`).join("\n");
-        const user = `${material(entry, q)}Question (matching):\n\n${q.prompt_md}\n\nLeft list:\n${left(q.matching?.left ?? [])}\n\nRight list:\n${left(q.matching?.right ?? [])}`;
+        const user = `${CHECK_HEADER}${material(entry, q)}Question (matching):\n\n${q.prompt_md}\n\nLeft list:\n${left(q.matching?.left ?? [])}\n\nRight list:\n${left(q.matching?.right ?? [])}`;
         const solved = await deps.llm.structured({
           role: "solve",
           model: deps.models.solve.model,
@@ -115,7 +118,7 @@ export async function solveAll(entries: KeyEntry[], deps: PipelineDeps): Promise
         });
         reason = checkMatching(written, need(solved, `matching solver (${where})`).value);
       } else if (k.answer.kind === "option" || k.answer.kind === "numeric" || k.answer.kind === "accepted") {
-        const user = `${material(entry, q)}Question (${q.type.replace(/_/g, " ")}):\n\n${printed(q)}`;
+        const user = `${CHECK_HEADER}${material(entry, q)}Question (${q.type.replace(/_/g, " ")}):\n\n${printed(q)}`;
         const solved = await deps.llm.structured({
           role: "solve",
           model: deps.models.solve.model,

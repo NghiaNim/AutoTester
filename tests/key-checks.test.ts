@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { e06 } from "@/evals/defs/e06-key";
 import { longestIsCorrectShare, optionFlags, positionShares, solveAll, type KeyEntry } from "@/evals/lib/key-checks";
-import { sourceBlock, checkAgreement, toWritten } from "@/lib/pipeline/write-exam";
-import { questionText } from "@/evals/lib/grounding";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { writeExam } from "@/lib/pipeline";
+import { checkAgreement, toWritten } from "@/lib/pipeline/write-exam";
+import { StyleProfileSchema } from "@/lib/schemas";
+import type { Blueprint, MaterialSet } from "@/lib/schemas";
 import { fakeDeps, fakeLlm } from "./helpers/fake-llm";
 
 type Q = KeyEntry["exam"]["questions"][number];
@@ -87,15 +91,58 @@ describe("solveAll and optionFlags", () => {
     expect(seen).not.toContain("SECRET-REFSOL");
   });
 
-  it("the eval's solver request differs from the writer's even when the topic chunks equal the slot chunks", async () => {
-    const llm = fakeLlm({ solved_question: { answer: "A", other_defensible: [], reasoning: "r" } });
-    const e = entry([mc(1, "A", ["one", "two", "three", "four"], ["c1", "c2"])]);
-    const rows = await solveAll([e], fakeDeps(llm));
-    expect(rows[0]!.same_context_as_writer).toBe(true);
-    const q = e.exam.questions[0]!;
-    const writerUser = `Source material:\n\n${sourceBlock(e.materials.chunks.slice(0, 2))}\n\nQuestion (multiple choice):\n\n${questionText(q)}`;
-    expect(llm.textOf(llm.requests[0]!)).not.toContain(writerUser);
-    expect((llm.requests[0]!.user[0] as { text: string }).text).not.toBe(writerUser);
+  describe("against the writer's real solver requests", () => {
+    const gold = JSON.parse(readFileSync(path.join(import.meta.dirname, "..", "fixtures", "packs", "mc-quiz", "style.json"), "utf8"));
+    const style = StyleProfileSchema.parse({
+      ...gold,
+      question_types: [...gold.question_types, { question_type: "matching", stem_words: { min: 4, max: 40 }, options: null, sub_parts: null, answer_space: { kind: "blank", lines: 3 }, show_work: false }],
+    });
+    const FACT = "Mitochondria produce ATP through cellular respiration";
+    const item = (label: string, text_md: string) => ({ label, text_md });
+    const pairs = [{ left: "1", right: "B" }, { left: "2", right: "C" }, { left: "3", right: "A" }];
+    const drafts = [
+      { prompt_md: `${FACT}?`, options: ["Nucleus", "Golgi apparatus", "Chloroplast", "Vacuole"].map((t, i) => item("ABCD"[i]!, t)), matching: null, parts: null, answer: { kind: "option", label: "B" }, reference_solution_md: "REFSOL", rubric: null, common_mistakes: [] },
+      { prompt_md: "Match each organelle to the job it does in the cell.", options: null, matching: { left: [item("1", "Mitochondrion"), item("2", "Ribosome"), item("3", "Lysosome")], right: [item("A", "Digests worn parts"), item("B", "Makes ATP"), item("C", "Builds proteins")] }, parts: null, answer: { kind: "matching", pairs }, reference_solution_md: "REFSOL", rubric: null, common_mistakes: [] },
+    ];
+
+    for (const general of [false, true]) {
+      it(`no eval solver request body equals a writer solver request body (${general ? "general-knowledge exam" : "exam from materials"})`, async () => {
+        const materials = {
+          schema_version: 1,
+          id: "ms",
+          chunks: general ? [] : [{ id: "c1", text: FACT, source: { kind: "file", file: "deck.pptx", page: null, slide: 1 } }],
+          topics: [{ id: "t1", name: "Topic 1", weight: 1, chunk_ids: general ? [] : ["c1"], excluded: false, unit: "Materials" }],
+          topic_list_only: general,
+        } as unknown as MaterialSet;
+        const slot = { section_id: "s1", points: 1, parts: null, difficulty: "recall", topic_id: "t1", chunk_ids: general ? [] : ["c1"] };
+        const blueprint = {
+          schema_version: 1, id: "bp", style_name: style.name, material_set_id: "ms", version: 1, general_knowledge: general, time_limit_minutes: 25,
+          sections: style.sections.map((s) => ({ id: s.id, title: s.title_template, instructions: s.instructions })),
+          slots: [{ number: 1, type: "multiple_choice", ...slot }, { number: 2, type: "matching", ...slot }],
+        } as unknown as Blueprint;
+        const writerLlm = fakeLlm({
+          written_question: (r) => (r.system.includes("none (not a choice question)") ? drafts[1] : drafts[0]),
+          solved_question: { answer: "B", other_defensible: [], reasoning: "r" },
+          solved_matching: { pairs: [{ left: "1", right: "B" }, { left: "2", right: "C" }, { left: "3", right: "A" }] },
+        });
+        const result = await writeExam(blueprint, { style, materials, avoid: [] }, fakeDeps(writerLlm));
+        expect(result.error).toBeNull();
+        const written = result.data!;
+        const writerBodies = writerLlm.requests.filter((r) => r.role === "solve").map((r) => JSON.stringify([r.system, r.model, r.temperature, r.user, r.schema_name, r.prompt_version]));
+        expect(writerBodies).toHaveLength(2);
+
+        const e = { pack: { manifest: { id: "p" } }, form: "deck", generation: 1, materials, exam: written.exam, key: written.key } as unknown as KeyEntry;
+        const evalLlm = fakeLlm({
+          solved_question: { answer: "B", other_defensible: [], reasoning: "r" },
+          solved_matching: { pairs: [{ left: "1", right: "B" }, { left: "2", right: "C" }, { left: "3", right: "A" }] },
+        });
+        const rows = await solveAll([e], fakeDeps(evalLlm));
+        expect(rows).toHaveLength(2);
+        const evalBodies = evalLlm.requests.map((r) => JSON.stringify([r.system, r.model, r.temperature, r.user, r.schema_name, r.prompt_version]));
+        expect(evalBodies).toHaveLength(2);
+        for (const b of evalBodies) expect(writerBodies).not.toContain(b);
+      });
+    }
   });
 
   it("an exam set with only open questions fails E6 on agreement and on the judge check", async () => {
