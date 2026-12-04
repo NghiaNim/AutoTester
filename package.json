@@ -13,6 +13,7 @@
     "eval:all": "tsx evals/run.ts --all",
     "stage": "tsx cli/stage.ts",
     "slice": "tsx cli/slice.ts",
+    "study": "tsx cli/study.ts",
     "fixtures:build": "tsx fixtures/build.ts"
   },
   "dependencies": {

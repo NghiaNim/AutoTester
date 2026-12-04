@@ -50,7 +50,7 @@ async function samplePart(sample: InputFile, header: string): Promise<Result<Cha
       { type: "image", data_url: `data:${mime};base64,${Buffer.from(sample.bytes).toString("base64")}` },
     ]);
   }
-  return err(`${sample.name}: samples of type ${sample.mime} are not supported. Use Word documents (.docx) or pictures (PNG, JPEG).`, 415);
+  return err(`${sample.name}: samples of type ${sample.mime} are not supported. Use PDFs, Word documents (.docx) or pictures (PNG, JPEG).`, 415);
 }
 
 /**

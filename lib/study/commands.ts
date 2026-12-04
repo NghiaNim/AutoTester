@@ -1,0 +1,260 @@
+import { existsSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { performance } from "node:perf_hooks";
+import { z } from "zod";
+import { extractStyle, ingestMaterials, planExam, renderAnswerKey, renderExam, writeExam } from "@/lib/pipeline";
+import type { PipelineDeps } from "@/lib/pipeline";
+import { AnswerKeySchema, MaterialSetSchema, RenderedExamSchema, StyleProfileSchema, formatPoints, sectionPoints, typeRuns } from "@/lib/schemas";
+import type { MaterialSet, StyleProfile } from "@/lib/schemas";
+import { Result, err, ok } from "@/lib/utils/result";
+import { CourseSchema, discoverCourse, ignoredFiles } from "./course";
+import type { Course } from "./course";
+import { pastQuestionTexts, readSample } from "./past-questions";
+import { isOwnerEdited, loadInput, openWorkspace, writeGenerated } from "./workspace";
+import type { Workspace } from "./workspace";
+
+export type StudyIo = { deps: PipelineDeps; log: (line: string) => void };
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const PREP_FIRST = "run `npm run study -- prep <course folder>` first";
+
+/** Runs one step and logs `ok <step> (<s>s)` when it succeeds. */
+async function step<T>(io: StudyIo, name: string, run: () => Promise<Result<T>>): Promise<Result<T>> {
+  const t0 = performance.now();
+  const result = await run();
+  if (result.error === null) io.log(`ok ${name} (${((performance.now() - t0) / 1000).toFixed(1)}s)`);
+  return result;
+}
+
+async function readJson<T>(file: string, schema: z.ZodType<T>, fix: string): Promise<Result<T>> {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(await readFile(file, "utf8"));
+  } catch (e) {
+    return err(`${file} could not be read: ${message(e)}. ${fix}`, 422);
+  }
+  const parsed = schema.safeParse(raw);
+  return parsed.success ? ok(parsed.data) : err(`${file} is not valid: ${parsed.error.message}. ${fix}`, 422);
+}
+
+const pretty = (data: unknown) => JSON.stringify(data, null, 2);
+
+async function loadCourse(ws: Workspace): Promise<Result<Course>> {
+  const file = path.join(ws.dir, "course.json");
+  if (existsSync(file)) return readJson(file, CourseSchema, "Fix it, or delete it and rerun prep to rebuild it.");
+  const course = CourseSchema.safeParse(await discoverCourse(ws.dir));
+  if (!course.success) {
+    return err(
+      `${ws.dir} needs at least one past exam (a file whose name has exam, midterm, final, quiz, test or practice) and one lecture file (.pdf, .docx, .pptx, .png or .jpg). Add them, or write ${file} yourself.`,
+      422,
+    );
+  }
+  await writeFile(file, pretty(course.data));
+  return ok(course.data);
+}
+
+async function missingFiles(ws: Workspace, files: string[]): Promise<string | null> {
+  const missing = files.filter((f) => !existsSync(path.join(ws.dir, f)));
+  return missing.length > 0 ? `course.json lists ${missing.join(", ")}, which ${missing.length > 1 ? "are" : "is"} not in ${ws.dir}. Fix course.json or restore the file.` : null;
+}
+
+/** Keeps a generated file the owner edited (or any existing one) unless `redo`; otherwise makes it with `make` and records it. */
+async function generated<T>(ws: Workspace, io: StudyIo, name: string, redo: boolean, schema: z.ZodType<T>, make: () => Promise<Result<T>>): Promise<Result<T>> {
+  const file = path.join(ws.study, name);
+  if (existsSync(file) && !redo) {
+    const edited = await isOwnerEdited(ws, name);
+    const kept = await readJson(file, schema, "Fix it, or rerun prep with --redo to rebuild it.");
+    if (kept.error === null) io.log(`kept study/${name}${edited ? " (your edits)" : ""}; rerun with --redo to rebuild it`);
+    return kept;
+  }
+  const made = await step(io, name, make);
+  if (made.error !== null) return made;
+  await writeGenerated(ws, name, pretty(made.data));
+  return made;
+}
+
+const PastQuestionsSchema = z.object({
+  schema_version: z.literal(1),
+  samples: z.array(z.object({ file: z.string(), questions: z.array(z.string()) })),
+});
+type PastQuestions = z.infer<typeof PastQuestionsSchema>;
+const RoundsSchema = z.record(z.string(), z.number().int().positive());
+
+async function readPastQuestions(ws: Workspace, course: Course, deps: PipelineDeps): Promise<Result<PastQuestions>> {
+  const samples: PastQuestions["samples"] = [];
+  for (const name of course.samples) {
+    const pages = await readSample(await loadInput(ws, name), deps);
+    if (pages.error !== null) return pages;
+    samples.push({ file: name, questions: pastQuestionTexts(pages.data) });
+  }
+  return ok({ schema_version: 1, samples });
+}
+
+function printStructure(io: StudyIo, style: StyleProfile, course: Course): void {
+  for (const section of style.sections) {
+    const runs = typeRuns(section).map((r) => `${r.type}×${r.count}`).join(", ");
+    io.log(`${section.title_template}: ${runs} (${formatPoints(sectionPoints(section))} points)`);
+  }
+  io.log(`total ${formatPoints(style.total_points.value)} points, ${formatPoints(style.time_limit.minutes)} minutes, primary sample ${course.samples[0]}`);
+  io.log("the first sample is primary; reorder `course.json` to change it");
+}
+
+function printUnits(io: StudyIo, materials: MaterialSet): void {
+  const chunkById = new Map(materials.chunks.map((c) => [c.id, c]));
+  const units = new Map<string, { topics: number; pages: Set<string> }>();
+  for (const topic of materials.topics) {
+    const unit = units.get(topic.unit) ?? { topics: 0, pages: new Set<string>() };
+    unit.topics += 1;
+    for (const id of topic.chunk_ids) {
+      const source = chunkById.get(id)?.source;
+      if (source?.kind === "file") unit.pages.add(`${source.file}:${source.page ?? ""}:${source.slide ?? ""}`);
+      else if (source) unit.pages.add(id);
+    }
+    units.set(topic.unit, unit);
+  }
+  [...units].forEach(([name, u], i) => io.log(`unit ${i + 1}: ${name} (${u.topics} topics, ${u.pages.size} pages)`));
+}
+
+/** Reads the course folder and writes study/style.json, materials.json and past-questions.json. Existing files are kept unless `redo`. */
+export async function prep(courseDir: string, io: StudyIo, opts: { redo?: boolean }): Promise<Result<{ style: StyleProfile; materials: MaterialSet }>> {
+  const ws = openWorkspace(courseDir);
+  const redo = opts.redo === true;
+  const course = await step(io, "course.json", () => loadCourse(ws));
+  if (course.error !== null) return course;
+  for (const file of await ignoredFiles(ws.dir)) io.log(`ignored: ${file} (unsupported type)`);
+  const missing = await missingFiles(ws, [...course.data.samples, ...course.data.materials]);
+  if (missing !== null) return err(missing, 422);
+
+  const style = await generated(ws, io, "style.json", redo, StyleProfileSchema, async () => {
+    const samples = await Promise.all(course.data.samples.map((f) => loadInput(ws, f)));
+    const made = await extractStyle(samples, io.deps);
+    return made.error === null ? made : err(`style.json: ${made.error}. Fix the past exams listed in course.json and rerun prep.`, made.status);
+  });
+  if (style.error !== null) return style;
+  printStructure(io, style.data, course.data);
+
+  const materials = await generated(ws, io, "materials.json", redo, MaterialSetSchema, async () => {
+    const files = await Promise.all(course.data.materials.map((f) => loadInput(ws, f)));
+    const made = await ingestMaterials(files.map((file) => ({ kind: "file" as const, file })), io.deps);
+    return made.error === null ? made : err(`materials.json: ${made.error}. Fix the lecture files listed in course.json and rerun prep.`, made.status);
+  });
+  if (materials.error !== null) return materials;
+  printUnits(io, materials.data);
+
+  const past = await generated(ws, io, "past-questions.json", redo, PastQuestionsSchema, async () => {
+    const made = await readPastQuestions(ws, course.data, io.deps);
+    return made.error === null ? made : err(`past-questions.json: ${made.error}. Fix the past exams listed in course.json and rerun prep.`, made.status);
+  });
+  if (past.error !== null) return past;
+  return ok({ style: style.data, materials: materials.data });
+}
+
+async function loadStudy(ws: Workspace) {
+  const course = await readJson(path.join(ws.dir, "course.json"), CourseSchema, PREP_FIRST);
+  if (course.error !== null) return course;
+  const style = await readJson(path.join(ws.study, "style.json"), StyleProfileSchema, PREP_FIRST);
+  if (style.error !== null) return style;
+  const materials = await readJson(path.join(ws.study, "materials.json"), MaterialSetSchema, PREP_FIRST);
+  if (materials.error !== null) return materials;
+  return ok({ course: course.data, style: style.data, materials: materials.data });
+}
+
+/** The lowest mock number that has no exam.json yet. */
+function nextMockNumber(ws: Workspace): number {
+  let n = 1;
+  while (existsSync(path.join(ws.mockDir(n), "exam.json"))) n++;
+  return n;
+}
+
+async function readRounds(file: string): Promise<Result<Record<number, number>>> {
+  if (!existsSync(file)) return ok({});
+  const rounds = await readJson(file, RoundsSchema, "Delete it to start the failed questions again from round 1.");
+  if (rounds.error !== null) return rounds;
+  return ok(Object.fromEntries(Object.entries(rounds.data).map(([k, v]) => [Number(k), v])));
+}
+
+/** Writes the next mock: study/mock-<n>/ with blueprint.json, key.json, exam.pdf and exam.json (last, because it marks the number as taken). */
+export async function exam(courseDir: string, io: StudyIo, opts: { questions?: number; minutes?: number }): Promise<Result<{ number: number; pdf: string; pages: number }>> {
+  const ws = openWorkspace(courseDir);
+  const loaded = await loadStudy(ws);
+  if (loaded.error !== null) return loaded;
+  const { course, style, materials } = loaded.data;
+  const past = await readJson(path.join(ws.study, "past-questions.json"), PastQuestionsSchema, PREP_FIRST);
+  if (past.error !== null) return past;
+
+  const number = nextMockNumber(ws);
+  const mockDir = ws.mockDir(number);
+  const roundsFile = path.join(mockDir, "rounds.json");
+  const earlier: string[] = [];
+  for (let n = 1; n < number; n++) {
+    const prior = await readJson(path.join(ws.mockDir(n), "exam.json"), RenderedExamSchema, `Delete study/mock-${n} if you no longer need it.`);
+    if (prior.error !== null) return prior;
+    earlier.push(...prior.data.questions.map((q) => q.prompt_md));
+  }
+  const rounds = await readRounds(roundsFile);
+  if (rounds.error !== null) return rounds;
+
+  const blueprint = planExam(style, materials, { version: number, seed: course.name, question_count: opts.questions, time_limit_minutes: opts.minutes });
+  if (blueprint.error !== null) return err(`The test could not be planned: ${blueprint.error}. Check study/style.json and study/materials.json, then rerun \`npm run study -- exam <course folder>\`.`, blueprint.status);
+  await mkdir(mockDir, { recursive: true });
+  await writeFile(path.join(mockDir, "blueprint.json"), pretty(blueprint.data));
+
+  const failedRounds = { ...rounds.data };
+  let failed = 0;
+  const written = await step(io, "write questions", () =>
+    writeExam(
+      blueprint.data,
+      {
+        style,
+        materials,
+        avoid: [...past.data.samples.flatMap((s) => s.questions), ...earlier],
+        rounds: rounds.data,
+        finishAllSlots: true,
+        onSlotFailed: (slot, reason) => {
+          failed++;
+          failedRounds[slot] = (rounds.data[slot] ?? 1) + 1;
+          io.log(`question ${slot} failed: ${reason} (rerun to try again)`);
+        },
+      },
+      io.deps,
+    ),
+  );
+  if (failed > 0) await writeFile(roundsFile, pretty(failedRounds));
+  if (written.error !== null) {
+    return err(`mock ${number}: ${written.error}. Rerun \`npm run study -- exam <course folder>\` to retry the failed questions; it keeps mock ${number}'s number.`, written.status);
+  }
+
+  const rendered = await step(io, "render exam.pdf", () => renderExam(written.data.exam, style.layout));
+  if (rendered.error !== null) {
+    return err(`mock ${number}: the questions were written but exam.pdf could not be made: ${rendered.error}. Rerun the same command; the questions come from the saved model answers.`, rendered.status);
+  }
+  await writeFile(path.join(mockDir, "key.json"), pretty(written.data.key));
+  await writeFile(path.join(mockDir, "exam.pdf"), rendered.data.pdf);
+  await writeFile(path.join(mockDir, "exam.json"), pretty(rendered.data.exam));
+
+  const pdf = path.relative(ws.dir, path.join(mockDir, "exam.pdf")).split(path.sep).join("/");
+  const pages = rendered.data.exam.layout_manifest.page_count;
+  io.log(`mock ${number}: ${rendered.data.exam.questions.length} questions, ${pages} pages → ${pdf}`);
+  return ok({ number, pdf, pages });
+}
+
+/** Writes study/mock-<n>/key.pdf: the answers, solutions, rubrics and sources for a mock that `exam` already made. */
+export async function key(courseDir: string, n: number, io: StudyIo): Promise<Result<{ pdf: string }>> {
+  const ws = openWorkspace(courseDir);
+  const mockDir = ws.mockDir(n);
+  const fix = `Run \`npm run study -- exam <course folder>\` to make mock ${n}.`;
+  const loaded = await loadStudy(ws);
+  if (loaded.error !== null) return loaded;
+  const mock = await readJson(path.join(mockDir, "exam.json"), RenderedExamSchema, fix);
+  if (mock.error !== null) return mock;
+  const answers = await readJson(path.join(mockDir, "key.json"), AnswerKeySchema, fix);
+  if (answers.error !== null) return answers;
+
+  const printed = await step(io, "render key.pdf", () => renderAnswerKey(mock.data, answers.data, loaded.data.materials.chunks, loaded.data.style.layout));
+  if (printed.error !== null) return err(`mock ${n}: key.pdf could not be made: ${printed.error}. Rerun \`npm run study -- key <course folder> ${n}\`.`, printed.status);
+  await writeFile(path.join(mockDir, "key.pdf"), printed.data.pdf);
+  const pdf = path.relative(ws.dir, path.join(mockDir, "key.pdf")).split(path.sep).join("/");
+  io.log(`key ${n}: ${pdf}`);
+  return ok({ pdf });
+}
