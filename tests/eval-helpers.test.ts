@@ -26,6 +26,25 @@ describe("planted-fact matching", () => {
     expect(factSurvives(fact, `Hess studied the seafloor. ${"filler words ".repeat(200)} In 1962 something else happened.`)).toBe(false);
     expect(factSurvives(fact, `${"filler words ".repeat(200)} Hess proposed it in 1962.`)).toBe(true);
   });
+  it("folds LaTeX math notation like the app's own math format", () => {
+    const z = { needles: [["(x - μ) / σ"]] };
+    expect(factSurvives(z, "so $z = (x - \\mu) / \\sigma$ here")).toBe(true);
+    const or = { needles: [["p(a) + p(b) - p(a and b)"]] };
+    expect(factSurvives(or, "$P(A \\text{ or } B) = P(A) + P(B) - P(A \\text{ and } B)$")).toBe(true);
+    const and = { needles: [["p(a) × p(b)"]] };
+    expect(factSurvives(and, "$P(A \\text{ and } B) = P(A) \\times P(B)$")).toBe(true);
+    const cond = { needles: [["p(a and b) / p(b)"]] };
+    expect(factSurvives(cond, "$P(A \\mid B) = P(A \\text{ and } B) / P(B)$")).toBe(true);
+  });
+  it("does not let LaTeX folding match a different formula", () => {
+    const or = { needles: [["p(a) + p(b) - p(a and b)"]] };
+    expect(factSurvives(or, "$P(A \\text{ or } B) = P(A) + P(B)$")).toBe(false);
+  });
+  it("matches LaTeX commands as whole words", () => {
+    expect(squash("\\infty")).toBe("∞");
+    expect(squash("\\mul")).toBe("\\mul");
+    expect(squash("$\\Delta x \\leq 5\\%$")).toBe("δx≤5%");
+  });
   it("finds nothing in empty text", () => {
     expect(factSurvives({ needles: [["anything"]] }, "")).toBe(false);
   });

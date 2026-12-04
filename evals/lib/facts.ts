@@ -2,9 +2,26 @@ import type { PlantedFact } from "./packs";
 
 const WINDOW = 500;
 
+const LATEX_SYMBOLS: Record<string, string> = {
+  alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", theta: "θ", lambda: "λ", mu: "μ", pi: "π",
+  rho: "ρ", sigma: "σ", tau: "τ", phi: "φ", chi: "χ", omega: "ω", Delta: "Δ", Sigma: "Σ", Omega: "Ω", Pi: "Π",
+  times: "×", cdot: "·", cap: "∩", cup: "∪", mid: "|", le: "≤", leq: "≤", ge: "≥", geq: "≥", ne: "≠", neq: "≠",
+  approx: "≈", pm: "±", to: "→", rightarrow: "→", infty: "∞",
+};
+
+/** Fold LaTeX math notation (the PDF reader's and the app's math format) to plain text. */
+function foldLatex(text: string): string {
+  return text
+    .replace(/\\(?:text|mathrm|textbf|mathbf)\{([^{}]*)\}/g, "$1")
+    .replace(/\\([A-Za-z]+)(?![A-Za-z])/g, (whole, name: string) => LATEX_SYMBOLS[name] ?? whole)
+    .replace(/\\%/g, "%")
+    .replace(/\\[()[\]]/g, "")
+    .replace(/\$/g, "");
+}
+
 /** Lower-case, fold look-alike characters and drop all whitespace, so "n − 1" and "n-1" compare equal. */
 export function squash(text: string): string {
-  return text
+  return foldLatex(text)
     .normalize("NFKC")
     .toLowerCase()
     .replace(/[‐-―−]/g, "-")
