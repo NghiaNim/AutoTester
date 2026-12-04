@@ -250,4 +250,34 @@ describe("reportHtml", () => {
     expect(page).not.toMatch(/<link\b/i);
     expect(page).toContain("data:font/woff2;base64,");
   });
+
+  it("the review list comes from the mock's own sources, even after the materials' ids changed", () => {
+    // The mock cites c1..c4 as recorded in sources.json; the current materials were rebuilt and hold other chunks under other ids.
+    const rebuilt: MaterialSet = MaterialSetSchema.parse({ ...materials, chunks: [{ id: "n1", text: "new", source: { kind: "file", file: "other.pdf", page: 9, slide: null } }], topics: [{ id: "t9", name: "New", weight: 1, chunk_ids: ["n1"], excluded: false, unit: "Rebuilt" }] });
+    const page = reportHtml({ exam, key, readings: readingsOf(), report: reportOf(), materials: rebuilt, sources: materials.chunks });
+    expect(page).toContain("week1-slides.pdf, p. 1");
+    expect(page).toContain("week2-slides.pdf, p. 2");
+    expect(page).not.toContain("other.pdf");
+    // The unit table uses the current units and says so.
+    expect(page).toMatch(/By unit \(current units\)/);
+  });
+
+  it("shows each question's part prompts under its stem and the part beside each criterion", () => {
+    const parts = [{ label: "(a)", prompt_md: "PARTAPROMPT define it", points: 2 }, { label: "(b)", prompt_md: "PARTBPROMPT apply it", points: 2 }];
+    const parted = RenderedExamSchema.parse({ ...exam, questions: exam.questions.map((q) => (q.number === 3 ? { ...q, parts } : q)) });
+    const step = (description: string, part: string) => ({ description, points: 2, part });
+    const partKey: AnswerKey = { ...key, entries: key.entries.map((e) => (e.number === 3 ? { ...e, rubric: { kind: "steps" as const, steps: [step("Defines it", "(a)"), step("Applies it", "(b)")] } } : e)) };
+    const base = reportOf();
+    const q3 = { ...base.questions[2]!, criteria: [
+      { criterion_name: "Defines it", level: null, points_earned: 1, points_possible: 2, reasoning: "partly" },
+      { criterion_name: "Applies it", level: null, points_earned: 0, points_possible: 2, reasoning: "absent" },
+    ] };
+    const report = GradeReportSchema.parse({ ...base, questions: [base.questions[0], base.questions[1], q3, base.questions[3]] });
+    const page = reportHtml({ exam: parted, key: partKey, readings: readingsOf(), report, materials });
+    const all = lines(page);
+    expect(all.some((l) => /\(a\)/.test(l) && l.includes("PARTAPROMPT define it"))).toBe(true);
+    expect(all.some((l) => /\(b\)/.test(l) && l.includes("PARTBPROMPT apply it"))).toBe(true);
+    expect(all.some((l) => /\(a\)/.test(l) && l.includes("Defines it"))).toBe(true);
+    expect(all.some((l) => /\(b\)/.test(l) && l.includes("Applies it"))).toBe(true);
+  });
 });

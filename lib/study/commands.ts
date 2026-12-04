@@ -285,6 +285,14 @@ export async function exam(courseDir: string, io: StudyIo, opts: { questions?: n
   return ok({ number, pdf, pages });
 }
 
+/** The chunks a mock's questions cite: its own sources.json; mocks made before that fall back to the course's materials. */
+export async function mockSources(ws: Workspace, mockDir: string, fix: string): Promise<Result<MaterialSet["chunks"]>> {
+  const sourcesFile = path.join(mockDir, "sources.json");
+  if (existsSync(sourcesFile)) return readJson(sourcesFile, MaterialSetSchema.shape.chunks, fix);
+  const current = await readJson(path.join(ws.study, "materials.json"), MaterialSetSchema, PREP_FIRST);
+  return current.error === null ? ok(current.data.chunks) : current;
+}
+
 /** Writes study/mock-<n>/key.pdf: the answers, solutions, rubrics and sources for a mock that `exam` already made. */
 export async function key(courseDir: string, n: number, io: StudyIo): Promise<Result<{ pdf: string }>> {
   const ws = openWorkspace(courseDir);
@@ -297,11 +305,7 @@ export async function key(courseDir: string, n: number, io: StudyIo): Promise<Re
   const answers = await readJson(path.join(mockDir, "key.json"), AnswerKeySchema, fix);
   if (answers.error !== null) return answers;
 
-  // A mock keeps the sources its questions cite; mocks made before that fall back to the course's materials.
-  const sourcesFile = path.join(mockDir, "sources.json");
-  const sources = existsSync(sourcesFile)
-    ? await readJson(sourcesFile, MaterialSetSchema.shape.chunks, fix)
-    : await readJson(path.join(ws.study, "materials.json"), MaterialSetSchema, PREP_FIRST).then((m) => (m.error === null ? ok(m.data.chunks) : m));
+  const sources = await mockSources(ws, mockDir, fix);
   if (sources.error !== null) return sources;
 
   const printed = await step(io, "render key.pdf", () => renderAnswerKey(mock.data, answers.data, sources.data, style.data.layout));
@@ -361,6 +365,9 @@ export async function grade(courseDir: string, n: number, uploads: string[], io:
   const answers = await readJson(path.join(mockDir, "key.json"), AnswerKeySchema, fix);
   if (answers.error !== null) return answers;
 
+  const sources = await mockSources(ws, mockDir, fix);
+  if (sources.error !== null) return sources;
+
   const readingsName = `mock-${n}/readings.json`;
   let readings: ReadingSet;
   let pages: (InputFile | undefined)[] = [];
@@ -394,7 +401,7 @@ export async function grade(courseDir: string, n: number, uploads: string[], io:
   const graded = await step(io, "grade", () => gradeAttempt({ attempt_id: `mock-${n}`, exam: mock.data, key: answers.data, readings, pages, time_used_minutes: null, minutes_late: 0 }, io.deps));
   if (graded.error !== null) return err(`mock ${n}: ${graded.error}. Rerun the same command; answers already paid for are cached.`, graded.status);
   await writeGenerated(ws, `mock-${n}/grade.json`, pretty(graded.data));
-  await writeFile(path.join(mockDir, "report.html"), reportHtml({ exam: mock.data, key: answers.data, readings, report: graded.data, materials: materials.data, layout: style.data.layout }));
+  await writeFile(path.join(mockDir, "report.html"), reportHtml({ exam: mock.data, key: answers.data, readings, report: graded.data, materials: materials.data, sources: sources.data, layout: style.data.layout }));
   const madeKey = await key(courseDir, n, io);
   if (madeKey.error !== null) return madeKey;
 

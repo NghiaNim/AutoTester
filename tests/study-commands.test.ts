@@ -4,7 +4,8 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { chromePath } from "@/lib/render/chrome";
 import { AnswerKeySchema, MaterialSetSchema, RenderedExamSchema, StyleProfileSchema } from "@/lib/schemas";
-import { exam, key, prep } from "@/lib/study/commands";
+import { exam, key, mockSources, prep } from "@/lib/study/commands";
+import { openWorkspace } from "@/lib/study/workspace";
 import { CourseSchema } from "@/lib/study/course";
 import { err } from "@/lib/utils/result";
 import { MATERIALS, SAMPLES, makeCourse, pastBlock, studyIo, SHORT_BLOCK } from "./helpers/study-course";
@@ -338,8 +339,15 @@ describe.skipIf(!hasChrome)("exam and key", () => {
       await rm(materialsFile);
       expect((await key(dir, 1, io)).error).toBeNull();
       await writeFile(materialsFile, kept);
+      const ws = openWorkspace(dir);
+      const own = await mockSources(ws, ws.mockDir(1), "fix");
+      expect(own.data).toEqual(sources);
       await rm(mockFile(dir, 1, "sources.json"));
       expect((await key(dir, 1, io)).error).toBeNull();
+      // Without sources.json the key's sources are the chunks of materials.json, all of them.
+      const fallback = await mockSources(ws, ws.mockDir(1), "fix");
+      expect(fallback.error).toBeNull();
+      expect(fallback.data).toEqual(MaterialSetSchema.parse(await readJson(materialsFile)).chunks);
     },
     240_000,
   );
