@@ -117,7 +117,9 @@ function criteriaHtml(g: QuestionGrade): string {
 function questionHtml(input: ReportInput, q: ExamQuestion, g: QuestionGrade): string {
   const reading = input.readings.readings.find((r) => r.number === q.number);
   const entry = input.key.entries.find((e) => e.number === q.number);
-  const flag = reading && reading.page !== null && reading.confidence < LOW_CONFIDENCE ? ` <span class="flag">check this reading</span>` : "";
+  // An unreadable answer always needs the student's eyes, however sure the reader was that it could not be read.
+  const doubtful = reading !== undefined && reading.page !== null && (reading.state === "unreadable" || reading.confidence < LOW_CONFIDENCE);
+  const flag = doubtful ? ` <span class="flag">check this reading</span>` : "";
   const answer = entry ? answerLine(q, entry) : "";
   const solution = g.correct_solution_md.trim();
   return `<section class="result ${g.points >= g.max_points ? "full" : g.points > 0 ? "partial" : "none"}"><h3>${escapeHtml(labelOf(q, input))} <span class="pts">${fraction(g.points, g.max_points)}</span>${flag}</h3>

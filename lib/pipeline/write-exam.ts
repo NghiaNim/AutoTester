@@ -48,6 +48,8 @@ const SolvedQuestionSchema = z.object({
   reasoning: z.string(),
 });
 
+const SolvedMatchingSchema = z.object({ pairs: z.array(z.object({ left: z.string(), right: z.string() })) });
+
 const SolvedOpenSchema = z.object({ answer_md: z.string() });
 const OpenAgreementSchema = z.object({
   conflicts: z.array(z.object({ part: z.string().nullable(), key_says: z.string(), solver_says: z.string() })),
@@ -130,6 +132,12 @@ function questionText(q: Pick<WrittenQuestion, "prompt_md" | "options" | "matchi
   return [q.prompt_md, ...lists.map((o) => `${o.label}. ${o.text_md}`)].join("\n");
 }
 
+/** A question with parts is its stem plus its parts' prompts: a shared scenario stem alone does not make two questions alike. */
+const withParts = (q: Pick<WrittenQuestion, "parts">, text: string) => [text, ...(q.parts ?? []).map((p) => p.prompt_md)].join("\n");
+/** What near-duplicate checks compare: the whole question, and its stem. */
+const duplicateText = (q: WrittenQuestion) => withParts(q, questionText(q));
+const stemText = (q: WrittenQuestion) => withParts(q, q.prompt_md);
+
 function expectedLabels(style: StyleProfile, type: QuestionType): string[] | null {
   const labels = style.question_types.find((t) => t.question_type === type)?.options?.labels ?? null;
   return labels ?? (type === "true_false" ? ["True", "False"] : null);
@@ -163,6 +171,8 @@ function checkDraft(slot: BlueprintSlot, q: WrittenQuestion, style: StyleProfile
     const want = slot.parts.map((p) => p.label);
     const got = (q.parts ?? []).map((p) => p.label);
     if (want.map(labelKey).join("|") !== got.map(labelKey).join("|")) return `the question's parts must be labelled ${want.join(", ")} in that order, not ${got.length > 0 ? got.join(", ") : "missing"}`;
+  } else if (q.parts && q.parts.length > 0) {
+    return "this question has no parts; put the whole question in prompt_md and set parts to null";
   }
 
   if (ANSWER_KINDS[slot.type].includes("open")) {
@@ -213,12 +223,13 @@ function duplicateReason(other: { label: string; text: string; stem?: string }, 
 }
 
 function nearDuplicate(q: WrittenQuestion, compareWith: { label: string; text: string; stem?: string }[]): string | null {
-  const text = questionText(q);
+  const text = duplicateText(q);
+  const stem = stemText(q);
   for (const other of compareWith) {
     const score = similarity(text, other.text);
     if (score >= NEAR_DUPLICATE) return duplicateReason(other, score);
-    if (other.stem !== undefined && contentWordCount(q.prompt_md) >= MIN_STEM_WORDS && contentWordCount(other.stem) >= MIN_STEM_WORDS) {
-      const stemScore = similarity(q.prompt_md, other.stem);
+    if (other.stem !== undefined && contentWordCount(stem) >= MIN_STEM_WORDS && contentWordCount(other.stem) >= MIN_STEM_WORDS) {
+      const stemScore = similarity(stem, other.stem);
       if (stemScore >= NEAR_DUPLICATE) return duplicateReason(other, stemScore);
     }
   }
@@ -251,6 +262,19 @@ function checkAgreement(q: WrittenQuestion, solved: z.infer<typeof SolvedQuestio
     return null;
   }
   return null;
+}
+
+/** Whether the solver's pairs are the key's pairs (labels compared as part labels are). Returns the pairs that differ, or null. */
+function checkMatching(q: WrittenQuestion, solved: z.infer<typeof SolvedMatchingSchema>): string | null {
+  if (q.answer.kind !== "matching") return null;
+  const keyOf = (p: { left: string; right: string }) => `${labelKey(p.left)}→${labelKey(p.right)}`;
+  const shown = (pairs: { left: string; right: string }[]) => pairs.map((p) => `${p.left} → ${p.right}`).join(", ");
+  const keyPairs = new Set(q.answer.pairs.map(keyOf));
+  const solverPairs = new Set(solved.pairs.map(keyOf));
+  const solverOnly = solved.pairs.filter((p, i, all) => !keyPairs.has(keyOf(p)) && all.findIndex((o) => keyOf(o) === keyOf(p)) === i);
+  const keyOnly = q.answer.pairs.filter((p) => !solverPairs.has(keyOf(p)));
+  if (solverOnly.length === 0 && keyOnly.length === 0) return null;
+  return `an independent solver matched the lists differently: it paired ${solverOnly.length > 0 ? shown(solverOnly) : "nothing else"}, where the key pairs ${keyOnly.length > 0 ? shown(keyOnly) : "nothing else"}`;
 }
 
 /** Spreads the correct option evenly over the labels of each choice type, in a seeded order. */
@@ -338,6 +362,14 @@ function solverUser(slot: BlueprintSlot, chunkIds: string[], q: WrittenQuestion,
   return `${material}Question (${slot.type.replace(/_/g, " ")}):\n\n${questionText(q)}${partsText(slot, q)}`;
 }
 
+/** A matching question for its solver: the stem and both labelled lists, never the key. */
+function matchingSolverUser(chunkIds: string[], q: WrittenQuestion, context: WriteContext): string {
+  const chunks = CHUNKS_OF(context, chunkIds);
+  const material = chunks.length > 0 ? `Source material:\n\n${sourceBlock(chunks)}\n\n` : "";
+  const list = (items: { label: string; text_md: string }[]) => items.map((o) => `${o.label}. ${o.text_md}`).join("\n");
+  return `${material}Question (matching):\n\n${q.prompt_md}\n\nLeft list:\n${list(q.matching?.left ?? [])}\n\nRight list:\n${list(q.matching?.right ?? [])}`;
+}
+
 /** The parts of an open question, with the slot's labels and points. */
 function partsText(slot: BlueprintSlot, q: WrittenQuestion): string {
   if (!slot.parts || !q.parts) return "";
@@ -363,9 +395,10 @@ export async function writeExam(blueprint: Blueprint, context: WriteContext, dep
       return err(`question ${slot.number} is ${slot.type}, which the style does not describe`, 400);
     }
   }
-  const [writePrompt, solvePrompt, openPrompt, judgePrompt] = await Promise.all([
+  const [writePrompt, solvePrompt, matchingPrompt, openPrompt, judgePrompt] = await Promise.all([
     loadPrompt("write-question", 3),
     loadPrompt("solve-question"),
+    loadPrompt("solve-matching"),
     loadPrompt("solve-open"),
     loadPrompt("compare-open"),
   ]);
@@ -425,6 +458,23 @@ export async function writeExam(blueprint: Blueprint, context: WriteContext, dep
         }
         reason = checkAgreement(q, solved.data.value);
       }
+      if (reason === null && slot.type === "matching") {
+        const solved = await deps.llm.structured({
+          role: "solve",
+          model: deps.models.solve.model,
+          temperature: deps.models.solve.temperature,
+          system: matchingPrompt.text,
+          user: [{ type: "text", text: matchingSolverUser(chunkIds, q, context) }],
+          schema: SolvedMatchingSchema,
+          schema_name: "solved_matching",
+          prompt_version: matchingPrompt.version,
+        });
+        if (solved.error !== null) {
+          const why = `the solver call failed: ${solved.error}`;
+          return fail(slot, why, solved.status, `question ${slot.number}: ${why}`);
+        }
+        reason = checkMatching(q, solved.data.value);
+      }
       if (reason === null && OPEN_TYPES.has(slot.type)) {
         const solved = await deps.llm.structured({
           role: "solve",
@@ -459,7 +509,7 @@ export async function writeExam(blueprint: Blueprint, context: WriteContext, dep
       // Accepted questions of this exam are compared at acceptance time, so a near-duplicate written in parallel is still caught.
       if (reason === null) reason = nearDuplicate(q, acceptedTexts);
       if (reason === null) {
-        acceptedTexts.push({ label: `question ${slot.number} of this test`, text: questionText(q), stem: q.prompt_md });
+        acceptedTexts.push({ label: `question ${slot.number} of this test`, text: duplicateText(q), stem: stemText(q) });
         return ok({ slot, question: q, attempts: attempt, chunkIds });
       }
       rejection = { attempt: attempt + 1, reason };

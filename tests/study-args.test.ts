@@ -1,5 +1,6 @@
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { USAGE, UsageError, parseArgs } from "@/lib/study/args";
+import { USAGE, UsageError, parseArgs, userPath } from "@/lib/study/args";
 
 const bad = (argv: string[], message: RegExp) => {
   expect(() => parseArgs(argv)).toThrow(UsageError);
@@ -29,5 +30,20 @@ describe("study command line", () => {
     expect(parseArgs(["key", "my-course", "2"])).toMatchObject({ command: "key", n: 2 });
     expect(parseArgs(["grade", "my-course", "2", "a.jpg", "b.heic"])).toMatchObject({ command: "grade", n: 2, uploads: ["a.jpg", "b.heic"] });
     expect(parseArgs(["prep", "my-course", "--redo"])).toMatchObject({ command: "prep", redo: true });
+  });
+});
+
+describe("userPath", () => {
+  const repo = path.join(path.sep, "repo");
+  const shell = path.join(path.sep, "home", "me", "classes");
+  it("resolves a relative path against the shell's folder that npm passes as INIT_CWD", () => {
+    expect(userPath("my-course", { INIT_CWD: shell }, repo)).toBe(path.join(shell, "my-course"));
+    expect(userPath(path.join("photos", "p1.jpg"), { INIT_CWD: shell }, repo)).toBe(path.join(shell, "photos", "p1.jpg"));
+  });
+
+  it("falls back to the working folder without INIT_CWD, and keeps an absolute path", () => {
+    expect(userPath("my-course", {}, repo)).toBe(path.join(repo, "my-course"));
+    const absolute = path.join(path.sep, "data", "course");
+    expect(userPath(absolute, { INIT_CWD: shell }, repo)).toBe(absolute);
   });
 });

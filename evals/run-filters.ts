@@ -23,7 +23,10 @@ export type RunArgs = {
   form: (typeof FORMS)[number] | undefined;
 };
 
-/** Parses the runner's command line. A malformed or unknown filter is an error, never a silently unfiltered run. */
+/** The flags a person types; `--all` is passed by `npm run eval:all` itself. */
+const KNOWN_FLAGS = ["--fresh", "--holdout", "--owner", "--pack", "--form"];
+
+/** Parses the runner's command line. A malformed, unknown or repeated flag is an error, never a silently different run. */
 export function parseRunArgs(argv: string[], knownPackIds: string[]): RunArgs | { error: string } {
   const out: RunArgs = { ids: [], all: false, fresh: false, holdout: false, owner: false, pack: undefined, form: undefined };
   let formArg: string | undefined;
@@ -33,6 +36,9 @@ export function parseRunArgs(argv: string[], knownPackIds: string[]): RunArgs | 
       const value = argv[i + 1];
       if (value === undefined || value.startsWith("--")) {
         return { error: arg === "--pack" ? "--pack needs a comma-separated list of pack ids" : `--form needs one of: ${FORMS.join(", ")}` };
+      }
+      if (arg === "--pack" ? out.pack !== undefined : formArg !== undefined) {
+        return { error: arg === "--pack" ? "--pack given twice; give one comma-separated list of pack ids" : "--form given twice; give one form" };
       }
       i++;
       if (arg === "--pack") {
@@ -44,7 +50,8 @@ export function parseRunArgs(argv: string[], knownPackIds: string[]): RunArgs | 
     else if (arg === "--fresh") out.fresh = true;
     else if (arg === "--holdout") out.holdout = true;
     else if (arg === "--owner") out.owner = true;
-    else if (!arg.startsWith("--")) out.ids.push(arg.toUpperCase());
+    else if (arg.startsWith("--")) return { error: `unknown flag: ${arg} (known: ${KNOWN_FLAGS.join(", ")})` };
+    else out.ids.push(arg.toUpperCase());
   }
   if (formArg !== undefined) {
     if (!(FORMS as readonly string[]).includes(formArg)) return { error: `unknown form: ${formArg}` };

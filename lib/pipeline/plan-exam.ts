@@ -187,7 +187,9 @@ export function planExam(style: StyleProfile, materials: MaterialSet, options: P
   const titles = style.sections.map((section, i) => {
     const group = section.basis === "topic" ? groups[topicSections.indexOf(section)]! : null;
     const points = planned.data[i]!.reduce((sum, q) => sum + q.points, 0);
-    return section.title_template.replaceAll("{topic}", group ? group.name : "{topic}").replaceAll("{points}", formatPoints(points));
+    // A format section has no group of its own; a {topic} in its title names its first question's topic.
+    const topic = group ? group.name : (topics.find((t) => t.id === sequences[i]![0])?.name ?? "");
+    return section.title_template.replaceAll("{topic}", topic).replaceAll("{points}", formatPoints(points));
   });
   const difficultyCounts = apportion(slotCount, DIFFICULTIES.map((d) => style.difficulty_mix[d]));
   const difficultySequence = shuffled(
@@ -195,7 +197,10 @@ export function planExam(style: StyleProfile, materials: MaterialSet, options: P
     seededRandom(`${options.seed}:d:${options.version}`),
   );
 
-  // Each question of a topic is offered the next window of its chunks, so the writer sees all of them across the test.
+  // Each question of a topic is offered the next window of its chunks, so the writer sees all of them across the test;
+  // version v starts where version v - 1 stopped, so successive mocks walk on through each topic (version 1 starts at 0).
+  const slotsPerTopic = new Map<string, number>();
+  for (const id of sequences.flat()) slotsPerTopic.set(id, (slotsPerTopic.get(id) ?? 0) + 1);
   const used = new Map<string, number>();
   const chunksFor = (topicId: string): string[] => {
     if (!grounded) return [];
@@ -203,7 +208,8 @@ export function planExam(style: StyleProfile, materials: MaterialSet, options: P
     const k = used.get(topicId) ?? 0;
     used.set(topicId, k + 1);
     if (ids.length <= MAX_SLOT_CHUNKS) return [...ids];
-    const start = (k * MAX_SLOT_CHUNKS) % ids.length;
+    const window = (options.version - 1) * slotsPerTopic.get(topicId)! + k;
+    const start = (((window * MAX_SLOT_CHUNKS) % ids.length) + ids.length) % ids.length;
     return Array.from({ length: MAX_SLOT_CHUNKS }, (_, j) => ids[(start + j) % ids.length]!);
   };
 

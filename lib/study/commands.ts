@@ -8,11 +8,11 @@ import type { InputFile, PipelineDeps } from "@/lib/pipeline";
 import { AnswerKeySchema, MaterialSetSchema, ReadingSetSchema, RenderedExamSchema, StyleProfileSchema, formatPoints, sectionPoints, typeRuns } from "@/lib/schemas";
 import type { MaterialSet, ReadingSet, StyleProfile } from "@/lib/schemas";
 import { Result, err, ok } from "@/lib/utils/result";
-import { CourseSchema, discoverCourse, ignoredFiles } from "./course";
+import { CourseSchema, discoverCourse, ignoredFiles, photoSamples, unlistedFiles } from "./course";
 import type { Course } from "./course";
 import { pastQuestionTexts, readSample } from "./past-questions";
 import { reportHtml } from "./report";
-import { isOwnerEdited, loadInput, openWorkspace, writeGenerated } from "./workspace";
+import { isOwnerEdited, loadInput, openWorkspace, outsideCourse, writeGenerated } from "./workspace";
 import type { Workspace } from "./workspace";
 
 export type StudyIo = { deps: PipelineDeps; log: (line: string) => void };
@@ -103,10 +103,10 @@ function printStructure(io: StudyIo, style: StyleProfile, course: Course): void 
 
 function printUnits(io: StudyIo, materials: MaterialSet): void {
   const chunkById = new Map(materials.chunks.map((c) => [c.id, c]));
-  const units = new Map<string, { topics: number; pages: Set<string> }>();
+  const units = new Map<string, { topics: string[]; pages: Set<string> }>();
   for (const topic of materials.topics) {
-    const unit = units.get(topic.unit) ?? { topics: 0, pages: new Set<string>() };
-    unit.topics += 1;
+    const unit = units.get(topic.unit) ?? { topics: [], pages: new Set<string>() };
+    unit.topics.push(`${topic.name}${topic.excluded ? " (excluded)" : ""}`);
     for (const id of topic.chunk_ids) {
       const source = chunkById.get(id)?.source;
       if (source?.kind === "file") unit.pages.add(`${source.file}:${source.page ?? ""}:${source.slide ?? ""}`);
@@ -114,7 +114,23 @@ function printUnits(io: StudyIo, materials: MaterialSet): void {
     }
     units.set(topic.unit, unit);
   }
-  [...units].forEach(([name, u], i) => io.log(`unit ${i + 1}: ${name} (${u.topics} topics, ${u.pages.size} pages)`));
+  [...units].forEach(([name, u], i) => {
+    io.log(`unit ${i + 1}: ${name} (${u.topics.length} topics, ${u.pages.size} pages)`);
+    for (const topic of u.topics) io.log(`  - ${topic}`);
+  });
+}
+
+/** Supported files in the course folder that course.json does not list, so no stage uses them. */
+async function warnUnlisted(ws: Workspace, io: StudyIo, course: Course): Promise<void> {
+  for (const file of await unlistedFiles(ws.dir, course)) io.log(`not in course.json (not used): ${file}`);
+}
+
+/** A kept materials.json built from other files than course.json now lists: a file added or removed since is silently ignored. */
+function warnMaterialsDrift(io: StudyIo, course: Course, materials: MaterialSet): void {
+  const built = [...new Set(materials.chunks.flatMap((c) => (c.source.kind === "file" ? [c.source.file] : [])))].sort();
+  const listed = [...new Set(course.materials)].sort();
+  if (built.join("\n") === listed.join("\n")) return;
+  io.log(`study/materials.json was built from ${built.join(", ") || "no files"}; course.json lists ${listed.join(", ")}. Delete study/materials.json and rerun prep to rebuild only the materials.`);
 }
 
 /** Reads the course folder and writes study/style.json, materials.json and past-questions.json. Existing files are kept unless `redo`. */
@@ -123,9 +139,17 @@ export async function prep(courseDir: string, io: StudyIo, opts: { redo?: boolea
   const redo = opts.redo === true;
   const course = await step(io, "course.json", () => loadCourse(ws));
   if (course.error !== null) return course;
+  const outside = [...course.data.samples, ...course.data.materials].map((f) => outsideCourse(ws, f)).find((problem) => problem !== null);
+  if (outside) return err(outside, 422);
   for (const file of await ignoredFiles(ws.dir)) io.log(`ignored: ${file} (unsupported type)`);
+  await warnUnlisted(ws, io, course.data);
+  io.log(`past exams: ${course.data.samples.join(", ")}`);
+  io.log(`materials: ${course.data.materials.join(", ")}`);
   const missing = await missingFiles(ws, [...course.data.samples, ...course.data.materials]);
   if (missing !== null) return err(missing, 422);
+  // Each photo would be read as its own past exam, so the pages of one exam would become several exams.
+  const photos = photoSamples(course.data);
+  if (photos.length > 1) return err(`past exams given as photos: ${photos.join(", ")}. Combine each exam's pages into one PDF (one file per exam), then rerun prep.`, 422);
 
   const style = await generated(ws, io, "style.json", redo, StyleProfileSchema, async () => {
     const samples = await Promise.all(course.data.samples.map((f) => loadInput(ws, f)));
@@ -141,6 +165,7 @@ export async function prep(courseDir: string, io: StudyIo, opts: { redo?: boolea
     return made.error === null ? made : err(`materials.json: ${made.error}. Fix the lecture files listed in course.json and rerun prep.`, made.status);
   });
   if (materials.error !== null) return materials;
+  warnMaterialsDrift(io, course.data, materials.data);
   printUnits(io, materials.data);
 
   const past = await generated(ws, io, "past-questions.json", redo, PastQuestionsSchema, async () => {
@@ -195,6 +220,8 @@ export async function exam(courseDir: string, io: StudyIo, opts: { questions?: n
   const { course, style, materials } = loaded.data;
   const past = await readJson(path.join(ws.study, "past-questions.json"), PastQuestionsSchema, PREP_FIRST);
   if (past.error !== null) return past;
+  await warnUnlisted(ws, io, course);
+  warnMaterialsDrift(io, course, materials);
 
   const number = nextMockNumber(ws);
   const mockDir = ws.mockDir(number);
@@ -253,7 +280,8 @@ export async function exam(courseDir: string, io: StudyIo, opts: { questions?: n
 
   const pdf = path.relative(ws.dir, path.join(mockDir, "exam.pdf")).split(path.sep).join("/");
   const pages = rendered.data.exam.layout_manifest.page_count;
-  io.log(`mock ${number}: ${rendered.data.exam.questions.length} questions, ${pages} pages → ${pdf}`);
+  const minutes = rendered.data.exam.time_limit_minutes;
+  io.log(`mock ${number}: ${rendered.data.exam.questions.length} questions, ${pages} page${pages === 1 ? "" : "s"}, ${formatPoints(minutes)} minutes → ${pdf}`);
   return ok({ number, pdf, pages });
 }
 

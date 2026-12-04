@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { planExam } from "@/lib/pipeline";
 import { BlueprintSchema, StyleProfileSchema } from "@/lib/schemas";
@@ -92,6 +93,31 @@ describe("planExam", () => {
     // Topic 1 has 20 chunks; across its 17 slots every one of them is offered to the writer.
     const offered = new Set(bp.slots.filter((s) => s.topic_id === "t1").flatMap((s) => s.chunk_ids));
     expect(offered.size).toBe(20);
+  });
+
+  it("version 1 keeps the windows it always had (recorded before windows rotated with the version)", () => {
+    const bp = planExam(style, rich, options).data!;
+    expect(bp.slots.map((s) => `${s.topic_id}:${s.chunk_ids[0]}`)).toEqual([
+      "t1:c-0", "t1:c-16", "t1:c-32", "t2:c-1", "t1:c-8", "t2:c-17", "t1:c-24", "t2:c-33", "t1:c-0", "t1:c-16", "t2:c-9",
+      "t1:c-32", "t1:c-8", "t2:c-25", "t1:c-24", "t1:c-0", "t1:c-16", "t1:c-32", "t1:c-8", "t1:c-24", "t1:c-0", "t1:c-16",
+    ]);
+    expect(createHash("sha256").update(JSON.stringify(bp)).digest("hex")).toBe("21edeeb59d1e8762cd8591b6170a19492700490c1ad82eeba02e7757a021c7db");
+  });
+
+  it("later versions walk on through a topic's chunks instead of reusing version 1's", () => {
+    const big = materials(100, [{ weight: 1 }]);
+    const offered = (versions: number[]) =>
+      new Set(versions.flatMap((version) => planExam(style, big, { ...options, version, question_count: 3 }).data!.slots.flatMap((s) => s.chunk_ids)));
+    // 3 slots of 8 chunks each: version 1 offers 24 of the topic's 100 chunks.
+    expect(offered([1]).size).toBe(24);
+    expect(offered([1, 2]).size).toBeGreaterThan(offered([1]).size);
+    expect(offered([1, 2]).size).toBe(48);
+  });
+
+  it("with enough versions every chunk of a topic is offered", () => {
+    const big = materials(100, [{ weight: 1 }]);
+    const all = new Set([1, 2, 3, 4, 5].flatMap((version) => planExam(style, big, { ...options, version, question_count: 3 }).data!.slots.flatMap((s) => s.chunk_ids)));
+    expect(all.size).toBe(100);
   });
 
   it("scales the sections to a requested question count", () => {
@@ -306,6 +332,18 @@ describe("planExam v2", () => {
     const bp = BlueprintSchema.parse(planExam(s, set, options).data);
     expect(topicsOf(bp, "s1")).toEqual(new Set(["a1", "a2", "b1"]));
     expect(bp.sections[0]!.title).toBe("Part A. Short questions");
+  });
+
+  it("a format section's {topic} placeholder is filled with its first question's topic, never printed", () => {
+    const set = unitMaterials([
+      { name: "A", topics: [{ id: "a1", name: "Supply curves", weight: 1 }, { id: "a2", name: "Demand shocks", weight: 1 }] },
+      { name: "B", topics: [{ id: "b1", name: "Price floors", weight: 1 }] },
+    ]);
+    const s = styleV2([{ id: "s1", basis: "format", title_template: "Part 1: {topic} ({points} points)", questions: mc(1, 6) }]);
+    const bp = BlueprintSchema.parse(planExam(s, set, options).data);
+    const first = set.topics.find((t) => t.id === bp.slots[0]!.topic_id)!.name;
+    expect(bp.sections[0]!.title).not.toContain("{topic}");
+    expect(bp.sections[0]!.title).toBe(`Part 1: ${first} (6 points)`);
   });
 
   it("scaling to N questions keeps each section's type runs, at least one question per run", () => {

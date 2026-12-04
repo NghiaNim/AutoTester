@@ -9,11 +9,10 @@
  * Exits 0 on success and 1 on any failure. Spend is capped by STUDY_SPEND_CAP_USD (default 10).
  */
 import { existsSync, statSync } from "node:fs";
-import path from "node:path";
 import { createDeps } from "@/lib/config/deps";
 import { exam, grade, key, prep } from "@/lib/study/commands";
 import type { StudyIo } from "@/lib/study/commands";
-import { USAGE, UsageError, parseArgs } from "@/lib/study/args";
+import { USAGE, UsageError, parseArgs, userPath } from "@/lib/study/args";
 import type { StudyArgs } from "@/lib/study/args";
 
 async function main(): Promise<number> {
@@ -25,8 +24,9 @@ async function main(): Promise<number> {
     console.error(`${e.message}\n\n${USAGE}`);
     return 1;
   }
+  // The package root holds .env.local and the call cache; the user's paths are relative to the folder they ran npm from.
   const root = process.cwd();
-  const courseDir = path.resolve(root, args.course);
+  const courseDir = userPath(args.course, process.env, root);
   if (!existsSync(courseDir) || !statSync(courseDir).isDirectory()) {
     console.error(`${courseDir} is not a folder. Give the folder that holds the past exams and lecture files.\n\n${USAGE}`);
     return 1;
@@ -51,7 +51,7 @@ async function main(): Promise<number> {
           ? await exam(courseDir, io, { questions: args.questions, minutes: args.minutes })
           : args.command === "key"
             ? await key(courseDir, args.n, io)
-            : await grade(courseDir, args.n, args.uploads.map((u) => path.resolve(root, u)), io);
+            : await grade(courseDir, args.n, args.uploads.map((u) => userPath(u, process.env, root)), io);
   } catch (e) {
     result = { data: null, error: `${args.command} stopped unexpectedly: ${e instanceof Error ? e.message : String(e)}. Rerun the same command; answers already paid for are cached.`, status: 500 };
   }

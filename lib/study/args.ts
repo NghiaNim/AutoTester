@@ -1,3 +1,5 @@
+import path from "node:path";
+
 export const USAGE = `Usage:
   npm run study -- prep <course folder> [--redo] [--fresh]
       Read the past exams and lecture files; write course.json and the study/ folder.
@@ -11,6 +13,14 @@ export const USAGE = `Usage:
       grade the mock, and write readings.json, grade.json, report.html and key.pdf in study/mock-<n>/.`;
 
 export class UsageError extends Error {}
+
+/**
+ * A path the user typed, made absolute. npm runs scripts from the package root and passes the shell's own folder
+ * as INIT_CWD, so a relative course folder or photo path is resolved against that folder, not the package root.
+ */
+export function userPath(arg: string, env: Record<string, string | undefined>, cwd: string): string {
+  return path.resolve(env.INIT_CWD ?? cwd, arg);
+}
 
 export type StudyArgs = { command: "prep" | "exam" | "key" | "grade"; course: string; n: number; uploads: string[]; redo: boolean; fresh: boolean; questions?: number; minutes?: number };
 

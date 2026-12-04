@@ -309,6 +309,17 @@ describe("writeExam", () => {
     expect(userText(second!)).toContain("(i)");
   });
 
+  it("a slot without parts rejects a draft that has parts, and the retry says why", async () => {
+    const parted = openDraft({ parts: [{ label: "(i)", prompt_md: "State the organelle's main product." }, { label: "(ii)", prompt_md: "Explain how the cell gets it." }] });
+    const llm = fakeLlm({ written_question: [parted, openDraft()], ...noOpenConflicts });
+    const result = await writeExam(blueprint([{ section_id: "s2", type: "short_answer", points: 5 }]), context, fakeDeps(llm));
+    expect(result.error).toBeNull();
+    expect(result.data!.regenerated_questions).toBe(1);
+    expect(result.data!.exam.questions[0]!.parts).toBeNull();
+    const [, second] = writerRequests(llm);
+    expect(userText(second!)).toContain("this question has no parts; put the whole question in prompt_md and set parts to null");
+  });
+
   it("an open question is accepted when the judge reports no conflicts", async () => {
     const llm = fakeLlm({ written_question: openDraft(), ...noOpenConflicts });
     const result = await writeExam(blueprint([{ section_id: "s2", type: "short_answer", points: 5 }]), context, fakeDeps(llm));
@@ -509,6 +520,38 @@ describe("duplicate stems", () => {
     expect(userText(retry!)).toContain("Write about a different fact or angle of the topic.");
   });
 
+  const scenario = "A biologist studies mitochondria in muscle cells during exercise.";
+  const scenarioDraft = (first: string, second: string, prompt_md = scenario) =>
+    openDraft({
+      prompt_md,
+      parts: [{ label: "(i)", prompt_md: first }, { label: "(ii)", prompt_md: second }],
+      rubric: { kind: "steps", steps: [{ description: "Part one", points: 3, part: "(i)" }, { description: "Part two", points: 4, part: "(ii)" }] },
+    });
+  const fresh = scenarioDraft("Name the hormone regulating blood glucose.", "Explain its feedback loop.", "Pancreatic islets release insulin after carbohydrate meals in healthy adults.");
+
+  it("two parted questions sharing a scenario stem but asking different parts are not near-duplicates", async () => {
+    const llm = fakeLlm({
+      written_question: [
+        scenarioDraft("Name the molecule these organelles produce for energy storage.", "Describe which metabolic pathway inside them oxidizes pyruvate completely."),
+        scenarioDraft("Predict how sprint training changes organelle density over several weeks.", "Suggest one experimental technique measuring oxygen consumption rates accurately."),
+        fresh,
+      ],
+      ...noOpenConflicts,
+    });
+    const result = await writeExam(blueprint([partSlot, { ...partSlot, topic_id: "t2", chunk_ids: ["c2"] }]), context, fakeDeps(llm));
+    expect(result.error).toBeNull();
+    expect(result.data!.regenerated_questions).toBe(0);
+    expect(result.data!.exam.questions.map((q) => q.prompt_md)).toEqual([scenario, scenario]);
+  });
+
+  it("a parted question repeating another's stem and parts is still a near-duplicate", async () => {
+    const same = scenarioDraft("Name the molecule these organelles produce for energy storage.", "Describe which metabolic pathway inside them oxidizes pyruvate completely.");
+    const llm = fakeLlm({ written_question: [same, same, fresh], ...noOpenConflicts });
+    const result = await writeExam(blueprint([partSlot, { ...partSlot, topic_id: "t2", chunk_ids: ["c2"] }]), context, fakeDeps(llm));
+    expect(result.error).toBeNull();
+    expect(result.data!.regenerated_questions).toBe(1);
+  });
+
   it("does not reject stems with fewer than 4 content words for that alone", async () => {
     expect(contentWordCount("Which is true?")).toBeLessThan(4);
     const llm = fakeLlm({
@@ -564,5 +607,68 @@ describe("stripPointsLabel", () => {
     const q = two.data!.exam.questions[0]!;
     expect(q.prompt_md).toBe("Answer both parts about the mitochondrion.");
     expect(q.parts!.map((p) => p.prompt_md)).toEqual(["State the organelle's main product.", "Explain how the cell gets it."]);
+  });
+});
+
+describe("matching keys", () => {
+  const matchingStyle: StyleProfile = StyleProfileSchema.parse({
+    ...style,
+    question_types: [...style.question_types, { question_type: "matching", stem_words: { min: 4, max: 40 }, options: null, sub_parts: null, answer_space: { kind: "blank", lines: 3 }, show_work: false }],
+  });
+  const matchingContext = { ...context, style: matchingStyle };
+  const item = (label: string, text_md: string) => ({ label, text_md });
+  const keyPairs = [{ left: "1", right: "B" }, { left: "2", right: "C" }, { left: "3", right: "A" }];
+  function matchingDraft(overrides: Record<string, unknown> = {}) {
+    return {
+      prompt_md: "Match each organelle to the job it does in the cell.",
+      options: null,
+      matching: {
+        left: [item("1", "LEFTITEM Mitochondrion"), item("2", "LEFTITEM Ribosome"), item("3", "LEFTITEM Lysosome")],
+        right: [item("A", "RIGHTITEM Digests worn parts"), item("B", "RIGHTITEM Makes ATP"), item("C", "RIGHTITEM Builds proteins")],
+      },
+      parts: null,
+      answer: { kind: "matching", pairs: keyPairs },
+      reference_solution_md: "REFSOL: mitochondria make ATP, ribosomes build proteins, lysosomes digest.",
+      rubric: null,
+      common_mistakes: [],
+      ...overrides,
+    };
+  }
+  const slot = { type: "matching" as const, points: 3 };
+
+  it("an independent solver matches the lists without seeing the key, and agreement accepts the draft", async () => {
+    const llm = fakeLlm({ written_question: matchingDraft(), solved_matching: { pairs: [{ left: "3", right: "A" }, { left: "1", right: "B" }, { left: "2", right: "C" }] } });
+    const result = await writeExam(blueprint([slot]), matchingContext, fakeDeps(llm));
+    expect(result.error).toBeNull();
+    expect(result.data!.regenerated_questions).toBe(0);
+    expect(result.data!.key.entries[0]!.answer).toEqual({ kind: "matching", pairs: keyPairs });
+
+    const solver = llm.requests.filter((r) => r.schema_name === "solved_matching");
+    expect(solver).toHaveLength(1);
+    expect(solver[0]!.role).toBe("solve");
+    expect(solver[0]!.prompt_version).toBe("solve-matching.v1");
+    const text = llm.textOf(solver[0]!);
+    expect(text).toContain("Match each organelle to the job it does in the cell.");
+    for (const listed of ["LEFTITEM Mitochondrion", "LEFTITEM Lysosome", "RIGHTITEM Makes ATP", "RIGHTITEM Builds proteins"]) expect(text).toContain(listed);
+    expect(text).not.toContain("REFSOL");
+    expect(text).not.toMatch(/"pairs"|1 → B|1 -> B/);
+  });
+
+  it("a solver whose pairs differ from the key rejects the draft, naming the differing pairs", async () => {
+    const llm = fakeLlm({
+      written_question: matchingDraft(),
+      solved_matching: [{ pairs: [{ left: "1", right: "B" }, { left: "2", right: "A" }, { left: "3", right: "C" }] }, { pairs: keyPairs }],
+    });
+    const result = await writeExam(blueprint([slot]), matchingContext, fakeDeps(llm));
+    expect(result.error).toBeNull();
+    expect(result.data!.regenerated_questions).toBe(1);
+    const [, second] = writerRequests(llm);
+    const retry = userText(second!);
+    expect(retry).toMatch(/rejected because an independent solver/);
+    expect(retry).toContain("2 → A");
+    expect(retry).toContain("3 → C");
+    expect(retry).toContain("2 → C");
+    expect(retry).toContain("3 → A");
+    expect(retry).not.toContain("1 → B");
   });
 });

@@ -243,3 +243,61 @@ describe("keyHtml labels and gaps", () => {
     expect(plain).toContain("REFSOL-ONE");
   });
 });
+
+describe("keyHtml shows each question as printed", () => {
+  it("prints the stem, both part labels with points, and every option with only the correct one marked", async () => {
+    const { keyHtml } = await import("@/lib/render/key-html");
+    const html = keyHtml(exam, key, sources, LETTER_LAYOUT);
+    const plain = text(html);
+    for (const q of exam.questions) expect(plain).toContain(q.prompt_md);
+    // the stem comes before the answer
+    expect(plain.indexOf("Which organelle makes ATP?")).toBeLessThan(plain.indexOf("REFSOL-ONE"));
+    expect(plain).toMatch(/\(i\)\s+Set up the equation\.\s+\[3 points\]/);
+    expect(plain).toMatch(/\(ii\)\s+Solve it\.\s+\[4 points\]/);
+
+    const list = /<ul class="key-options">([\s\S]*?)<\/ul>/.exec(html)?.[1] ?? "";
+    const items = [...list.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((m) => m[1]!);
+    expect(items).toHaveLength(4);
+    ["A", "B", "C", "D"].forEach((label, i) => {
+      expect(text(items[i]!)).toContain(`${label}.`);
+      expect(text(items[i]!)).toContain(`Choice ${label}`);
+    });
+    expect(items.filter((item) => item.includes("✓"))).toEqual([items[2]]);
+    expect(items[2]).toMatch(/<b>[\s\S]*Choice C[\s\S]*✓[\s\S]*<\/b>/);
+    for (const i of [0, 1, 3]) expect(items[i]).not.toContain("<b>");
+  });
+
+  it("prints a matching question's two lists, and question text as safe Markdown", async () => {
+    const { keyHtml } = await import("@/lib/render/key-html");
+    const item = (label: string, text_md: string) => ({ label, text_md });
+    const matchingExam = ExamSchema.parse({
+      ...exam,
+      total_points: 2,
+      questions: [
+        {
+          number: 1,
+          section_id: "s1",
+          type: "matching",
+          prompt_md: "Match each **organelle** <script>alert(1)</script> to its job.",
+          options: null,
+          matching: { left: [item("1", "LEFT-MITO"), item("2", "LEFT-RIBO")], right: [item("A", "RIGHT-PROTEIN"), item("B", "RIGHT-ATP")] },
+          parts: null,
+          points: 2,
+          answer_space: { kind: "blank", lines: 2 },
+          topic_id: "t1",
+          source_chunk_ids: [],
+        },
+      ],
+    });
+    const matchingKey = AnswerKeySchema.parse({
+      schema_version: 1,
+      exam_id: matchingExam.id,
+      entries: [{ number: 1, answer: { kind: "matching", pairs: [{ left: "1", right: "B" }, { left: "2", right: "A" }] }, reference_solution_md: "REFSOL-MATCH", rubric: null, common_mistakes: [] }],
+    });
+    const html = keyHtml(matchingExam, matchingKey, null, LETTER_LAYOUT);
+    const plain = text(html);
+    for (const listed of ["1. LEFT-MITO", "2. LEFT-RIBO", "A. RIGHT-PROTEIN", "B. RIGHT-ATP"]) expect(plain).toContain(listed);
+    expect(html).toContain("<strong>organelle</strong>");
+    expect(html).not.toContain("<script>");
+  });
+});

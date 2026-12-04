@@ -22,6 +22,13 @@ export function openWorkspace(courseDir: string): Workspace {
   return { dir, study, mockDir: (n) => path.join(study, `mock-${n}`) };
 }
 
+/** Why a course.json entry cannot be used: an absolute path, or one that resolves outside the course folder. Null when it is inside. */
+export function outsideCourse(ws: Workspace, entry: string): string | null {
+  const rel = path.relative(ws.dir, path.resolve(ws.dir, entry));
+  const outside = path.isAbsolute(entry) || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
+  return outside ? `course.json lists ${entry}, which is outside the course folder` : null;
+}
+
 const sha256 = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
 
 async function readRecord(ws: Workspace): Promise<Record<string, string>> {

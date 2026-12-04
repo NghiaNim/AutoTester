@@ -4,7 +4,7 @@ import path from "node:path";
 import { createDeps } from "@/lib/config/deps";
 import { EVALS } from "./defs";
 import { ExamSetEntry, MaterialForm, buildExamSet, filterPacks } from "./lib/exam-set";
-import { loadPacks } from "./lib/packs";
+import { knownPackIds, loadPacks } from "./lib/packs";
 import { RunSummary, renderScoreboard } from "./lib/scoreboard";
 import { isFiltered, parseRunArgs, writesScoreboard } from "./run-filters";
 import { Blocked, EvalContext, EvalDef, EvalRecord } from "./lib/types";
@@ -37,7 +37,7 @@ async function main(): Promise<number> {
   if (existsSync(path.join(root, ".env.local"))) process.loadEnvFile(path.join(root, ".env.local"));
 
   const args = process.argv.slice(2);
-  const known = (await loadPacks(root, true, true)).map((p) => p.manifest.id);
+  const known = await knownPackIds(root);
   const parsed = parseRunArgs(args, known);
   if ("error" in parsed) {
     console.error(parsed.error);
@@ -69,7 +69,7 @@ async function main(): Promise<number> {
   const llm = deps.llm;
   if (!process.env.OPENROUTER_KEY) console.warn("OPENROUTER_KEY is not set: any eval that reaches a model call will fail.\n");
 
-  const packs = filterPacks(await loadPacks(root, includeHoldout, owner), { pack: packFilter, form });
+  const packs = filterPacks(await loadPacks(root, includeHoldout, owner, packFilter), { pack: packFilter, form });
   const missing = (packFilter ?? []).filter((id) => !packs.some((p) => p.manifest.id === id));
   if (missing.length > 0) {
     console.error(`pack(s) not selected: ${missing.join(", ")} (holdout packs need --holdout, owner packs need --owner, and the pack needs material for --form)`);

@@ -62,6 +62,96 @@ describe("prep", () => {
     expect(has("unit 2: Applications of the method (2 topics, 2 pages)")).toBe(true);
   });
 
+  it("prep says which files are past exams and which are materials, and names each unit's topics", async () => {
+    const dir = await course();
+    const { io, lines } = studyIo();
+    expect((await prep(dir, io, {})).error).toBeNull();
+    expect(lines).toContain(`past exams: ${SAMPLES.join(", ")}`);
+    expect(lines).toContain(`materials: ${MATERIALS.join(", ")}`);
+    const unit1 = lines.findIndex((l) => l.startsWith("unit 1: Foundations"));
+    const unit2 = lines.findIndex((l) => l.startsWith("unit 2: Applications of the method"));
+    expect(lines.slice(unit1 + 1, unit2)).toEqual(["  - Alpha basics", "  - Alpha limits"]);
+    expect(lines.slice(unit2 + 1, unit2 + 3)).toEqual(["  - Beta basics", "  - Beta limits"]);
+  });
+
+  it("prep stops before any model call when a past exam is given as several photos", async () => {
+    const made = await makeCourse({ "2023-final-p1.jpg": "x", "2023-final-p2.jpeg": "x", "2022-quiz.png": "x" });
+    cleanups.push(made.cleanup);
+    const { io, llm } = studyIo();
+    const result = await prep(made.dir, io, {});
+    expect(result.error).toBe(
+      "past exams given as photos: 2022-quiz.png, 2023-final-p1.jpg, 2023-final-p2.jpeg. Combine each exam's pages into one PDF (one file per exam), then rerun prep.",
+    );
+    expect(llm.requests).toHaveLength(0);
+  });
+
+  it("a single photo of a past exam is still allowed", async () => {
+    const made = await makeCourse({ "2022-quiz.png": "x" });
+    cleanups.push(made.cleanup);
+    const { io } = studyIo({ image_text: { text: "Past quiz question: explain why the frobnicator converges as the step size shrinks.", has_content: true } });
+    const result = await prep(made.dir, io, {});
+    expect(result.error).toBeNull();
+    expect(CourseSchema.parse(await readJson(path.join(made.dir, "course.json"))).samples).toContain("2022-quiz.png");
+  });
+
+  it("prep refuses a course.json entry outside the course folder, before any model call", async () => {
+    for (const entry of ["../outside.pdf", path.join(path.sep, "tmp", "elsewhere.pdf")]) {
+      const dir = await course();
+      // The file exists beside the course folder, so only the folder check can stop it.
+      await writeFile(path.join(path.dirname(dir), "outside.pdf"), await readFile(path.join(dir, MATERIALS[0]!)));
+      await writeFile(path.join(dir, "course.json"), JSON.stringify({ schema_version: 1, name: "c", samples: SAMPLES, materials: [...MATERIALS, entry] }));
+      const { io, llm } = studyIo();
+      const result = await prep(dir, io, {});
+      expect(result.error).toBe(`course.json lists ${entry}, which is outside the course folder`);
+      expect(llm.requests).toHaveLength(0);
+    }
+  });
+
+  it("prep and exam name supported files that course.json does not list", async () => {
+    const dir = await course();
+    expect((await prep(dir, studyIo().io, {})).error).toBeNull();
+    await writeFile(path.join(dir, "week3-slides.pdf"), await readFile(path.join(dir, MATERIALS[0]!)));
+    await writeFile(path.join(dir, "notes.txt"), "not a supported type");
+
+    const again = studyIo();
+    expect((await prep(dir, again.io, {})).error).toBeNull();
+    expect(again.lines).toContain("not in course.json (not used): week3-slides.pdf");
+    expect(again.lines.filter((l) => l.startsWith("not in course.json"))).toHaveLength(1);
+
+    const writing = studyIo();
+    writing.control.failApplicationsShortAnswer = true;
+    await exam(dir, writing.io, {});
+    expect(writing.lines).toContain("not in course.json (not used): week3-slides.pdf");
+  }, 60_000);
+
+  it("prep and exam warn when materials.json was built from other files than course.json lists, and a rebuild keeps style.json", async () => {
+    const dir = await course();
+    expect((await prep(dir, studyIo().io, {})).error).toBeNull();
+    const styleFile = path.join(dir, "study", "style.json");
+    const edited = JSON.stringify({ ...(JSON.parse(await readFile(styleFile, "utf8")) as object), general_instructions: "OWNER EDIT" }, null, 2);
+    await writeFile(styleFile, edited);
+    await writeFile(path.join(dir, "week3-slides.pdf"), await readFile(path.join(dir, MATERIALS[0]!)));
+    await writeFile(path.join(dir, "course.json"), JSON.stringify({ schema_version: 1, name: "intro-course", samples: SAMPLES, materials: [...MATERIALS, "week3-slides.pdf"] }));
+    const warning = `study/materials.json was built from ${MATERIALS.join(", ")}; course.json lists ${[...MATERIALS, "week3-slides.pdf"].join(", ")}. Delete study/materials.json and rerun prep to rebuild only the materials.`;
+
+    const again = studyIo();
+    expect((await prep(dir, again.io, {})).error).toBeNull();
+    expect(again.lines).toContain(warning);
+
+    const writing = studyIo();
+    writing.control.failApplicationsShortAnswer = true;
+    await exam(dir, writing.io, {});
+    expect(writing.lines).toContain(warning);
+
+    await rm(path.join(dir, "study", "materials.json"));
+    const rebuilt = studyIo();
+    expect((await prep(dir, rebuilt.io, {})).error).toBeNull();
+    expect(rebuilt.lines.some((l) => l.startsWith("study/materials.json was built from"))).toBe(false);
+    const files = new Set(MaterialSetSchema.parse(await readJson(path.join(dir, "study", "materials.json"))).chunks.flatMap((c) => (c.source.kind === "file" ? [c.source.file] : [])));
+    expect(files.has("week3-slides.pdf")).toBe(true);
+    expect(await readFile(styleFile, "utf8")).toBe(edited);
+  }, 60_000);
+
   it("an owner-edited style.json survives prep, and --redo replaces it", async () => {
     const dir = await course();
     expect((await prep(dir, studyIo().io, {})).error).toBeNull();
@@ -141,13 +231,15 @@ describe.skipIf(!hasChrome)("exam and key", () => {
     "exam honours the question count and the minutes",
     async () => {
       const dir = await course();
-      const { io } = studyIo();
+      const { io, lines } = studyIo();
       expect((await prep(dir, io, {})).error).toBeNull();
       const result = await exam(dir, io, { questions: 4, minutes: 15 });
       expect(result.error).toBeNull();
       const rendered = RenderedExamSchema.parse(await readJson(mockFile(dir, 1, "exam.json")));
       expect(rendered.questions).toHaveLength(4);
       expect(rendered.time_limit_minutes).toBe(15);
+      // The time limit is printed with the page count.
+      expect(lines).toContain(`mock 1: 4 questions, ${result.data!.pages} page${result.data!.pages === 1 ? "" : "s"}, 15 minutes → study/mock-1/exam.pdf`);
     },
     180_000,
   );

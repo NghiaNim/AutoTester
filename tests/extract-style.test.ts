@@ -135,7 +135,7 @@ function draftV2(overrides: Record<string, unknown> = {}) {
 }
 
 describe("extractStyle v2", () => {
-  it("the request uses prompt version extract-style.v2", async () => {
+  it("the request uses prompt version extract-style.v3", async () => {
     const llm = fakeLlm({ style_profile: draftV2() });
     const result = await extractStyle([await docx("quiz-3-cell-structure.docx")], fakeDeps(llm));
     expect(result.error).toBeNull();
@@ -144,7 +144,7 @@ describe("extractStyle v2", () => {
     expect(result.data?.schema_version).toBe(2);
   });
 
-  it("the v2 prompt tells the model the first sample is primary", async () => {
+  it("the v3 prompt tells the model the first sample is primary", async () => {
     const llm = fakeLlm({ style_profile: draftV2() });
     await extractStyle([await docx("quiz-3-cell-structure.docx")], fakeDeps(llm));
     expect(llm.requests[0]!.system).toContain("the first sample is primary: mirror its structure; use the others for voice, difficulty and exemplars");

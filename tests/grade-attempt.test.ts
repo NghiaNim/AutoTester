@@ -166,6 +166,18 @@ describe("gradeAttempt", () => {
     expect(none.requests).toHaveLength(0);
   });
 
+  it("the grader sees each part's label, points and prompt", async () => {
+    const parts = [{ label: "(a)", prompt_md: "PART-A-PROMPT define ATP.", points: 1 }, { label: "(b)", prompt_md: "PART-B-PROMPT name the cycle.", points: 2 }];
+    const parted = RenderedExamSchema.parse({ ...exam, questions: [exam.questions[0], exam.questions[1], { ...exam.questions[2], parts }] });
+    const llm = fakeLlm({ open_grade: { criteria: [], feedback: "", confidence: 0.5 } });
+    const result = await gradeAttempt({ ...input, exam: parted }, fakeDeps(llm));
+    expect(result.error).toBeNull();
+    const sent = llm.textOf(llm.requests[0]!);
+    expect(sent).toContain("(a) (1 points) PART-A-PROMPT define ATP.");
+    expect(sent).toContain("(b) (2 points) PART-B-PROMPT name the cycle.");
+    expect(sent.indexOf("PART-B-PROMPT")).toBeLessThan(sent.indexOf("Reference solution:"));
+  });
+
   it("does not call the grader for a blank open answer", async () => {
     const llm = fakeLlm({});
     const blankOpen = { ...readings, readings: [readings.readings[0]!, readings.readings[1]!, { ...blank, number: 3 }] };

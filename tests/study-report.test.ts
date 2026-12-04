@@ -167,6 +167,21 @@ describe("reportHtml", () => {
     expect(at).toBeLessThan(q4);
   });
 
+  it("an unreadable reading on a handed-in page is flagged `check this reading` whatever its confidence", () => {
+    const readings = readingsOf({
+      readings: [
+        answered(1, 1, "B", null, 0.95),
+        answered(2, 1, "C", null, 0.9),
+        answered(3, 2, null, "ZEBRATEXT my handwritten answer", 0.9),
+        { number: 4, state: "unreadable", transcription: null, selected_option: null, confidence: 0.95, page: 3 },
+      ],
+    });
+    const asked = lines(html(readings));
+    const flagged = asked.filter((l) => /check this reading/i.test(l));
+    expect(flagged).toHaveLength(1);
+    expect(flagged[0]).toMatch(/question 4/i);
+  });
+
   it("missing pages from the page report are listed at the top", () => {
     const readings = readingsOf({
       page_report: { expected_pages: 3, missing: [3], duplicate: [1], foreign: [{ upload_index: 4, reason: "no readable page code" }] },

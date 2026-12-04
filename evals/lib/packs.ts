@@ -104,18 +104,38 @@ export async function loadPack(dir: string): Promise<Pack> {
   };
 }
 
-async function packsIn(base: string): Promise<Pack[]> {
+/** A pack folder's id and split, read from its pack.json without checking the rest; the folder's name and no split when pack.json cannot be read. */
+type Peek = { dir: string; id: string; split: string | null };
+
+async function peekPacks(base: string): Promise<Peek[]> {
   const entries = await readdir(base, { withFileTypes: true }).catch(() => []);
-  const packs: Pack[] = [];
+  const peeks: Peek[] = [];
   for (const entry of entries.filter((e) => e.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
-    packs.push(await loadPack(path.join(base, entry.name)));
+    const dir = path.join(base, entry.name);
+    const raw = (await readJson(path.join(dir, "pack.json")).catch(() => null)) as { id?: unknown; split?: unknown } | null;
+    const id = typeof raw?.id === "string" && raw.id !== "" ? raw.id : entry.name;
+    peeks.push({ dir, id, split: typeof raw?.split === "string" ? raw.split : null });
   }
-  return packs;
+  return peeks;
 }
 
-/** Dev packs always, holdout packs with `includeHoldout`, the owner's packs (git-ignored) with `includeOwner`. */
-export async function loadPacks(root: string, includeHoldout: boolean, includeOwner = false): Promise<Pack[]> {
-  const fixtures = (await packsIn(path.join(root, "fixtures", "packs"))).filter((p) => p.manifest.split === "dev" || includeHoldout);
-  const owner = includeOwner ? await packsIn(path.join(root, "owner_inputs", "packs")) : [];
-  return [...fixtures, ...owner];
+const fixturePacks = (root: string) => path.join(root, "fixtures", "packs");
+const ownerPacks = (root: string) => path.join(root, "owner_inputs", "packs");
+
+/** Every pack id a run could select (dev, holdout and owner), without loading the packs: a broken pack cannot stop a run that does not select it. */
+export async function knownPackIds(root: string): Promise<string[]> {
+  return [...(await peekPacks(fixturePacks(root))), ...(await peekPacks(ownerPacks(root)))].map((p) => p.id);
+}
+
+/**
+ * Dev packs always, holdout packs with `includeHoldout`, the owner's packs (git-ignored) with `includeOwner`; with `only`,
+ * just the packs of those ids. Only the selected packs are loaded, so a broken pack fails only a run that selects it.
+ */
+export async function loadPacks(root: string, includeHoldout: boolean, includeOwner = false, only?: string[]): Promise<Pack[]> {
+  // A fixture pack whose pack.json cannot be read has no known split: it is loaded, so the run fails on it loudly.
+  const fixtures = (await peekPacks(fixturePacks(root))).filter((p) => p.split === "dev" || p.split === null || includeHoldout);
+  const owner = includeOwner ? await peekPacks(ownerPacks(root)) : [];
+  const packs: Pack[] = [];
+  for (const peek of [...fixtures, ...owner].filter((p) => only === undefined || only.includes(p.id))) packs.push(await loadPack(peek.dir));
+  return packs;
 }

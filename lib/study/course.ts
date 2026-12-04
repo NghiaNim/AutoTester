@@ -51,3 +51,19 @@ export async function discoverCourse(dir: string): Promise<Course> {
 export async function ignoredFiles(dir: string): Promise<string[]> {
   return (await listFiles(dir)).filter((f) => f !== "course.json" && classify(f) === null).sort();
 }
+
+/** A course.json entry in the form `listFiles` gives names: `/` between folders, no `./`. */
+const entryName = (entry: string) => path.posix.normalize(entry.replace(/\\/g, "/"));
+
+/** Supported files in the course folder that course.json lists neither as a past exam nor as material, so no stage uses them. */
+export async function unlistedFiles(dir: string, course: Course): Promise<string[]> {
+  const listed = new Set([...course.samples, ...course.materials].map(entryName));
+  return (await listFiles(dir)).filter((f) => classify(f) !== null && !listed.has(f)).sort();
+}
+
+const PHOTO_EXTENSIONS = new Set([".png", ".jpg", ".jpeg"]);
+
+/** The past exams course.json lists that are photos (PNG or JPEG). */
+export function photoSamples(course: Course): string[] {
+  return course.samples.filter((f) => PHOTO_EXTENSIONS.has(path.extname(f).toLowerCase()));
+}

@@ -1,8 +1,12 @@
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { StyleProfile, StyleProfileSchema } from "@/lib/schemas";
 import { err, ok } from "@/lib/utils/result";
 import { pagesWithinBar, structureProblems, wordsWithinBar } from "../evals/defs/e03-structure";
 import { MATERIAL_FORMS, filterPacks } from "../evals/lib/exam-set";
+import { knownPackIds, loadPacks } from "../evals/lib/packs";
 import type { Pack } from "../evals/lib/packs";
 import { isFiltered, parseRunArgs, writesScoreboard } from "../evals/run-filters";
 import { countWords, examWordCount } from "../evals/lib/exam-text";
@@ -268,5 +272,58 @@ describe("parseRunArgs", () => {
   it("rejects an unknown pack id or form", () => {
     expect(parseRunArgs(["--pack", "mc-quiz,nope", "E1"], known)).toEqual({ error: "unknown pack id(s): nope (known: mc-quiz, worked-midterm, cme295)" });
     expect(parseRunArgs(["--form", "scanned_pdf", "E1"], known)).toEqual({ error: "unknown form: scanned_pdf" });
+  });
+  it("rejects an unknown flag, and any --flag=value form, naming the known flags", () => {
+    const flags = "(known: --fresh, --holdout, --owner, --pack, --form)";
+    expect(parseRunArgs(["E1", "--x"], known)).toEqual({ error: `unknown flag: --x ${flags}` });
+    expect(parseRunArgs(["--holdut", "E1"], known)).toEqual({ error: `unknown flag: --holdut ${flags}` });
+    expect(parseRunArgs(["E1", "--pack=mc-quiz"], known)).toEqual({ error: `unknown flag: --pack=mc-quiz ${flags}` });
+    expect(parseRunArgs(["E1", "--fresh=1"], known)).toEqual({ error: `unknown flag: --fresh=1 ${flags}` });
+  });
+  it("rejects a repeated --pack or --form", () => {
+    expect(parseRunArgs(["--pack", "mc-quiz", "--pack", "cme295", "E3"], known)).toEqual({ error: "--pack given twice; give one comma-separated list of pack ids" });
+    expect(parseRunArgs(["--form", "deck", "--form", "web", "E3"], known)).toEqual({ error: "--form given twice; give one form" });
+  });
+  it("still accepts --all, which npm run eval:all passes", () => {
+    expect(parseRunArgs(["--all", "--fresh"], known)).toMatchObject({ all: true, fresh: true });
+  });
+});
+
+describe("reading packs for a run", () => {
+  /** A root with one good dev pack (mc-quiz), a holdout pack with no style.json and an owner pack whose pack.json is not JSON. */
+  async function brokenRoot(): Promise<string> {
+    const tmp = await mkdtemp(path.join(os.tmpdir(), "packs-root-"));
+    const good = path.join(tmp, "fixtures", "packs", "good-dev");
+    await mkdir(good, { recursive: true });
+    for (const file of ["pack.json", "style.json", "planted_facts.json", "topics.json"]) await copyFile(path.join(import.meta.dirname, "..", "fixtures", "packs", "mc-quiz", file), path.join(good, file));
+    const holdout = path.join(tmp, "fixtures", "packs", "broken-holdout");
+    await mkdir(holdout, { recursive: true });
+    await writeFile(path.join(holdout, "pack.json"), JSON.stringify({ id: "broken-holdout", split: "holdout" }));
+    const owner = path.join(tmp, "owner_inputs", "packs", "broken-owner");
+    await mkdir(owner, { recursive: true });
+    await writeFile(path.join(owner, "pack.json"), "{ not json");
+    return tmp;
+  }
+
+  it("lists every pack id without loading the packs, so a broken pack does not stop the run", async () => {
+    const tmp = await brokenRoot();
+    try {
+      expect(await knownPackIds(tmp)).toEqual(["broken-holdout", "mc-quiz", "broken-owner"]);
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("loads only the packs a run selects, so a broken pack it does not select cannot crash it", async () => {
+    const tmp = await brokenRoot();
+    try {
+      expect((await loadPacks(tmp, false, false)).map((p) => p.manifest.id)).toEqual(["mc-quiz"]);
+      expect((await loadPacks(tmp, true, true, ["mc-quiz"])).map((p) => p.manifest.id)).toEqual(["mc-quiz"]);
+      // A run that does select a broken pack still fails loudly.
+      await expect(loadPacks(tmp, true, false)).rejects.toThrow();
+      await expect(loadPacks(tmp, false, true, ["broken-owner"])).rejects.toThrow();
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
   });
 });
