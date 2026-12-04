@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { e06 } from "@/evals/defs/e06-key";
 import { longestIsCorrectShare, optionFlags, positionShares, solveAll, type KeyEntry } from "@/evals/lib/key-checks";
-import { checkAgreement, toWritten } from "@/lib/pipeline/write-exam";
+import { sourceBlock, checkAgreement, toWritten } from "@/lib/pipeline/write-exam";
+import { questionText } from "@/evals/lib/grounding";
 import { fakeDeps, fakeLlm } from "./helpers/fake-llm";
 
 type Q = KeyEntry["exam"]["questions"][number];
@@ -84,6 +85,29 @@ describe("solveAll and optionFlags", () => {
     expect(seen).toContain("text of c2");
     expect(seen).not.toContain("text of c3");
     expect(seen).not.toContain("SECRET-REFSOL");
+  });
+
+  it("the eval's solver request differs from the writer's even when the topic chunks equal the slot chunks", async () => {
+    const llm = fakeLlm({ solved_question: { answer: "A", other_defensible: [], reasoning: "r" } });
+    const e = entry([mc(1, "A", ["one", "two", "three", "four"], ["c1", "c2"])]);
+    const rows = await solveAll([e], fakeDeps(llm));
+    expect(rows[0]!.same_context_as_writer).toBe(true);
+    const q = e.exam.questions[0]!;
+    const writerUser = `Source material:\n\n${sourceBlock(e.materials.chunks.slice(0, 2))}\n\nQuestion (multiple choice):\n\n${questionText(q)}`;
+    expect(llm.textOf(llm.requests[0]!)).not.toContain(writerUser);
+    expect((llm.requests[0]!.user[0] as { text: string }).text).not.toBe(writerUser);
+  });
+
+  it("an exam set with only open questions fails E6 on agreement and on the judge check", async () => {
+    const open = mc(1, "A");
+    (open.q as { type: string; options: null }).type = "essay";
+    (open.q as { options: null }).options = null;
+    open.k.answer = { kind: "open" } as never;
+    const llm = fakeLlm({});
+    const outcome = await e06.run({ examSet: async () => [entry([open])], deps: fakeDeps(llm) } as never);
+    expect(outcome.measures.find((m) => m.name.includes("agreement"))!.pass).toBe(false);
+    expect(outcome.measures.find((m) => m.name.includes("judge check"))!.pass).toBe(false);
+    expect(outcome.measures.every((m) => m.pass)).toBe(false);
   });
 
   it("a general-knowledge exam is solved with no material", async () => {

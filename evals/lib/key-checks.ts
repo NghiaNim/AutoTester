@@ -73,12 +73,20 @@ function topicChunks(entry: KeyEntry, q: ExamQuestion) {
 
 function material(entry: KeyEntry, q: ExamQuestion): string {
   const chunks = topicChunks(entry, q);
-  return chunks.length > 0 ? `Source material:\n\n${sourceBlock(chunks)}\n\n` : "";
+  // A layout of its own, so this request never equals the writer's solver request and the call cache cannot replay the writer's answer.
+  return chunks.length > 0 ? `All the material for this question's topic, in topic order:\n\n${sourceBlock(chunks)}\n\n` : "";
+}
+
+/** Whether the topic context is exactly the chunks the writer was given for the question. */
+function sameAsWriterWindow(entry: KeyEntry, q: ExamQuestion): boolean {
+  const topic = new Set(topicChunks(entry, q).map((c) => c.id));
+  const cited = new Set(q.source_chunk_ids);
+  return topic.size > 0 && topic.size === cited.size && [...topic].every((id) => cited.has(id));
 }
 
 const printed = (q: ExamQuestion) => questionText(q);
 
-export type SolveRow = { exam: string; pack: string; form: string; generation: number; number: number; agree: boolean; reason: string | null };
+export type SolveRow = { exam: string; pack: string; form: string; generation: number; number: number; agree: boolean; reason: string | null; same_context_as_writer: boolean };
 
 /** Objective questions (choice, numeric, fill-in, matching) solved without the key; open questions are not solved. */
 export async function solveAll(entries: KeyEntry[], deps: PipelineDeps): Promise<SolveRow[]> {
@@ -120,7 +128,7 @@ export async function solveAll(entries: KeyEntry[], deps: PipelineDeps): Promise
         });
         reason = checkAgreement(written, need(solved, `solver (${where})`).value);
       } else continue;
-      rows.push({ exam: examLabel(entry), pack: entry.pack.manifest.id, form: entry.form, generation: entry.generation, number: q.number, agree: reason === null, reason });
+      rows.push({ exam: examLabel(entry), pack: entry.pack.manifest.id, form: entry.form, generation: entry.generation, number: q.number, agree: reason === null, reason, same_context_as_writer: sameAsWriterWindow(entry, q) });
     }
   }
   return rows;
