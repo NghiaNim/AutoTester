@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { e05 } from "@/evals/defs/e05-grounding";
 import { groundingVerdicts, judgeCheck, sampleProblems, topicCoverage, versionOverlap, type GroundingEntry } from "@/evals/lib/grounding";
 import { fakeDeps, fakeLlm } from "./helpers/fake-llm";
 
@@ -32,7 +33,7 @@ function entry(
   packId: string,
   generation: number,
   questions: Q[],
-  extra: { topics?: { id: string; name: string }[]; chunks?: { id: string; text: string }[]; exemplars?: string[]; form?: string } = {},
+  extra: { topics?: { id: string; name: string }[]; chunks?: { id: string; text: string }[]; exemplars?: string[]; form?: string; generalKnowledge?: boolean; materialTopics?: { id: string; name: string; chunk_ids: string[] }[] } = {},
 ): GroundingEntry {
   return {
     pack: {
@@ -44,8 +45,9 @@ function entry(
     style: { exemplars: (extra.exemplars ?? []).map((text) => ({ question_type: "multiple_choice", text, never_copy: true })) },
     materials: {
       chunks: (extra.chunks ?? [{ id: "c1", text: `chunk text of ${packId}` }]).map((c) => ({ ...c, source: { kind: "text" } })),
+      topics: extra.materialTopics ?? [],
     },
-    exam: { questions },
+    exam: { general_knowledge: extra.generalKnowledge ?? false, questions },
     key: {
       schema_version: 1,
       exam_id: "e",
@@ -140,5 +142,55 @@ describe("judgeCheck", () => {
     const entries = [entry("a", 1, [question(1, phrase(1))]), entry("b", 1, [question(1, phrase(40))])];
     const check = await judgeCheck(entries, fakeDeps(llm));
     expect(check).toMatchObject({ own: { supported: 1, total: 2 }, foreign: { unsupported: 1, total: 2 } });
+  });
+});
+
+describe("E5 fixes", () => {
+  it("a general_knowledge exam's questions are excluded from (a)", async () => {
+    const llm = fakeLlm({ grounding_verdict: { supported: true, reason: "ok" } });
+    const rows = await groundingVerdicts([entry("p", 1, [question(1, phrase(1), [])], { generalKnowledge: true })], fakeDeps(llm));
+    expect(rows).toEqual([]);
+    expect(llm.requests).toHaveLength(0);
+  });
+
+  it("a materials-based question with no citation fails with the no-citation reason", async () => {
+    const llm = fakeLlm({ grounding_verdict: { supported: true, reason: "ok" } });
+    const rows = await groundingVerdicts([entry("p", 1, [question(1, phrase(1), [])])], fakeDeps(llm));
+    expect(rows[0]).toMatchObject({ supported: false, reason: "cites no source chunk" });
+    expect(llm.requests).toHaveLength(0);
+  });
+
+  it("one-pack judge check never picks a copy of the cited chunk as the other chunks", async () => {
+    const cited = "Kruskal builds a minimum spanning tree by sorting edges and adding the lightest safe edge";
+    const llm = fakeLlm({ grounding_verdict: { supported: true, reason: "r" } });
+    const e = entry("p", 1, [question(1, phrase(1), ["c1"], "t1")], {
+      chunks: [
+        { id: "c1", text: cited },
+        { id: "c2", text: `${cited} (scanned copy)` },
+        { id: "c3", text: "Photosynthesis converts light into chemical energy in chloroplasts" },
+      ],
+      materialTopics: [{ id: "t1", name: "One", chunk_ids: ["c1"] }],
+    });
+    await judgeCheck([e], fakeDeps(llm));
+    const foreignText = llm.textOf(llm.requests[1]!);
+    expect(foreignText).toContain("Photosynthesis");
+    expect(foreignText).not.toContain("Kruskal");
+  });
+
+  it("(b) fails when one eligible exam covers 50% even if three cover 100%", async () => {
+    const topics = [{ id: "t1", name: "One" }, { id: "t2", name: "Two" }];
+    const qs = (n: number) => [question(1, phrase(n)), question(2, phrase(n + 9))];
+    const chunks = [{ id: "c1", text: "Own chunk about Kruskal edges" }, { id: "c2", text: "Unrelated chunk about chloroplasts" }];
+    const entries = [1, 2, 3, 4].map((g, i) => entry("p", g, qs(10 + 20 * i), { topics, chunks }));
+    const answers = ["t1", "t2", "t1", "t2", "t1", "t2", "t1", "t1"];
+    let i = 0;
+    const llm = fakeLlm({
+      topic_classification: () => ({ topic_id: answers[i++ % 8], subject: "materials" }),
+      grounding_verdict: (request: { user: { type: string; text?: string }[] }) => ({ supported: JSON.stringify(request.user).includes("Own chunk"), reason: "r" }),
+    });
+    const outcome = await e05.run({ examSet: async () => entries, deps: fakeDeps(llm) } as never);
+    const b = outcome.measures.find((m) => m.name.startsWith("(b)"))!;
+    expect(b.pass).toBe(false);
+    expect(b.value).toContain("3/4");
   });
 });

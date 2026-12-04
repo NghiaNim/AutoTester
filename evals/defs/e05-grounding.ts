@@ -1,4 +1,4 @@
-import { JUDGE_CHECK_SIZE, MAX_VERSION_OVERLAP, groundingVerdicts, judgeCheck, sampleProblems, topicCoverage, versionOverlap } from "../lib/grounding";
+import { JUDGE_CHECK_SIZE, MAX_VERSION_OVERLAP, generalKnowledgeQuestions, groundingVerdicts, judgeCheck, sampleProblems, topicCoverage, versionOverlap } from "../lib/grounding";
 import { EvalDef, atLeast, every, formatRatio } from "../lib/types";
 
 export const e05: EvalDef = {
@@ -30,10 +30,10 @@ export const e05: EvalDef = {
     const supported = verdicts.filter((v) => v.supported).length;
     for (const v of verdicts.filter((x) => !x.supported)) failures.push(`${v.pack}/${v.form}/v${v.generation} question ${v.number} not supported: ${v.reason}`);
 
+    const skipped = generalKnowledgeQuestions(entries);
     const coverage = await topicCoverage(entries, ctx.deps);
-    const covered = coverage.reduce((n, r) => n + r.covered, 0);
-    const topics = coverage.reduce((n, r) => n + r.total, 0);
-    for (const r of coverage.filter((x) => x.covered < x.total)) failures.push(`${r.pack}/${r.form}/v${r.generation}: ${r.covered} of ${r.total} topics have a question`);
+    const coverageOk = (r: { covered: number; total: number }) => r.covered >= 0.9 * r.total;
+    for (const r of coverage.filter((x) => !coverageOk(x))) failures.push(`${r.pack}/${r.form}/v${r.generation}: ${r.covered} of ${r.total} topics have a question`);
 
     const problems = await sampleProblems(entries, ctx.deps);
     for (const p of problems) failures.push(`${p.pack}/${p.form}/v${p.generation} question ${p.number}: ${p.reason}`);
@@ -48,10 +48,13 @@ export const e05: EvalDef = {
     return {
       measures: [
         ...checkMeasures,
-        atLeast("(a) questions whose cited chunks support the keyed answer", supported, verdicts.length, 95),
-        topics === 0
+        {
+          ...atLeast("(a) questions whose cited chunks support the keyed answer", supported, verdicts.length, 95),
+          name: `(a) questions whose cited chunks support the keyed answer (${skipped} questions from general-knowledge exams not judged: no chunks to cite)`,
+        },
+        coverage.length === 0
           ? { name: "(b) topics with at least one question", pass: true, value: "not measured: no test has as many questions as topics", bar: "at least 90% when the test has as many questions as topics" }
-          : atLeast("(b) topics with at least one question", covered, topics, 90),
+          : every("(b) exams with at least 90% of topics covered", coverage.filter(coverageOk).length, coverage.length),
         every("(c) questions with no sample-subject or sample-copy problem", questions - new Set(problems.map((p) => `${p.pack}/${p.form}/${p.generation}/${p.number}`)).size, questions),
         every("(d) pack and form pairs with at most 15% version overlap", overlapOk, overlaps.length),
       ],

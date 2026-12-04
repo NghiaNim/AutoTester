@@ -15,7 +15,7 @@ export type GroundingEntry = {
   generation: number;
   style: Pick<StyleProfile, "exemplars">;
   materials: Pick<MaterialSet, "chunks" | "topics">;
-  exam: { questions: ExamQuestion[] };
+  exam: { general_knowledge: boolean; questions: ExamQuestion[] };
   key: AnswerKey;
 };
 
@@ -90,15 +90,21 @@ async function judge(entry: GroundingEntry, q: ExamQuestion, chunks: { id: strin
 
 export type GroundingRow = { pack: string; form: string; generation: number; number: number; supported: boolean; reason: string };
 
+/** Questions of exams written from a topic list; they have no chunks to cite, so (a) does not judge them. */
+export function generalKnowledgeQuestions(entries: GroundingEntry[]): number {
+  return entries.filter((e) => e.exam.general_knowledge).reduce((n, e) => n + e.exam.questions.length, 0);
+}
+
 /** (a) The judge sees only the question's cited chunks, the question and the keyed answer. */
 export async function groundingVerdicts(entries: GroundingEntry[], deps: PipelineDeps): Promise<GroundingRow[]> {
   const rows: GroundingRow[] = [];
   for (const entry of entries) {
+    if (entry.exam.general_knowledge) continue;
     for (const q of entry.exam.questions) {
       const chunks = citedChunks(entry, q);
       const verdict =
         chunks.length === 0
-          ? { supported: false, reason: "the question cites no chunk that exists in the materials" }
+          ? { supported: false, reason: "cites no source chunk" }
           : await judge(entry, q, chunks, deps, `${label(entry)} question ${q.number}`);
       rows.push({ pack: entry.pack.manifest.id, form: entry.form, generation: entry.generation, number: q.number, ...verdict });
     }
@@ -194,7 +200,7 @@ export type JudgeCheck = {
  * materials outside the question's topic and citations) unsupported.
  */
 export async function judgeCheck(entries: GroundingEntry[], deps: PipelineDeps): Promise<JudgeCheck> {
-  const candidates = entries.flatMap((entry) =>
+  const candidates = entries.filter((e) => !e.exam.general_knowledge).flatMap((entry) =>
     entry.exam.questions.filter((q) => citedChunks(entry, q).length > 0).map((q) => ({ entry, q })),
   );
   const step = Math.max(1, candidates.length / JUDGE_CHECK_SIZE);
@@ -215,7 +221,14 @@ export async function judgeCheck(entries: GroundingEntry[], deps: PipelineDeps):
       const cited = new Set(q.source_chunk_ids);
       const topic = entry.materials.topics.find((t) => t.id === q.topic_id);
       const near = new Set(topic?.chunk_ids ?? []);
-      foreign = entry.materials.chunks.filter((c) => !cited.has(c.id) && !near.has(c.id)).slice(0, q.source_chunk_ids.length);
+      const own = citedChunks(entry, q);
+      const about = `${questionText(q)}\n${keyedAnswer(entry, q)}`;
+      foreign = entry.materials.chunks
+        .filter((c) => !cited.has(c.id) && !near.has(c.id) && own.every((o) => similarity(c.text, o.text) < NEAR_DUPLICATE))
+        .map((c) => ({ c, score: similarity(c.text, about) }))
+        .sort((a, b) => a.score - b.score || (a.c.id < b.c.id ? -1 : 1))
+        .slice(0, q.source_chunk_ids.length)
+        .map((x) => x.c);
     }
     if (foreign.length === 0) continue;
     const away = await judge(entry, q, foreign, deps, `judge check, foreign chunks, ${where}`);
