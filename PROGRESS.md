@@ -23,12 +23,12 @@ Read this, `DECISIONS.md` and `evals/SCOREBOARD.md` at the start of every sessio
   - a draft cannot drop parts;
   - matching keys get a solver;
   - photo exams of several pages are refused with a clear message.
-- **Checks:** `npm test` has 381 tests passing; typecheck and lint are clean.
+- **Checks:** `npm test` has 389 tests passing (1 skipped); typecheck and lint are clean.
 
 ### Proven on which data
 
 - **E1 Ingestion PASS** on the 3 dev packs, `npm run eval -- E1 E2 --owner`. Planted facts were found 45/45 in each of four forms: slide deck, web page, PDF deck and scanned PDF. Topic lists 3/3, bad sources refused 11/11, empty materials blocked 1/1. $0.17 with the cache, 1m58s. The first try lost 8 formula facts that the reader had written in LaTeX; the matcher now folds LaTeX (see `DECISIONS.md`).
-- **E2 Style extraction PASS** in the same run. All six fields were exact on 12/12 samples: 9 dev samples plus the owner's 3 CME 295 exams.
+- **E2 Style extraction PASS** in the same run. All six fields were exact on 9/9 dev samples, and on 3/3 owner samples (the owner pack tuned `extract-style.v3`; this is not independent evidence, and a holdout pack of the same shape must confirm the rule before M7).
 - **E3 Structure and length** (`npm run eval -- E3 --owner --pack topical-final,cme295 --form pdf_deck`, final code): sections, order, counts and points exact on 4/4 mocks (2 `topical-final`, 2 owner). `topical-final` passes everything. The owner's mocks miss the pages bar on both (19 and 17 pages against the samples' mean of 12.0) and the words bar on one (3562 against a mean of 2912, +22%). That is the bar question under Blocked. $1.72, 3m10s. Getting here took three general fixes:
   - the writer's option length now comes from the teacher's own questions (wordy options had put `topical-final` 50% over);
   - points labels are never printed twice;

@@ -3,8 +3,8 @@ import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { z } from "zod";
-import { extractStyle, gradeAttempt, ingestMaterials, pageImages, planExam, readSubmissionWithPages, renderAnswerKey, renderExam, writeExam } from "@/lib/pipeline";
-import type { InputFile, PipelineDeps } from "@/lib/pipeline";
+import { avoidFromBlock, avoidFromQuestion, extractStyle, gradeAttempt, ingestMaterials, pageImages, planExam, readSubmissionWithPages, renderAnswerKey, renderExam, writeExam } from "@/lib/pipeline";
+import type { AvoidText, InputFile, PipelineDeps } from "@/lib/pipeline";
 import { AnswerKeySchema, MaterialSetSchema, ReadingSetSchema, RenderedExamSchema, StyleProfileSchema, formatPoints, sectionPoints, typeRuns } from "@/lib/schemas";
 import type { MaterialSet, ReadingSet, StyleProfile } from "@/lib/schemas";
 import { Result, err, ok } from "@/lib/utils/result";
@@ -154,7 +154,7 @@ export async function prep(courseDir: string, io: StudyIo, opts: { redo?: boolea
   const style = await generated(ws, io, "style.json", redo, StyleProfileSchema, async () => {
     const samples = await Promise.all(course.data.samples.map((f) => loadInput(ws, f)));
     const made = await extractStyle(samples, io.deps);
-    return made.error === null ? made : err(`style.json: ${made.error}. Fix the past exams listed in course.json and rerun prep.`, made.status);
+    return made.error === null ? made : err(prepFailure("style.json", made.error, "past exams"), made.status);
   });
   if (style.error !== null) return style;
   printStructure(io, style.data, course.data);
@@ -162,7 +162,7 @@ export async function prep(courseDir: string, io: StudyIo, opts: { redo?: boolea
   const materials = await generated(ws, io, "materials.json", redo, MaterialSetSchema, async () => {
     const files = await Promise.all(course.data.materials.map((f) => loadInput(ws, f)));
     const made = await ingestMaterials(files.map((file) => ({ kind: "file" as const, file })), io.deps);
-    return made.error === null ? made : err(`materials.json: ${made.error}. Fix the lecture files listed in course.json and rerun prep.`, made.status);
+    return made.error === null ? made : err(prepFailure("materials.json", made.error, "lecture files"), made.status);
   });
   if (materials.error !== null) return materials;
   warnMaterialsDrift(io, course.data, materials.data);
@@ -170,7 +170,7 @@ export async function prep(courseDir: string, io: StudyIo, opts: { redo?: boolea
 
   const past = await generated(ws, io, "past-questions.json", redo, PastQuestionsSchema, async () => {
     const made = await readPastQuestions(ws, course.data, io.deps);
-    return made.error === null ? made : err(`past-questions.json: ${made.error}. Fix the past exams listed in course.json and rerun prep.`, made.status);
+    return made.error === null ? made : err(prepFailure("past-questions.json", made.error, "past exams"), made.status);
   });
   if (past.error !== null) return past;
   return ok({ style: style.data, materials: materials.data });
@@ -226,11 +226,11 @@ export async function exam(courseDir: string, io: StudyIo, opts: { questions?: n
   const number = nextMockNumber(ws);
   const mockDir = ws.mockDir(number);
   const roundsFile = path.join(mockDir, "rounds.json");
-  const earlier: string[] = [];
+  const earlier: AvoidText[] = [];
   for (const n of await existingMocks(ws)) {
     const prior = await readJson(path.join(ws.mockDir(n), "exam.json"), RenderedExamSchema, `Delete study/mock-${n} if you no longer need it.`);
     if (prior.error !== null) return prior;
-    earlier.push(...prior.data.questions.map((q) => q.prompt_md));
+    earlier.push(...prior.data.questions.map(avoidFromQuestion));
   }
   const rounds = await readRounds(roundsFile);
   if (rounds.error !== null) return rounds;
@@ -248,7 +248,7 @@ export async function exam(courseDir: string, io: StudyIo, opts: { questions?: n
       {
         style,
         materials,
-        avoid: [...past.data.samples.flatMap((s) => s.questions), ...earlier],
+        avoid: [...past.data.samples.flatMap((s) => s.questions.map(avoidFromBlock)), ...earlier],
         rounds: rounds.data,
         finishAllSlots: true,
         onSlotFailed: (slot, reason, status) => {
@@ -285,6 +285,21 @@ export async function exam(courseDir: string, io: StudyIo, opts: { questions?: n
   return ok({ number, pdf, pages });
 }
 
+/** Wraps a failure of one of prep's generated files: what to fix, or for a cached PDF read failure the command that reads again. */
+function prepFailure(file: string, error: string, what: string): string {
+  const base = error.replace(/[.\s]+$/, "");
+  if (error.includes("cached answers replay")) return `${file}: ${base}. Rerun with \`npm run study -- prep <course folder> --fresh\`; --fresh reads every file prep reads again, about the cost of the first prep.`;
+  return `${file}: ${base}. Fix the ${what} listed in course.json and rerun prep.`;
+}
+
+/** The chunks a mock's questions cite: its own sources.json; mocks made before that fall back to the course's materials. */
+export async function mockSources(ws: Workspace, mockDir: string, fix: string): Promise<Result<MaterialSet["chunks"]>> {
+  const sourcesFile = path.join(mockDir, "sources.json");
+  if (existsSync(sourcesFile)) return readJson(sourcesFile, MaterialSetSchema.shape.chunks, fix);
+  const current = await readJson(path.join(ws.study, "materials.json"), MaterialSetSchema, PREP_FIRST);
+  return current.error === null ? ok(current.data.chunks) : current;
+}
+
 /** Writes study/mock-<n>/key.pdf: the answers, solutions, rubrics and sources for a mock that `exam` already made. */
 export async function key(courseDir: string, n: number, io: StudyIo): Promise<Result<{ pdf: string }>> {
   const ws = openWorkspace(courseDir);
@@ -297,11 +312,7 @@ export async function key(courseDir: string, n: number, io: StudyIo): Promise<Re
   const answers = await readJson(path.join(mockDir, "key.json"), AnswerKeySchema, fix);
   if (answers.error !== null) return answers;
 
-  // A mock keeps the sources its questions cite; mocks made before that fall back to the course's materials.
-  const sourcesFile = path.join(mockDir, "sources.json");
-  const sources = existsSync(sourcesFile)
-    ? await readJson(sourcesFile, MaterialSetSchema.shape.chunks, fix)
-    : await readJson(path.join(ws.study, "materials.json"), MaterialSetSchema, PREP_FIRST).then((m) => (m.error === null ? ok(m.data.chunks) : m));
+  const sources = await mockSources(ws, mockDir, fix);
   if (sources.error !== null) return sources;
 
   const printed = await step(io, "render key.pdf", () => renderAnswerKey(mock.data, answers.data, sources.data, style.data.layout));
@@ -361,6 +372,9 @@ export async function grade(courseDir: string, n: number, uploads: string[], io:
   const answers = await readJson(path.join(mockDir, "key.json"), AnswerKeySchema, fix);
   if (answers.error !== null) return answers;
 
+  const sources = await mockSources(ws, mockDir, fix);
+  if (sources.error !== null) return sources;
+
   const readingsName = `mock-${n}/readings.json`;
   let readings: ReadingSet;
   let pages: (InputFile | undefined)[] = [];
@@ -394,7 +408,7 @@ export async function grade(courseDir: string, n: number, uploads: string[], io:
   const graded = await step(io, "grade", () => gradeAttempt({ attempt_id: `mock-${n}`, exam: mock.data, key: answers.data, readings, pages, time_used_minutes: null, minutes_late: 0 }, io.deps));
   if (graded.error !== null) return err(`mock ${n}: ${graded.error}. Rerun the same command; answers already paid for are cached.`, graded.status);
   await writeGenerated(ws, `mock-${n}/grade.json`, pretty(graded.data));
-  await writeFile(path.join(mockDir, "report.html"), reportHtml({ exam: mock.data, key: answers.data, readings, report: graded.data, materials: materials.data, layout: style.data.layout }));
+  await writeFile(path.join(mockDir, "report.html"), reportHtml({ exam: mock.data, key: answers.data, readings, report: graded.data, materials: materials.data, sources: sources.data, layout: style.data.layout }));
   const madeKey = await key(courseDir, n, io);
   if (madeKey.error !== null) return madeKey;
 

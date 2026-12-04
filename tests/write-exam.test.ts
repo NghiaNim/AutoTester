@@ -1,11 +1,14 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { writeExam } from "@/lib/pipeline";
+import { createOpenRouterClient } from "@/lib/openrouter/client";
+import { avoidFromQuestion, writeExam } from "@/lib/pipeline";
 import { optionWordRange, stripPointsLabel } from "@/lib/pipeline/write-exam";
 import { NEAR_DUPLICATE, contentWordCount, similarity } from "@/lib/pipeline/similarity";
 import { AnswerKeySchema, ExamSchema, StyleProfileSchema } from "@/lib/schemas";
 import type { Blueprint, BlueprintSlot, MaterialSet, StyleProfile } from "@/lib/schemas";
+import { seededRandom } from "@/lib/utils/hash";
 import { fakeDeps, fakeLlm } from "./helpers/fake-llm";
 
 const gold = JSON.parse(readFileSync(path.join(import.meta.dirname, "..", "fixtures", "packs", "mc-quiz", "style.json"), "utf8"));
@@ -70,7 +73,7 @@ function mc(fact: string, overrides: Record<string, unknown> = {}) {
   };
 }
 const agree = { answer: "B", other_defensible: [], reasoning: "From the notes." };
-const context = { style, materials, avoid: [] as string[] };
+const context = { style, materials, avoid: [] as { text: string; stem: string }[] };
 const writerRequests = (llm: ReturnType<typeof fakeLlm>) => llm.requests.filter((r) => r.schema_name === "written_question");
 
 const userText = (request: { user: { type: string; text?: string }[] }) => request.user.map((p) => (p.type === "text" ? p.text : "")).join("\n");
@@ -182,10 +185,24 @@ describe("writeExam", () => {
 
   it("rejects a near-duplicate of a text to avoid", async () => {
     const llm = fakeLlm({ written_question: [mc(FACTS[0]!), mc(FACTS[1]!)], solved_question: agree });
-    const avoid = [`${FACTS[0]}?\nA. Nucleus\nB. Golgi apparatus\nC. Chloroplast\nD. Vacuole`];
+    const full = `${FACTS[0]}?\nA. Nucleus\nB. Golgi apparatus\nC. Chloroplast\nD. Vacuole`;
+    const avoid = [{ text: full, stem: full }];
     const result = await writeExam(blueprint([{}]), { ...context, avoid }, fakeDeps(llm));
     expect(result.data!.regenerated_questions).toBe(1);
     expect(result.data!.exam.questions[0]!.prompt_md).toBe(`${FACTS[1]}?`);
+  });
+
+  it("rejects a repeat of an earlier test's question built from its stem, options and parts", async () => {
+    const earlier = { number: 1, prompt_md: `${FACTS[0]}?`, options: OPTIONS.map((text_md, i) => ({ label: "ABCD"[i]!, text_md })), matching: null, parts: null };
+    const avoid = [avoidFromQuestion(earlier)];
+    expect(avoid[0]!.stem).toBe(`${FACTS[0]}?`);
+    const llm = fakeLlm({ written_question: [mc(FACTS[0]!), mc(FACTS[1]!)], solved_question: agree });
+    const result = await writeExam(blueprint([{}]), { ...context, avoid }, fakeDeps(llm));
+    expect(result.data!.regenerated_questions).toBe(1);
+    expect(result.data!.exam.questions[0]!.prompt_md).toBe(`${FACTS[1]}?`);
+    expect(writerRequests(llm)[1]!.user.map((p) => ("text" in p ? p.text : "")).join("")).toContain("near-duplicate of text to avoid 1");
+    // The writer is shown the stem only, as before.
+    expect(llm.textOf(writerRequests(llm)[0]!)).toContain(`<avoid>\n${FACTS[0]}?\n</avoid>`);
   });
 
   it("needs a rubric for an open question and never shows the key to the solver", async () => {
@@ -670,5 +687,186 @@ describe("matching keys", () => {
     expect(retry).toContain("2 → C");
     expect(retry).toContain("3 → A");
     expect(retry).not.toContain("1 → B");
+  });
+});
+
+describe("cached reruns", () => {
+  type Call = { schema: string; user: string };
+  /** Which slot a call is for (its source chunk's slide, one chunk per slot here) and, for the writer, which attempt. */
+  const labelOf = (call: Call) => {
+    const slot = /slide="(\d+)"/.exec(call.user)?.[1] ?? "?";
+    const attempt = call.schema === "written_question" ? ` attempt ${/This is attempt (\d) of/.exec(call.user)?.[1] ?? 1}` : "";
+    return `${call.schema} q${slot}${attempt}`;
+  };
+
+  /**
+   * The real OpenRouter client over a fake network. `reply` answers from the request alone, as the call cache does.
+   * With a seed, replies come back in a seeded random order: whenever the pipeline is waiting, one call in flight, picked by the seed, gets its answer.
+   * Records every request body exactly as sent (labelled, with its SHA-256) and the order the replies arrived in.
+   */
+  function wire(reply: (call: Call) => unknown, seed?: string) {
+    const sent: string[] = [];
+    const arrived: string[] = [];
+    const random = seed === undefined ? null : seededRandom(seed);
+    const waiting: (() => void)[] = [];
+    let draining = false;
+    const drain = () => {
+      const [next] = waiting.splice(Math.floor(random!() * waiting.length), 1);
+      next!();
+      if (waiting.length > 0) setImmediate(drain);
+      else draining = false;
+    };
+    const arrival = () =>
+      new Promise<void>((resolve) => {
+        waiting.push(resolve);
+        if (!draining) {
+          draining = true;
+          setImmediate(drain);
+        }
+      });
+    const fetchImpl = (async (_url: unknown, init?: RequestInit) => {
+      const body = String(init?.body);
+      const parsed = JSON.parse(body) as { response_format: { json_schema: { name: string } }; messages: [unknown, { content: { text?: string }[] }] };
+      const call = { schema: parsed.response_format.json_schema.name, user: parsed.messages[1].content.map((p) => p.text ?? "").join("\n") };
+      sent.push(`${labelOf(call)} ${createHash("sha256").update(body).digest("hex")}`);
+      const content = JSON.stringify(reply(call));
+      if (random) await arrival();
+      arrived.push(labelOf(call));
+      return new Response(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content } }], usage: { cost: 0 } }));
+    }) as typeof fetch;
+    return { client: createOpenRouterClient({ apiKey: "test", fetchImpl }), sent, arrived };
+  }
+
+  const slotOf = (call: Call) => Number(/slide="(\d+)"/.exec(call.user)![1]);
+  const attemptOf = (call: Call) => Number(/This is attempt (\d) of/.exec(call.user)?.[1] ?? 1);
+
+  it("writeExam sends the same requests whatever order the responses arrive in", async () => {
+    // Questions 2 and 4 first draft the same question; question 3's first draft names a missing option.
+    const reply = (call: Call) => {
+      if (call.schema !== "written_question") return agree;
+      const slot = slotOf(call);
+      const attempt = attemptOf(call);
+      if (slot === 4) return mc(attempt === 1 ? FACTS[1]! : FACTS[6]!);
+      if (slot === 2 && attempt > 1) return mc(FACTS[5]!);
+      if (slot === 3 && attempt === 1) return mc(FACTS[2]!, { answer: { kind: "option", label: "E" } });
+      return mc(FACTS[slot - 1]!);
+    };
+    const bp = blueprint([{}, {}, {}, {}, {}]);
+    const runs: { seed: string; sent: string[]; arrived: string; written: unknown; prompts: string[]; retries: string[] }[] = [];
+    for (let i = 1; i <= 8; i++) {
+      const seed = `arrivals-${i}`;
+      const net = wire(reply, seed);
+      const result = await writeExam(bp, context, fakeDeps(net.client));
+      expect(result.error, seed).toBeNull();
+      runs.push({
+        seed,
+        sent: [...net.sent].sort(),
+        arrived: net.arrived.join(", "),
+        written: result.data,
+        prompts: result.data!.exam.questions.map((q) => q.prompt_md),
+        retries: net.sent.filter((s) => s.startsWith("written_question") && !s.includes("attempt 1")).map((s) => s.split(" ").slice(0, 4).join(" ")).sort(),
+      });
+    }
+    // The seeds really did change the order the replies came back in.
+    expect(new Set(runs.map((r) => r.arrived)).size).toBeGreaterThan(1);
+    for (const run of runs) {
+      expect(run.sent, run.seed).toEqual(runs[0]!.sent);
+      expect(run.written, run.seed).toEqual(runs[0]!.written);
+      // The duplicate is always settled in favour of question 2: question 4 is the one rewritten.
+      expect(run.prompts, run.seed).toEqual([FACTS[0], FACTS[1], FACTS[2], FACTS[6], FACTS[4]].map((f) => `${f}?`));
+      expect(run.retries, run.seed).toEqual(["written_question q3 attempt 2", "written_question q4 attempt 2"]);
+    }
+  });
+
+  it("question 4's retry quotes question 2, the lower-numbered of the two", async () => {
+    const quoted: string[] = [];
+    const reply = (call: Call) => {
+      if (call.schema !== "written_question") return agree;
+      const slot = slotOf(call);
+      if (attemptOf(call) > 1) quoted.push(`q${slot}: ${/near-duplicate of ([^(]+?) \(/.exec(call.user)?.[1]}`);
+      if (slot === 4) return mc(attemptOf(call) === 1 ? FACTS[1]! : FACTS[6]!);
+      if (slot === 2 && attemptOf(call) > 1) return mc(FACTS[5]!);
+      return mc(FACTS[slot - 1]!);
+    };
+    for (const seed of ["quote-1", "quote-2", "quote-3", "quote-4"]) {
+      quoted.length = 0;
+      const result = await writeExam(blueprint([{}, {}, {}, {}]), context, fakeDeps(wire(reply, seed).client));
+      expect(result.error, seed).toBeNull();
+      expect(result.data!.regenerated_questions, seed).toBe(1);
+      expect(quoted, seed).toEqual(["q4: question 2 of this test"]);
+    }
+  });
+
+  it("a question still a near-duplicate of a lower-numbered one when its attempts run out fails with that reason", async () => {
+    // Question 2 repeats question 1 on every attempt. Question 3 passes verification only on its third
+    // attempt, with a repeat of question 1, so it has no attempt left once the repeat is found.
+    const disputed = new Set([FACTS[5]!, FACTS[6]!].map((f) => `${f}?`));
+    const reply = (call: Call) => {
+      if (call.schema === "solved_question") return [...disputed].some((d) => call.user.includes(d)) ? { answer: "C", other_defensible: [], reasoning: "" } : agree;
+      const slot = slotOf(call);
+      const attempt = attemptOf(call);
+      if (slot === 3) return mc([FACTS[5]!, FACTS[6]!, FACTS[0]!][attempt - 1]!);
+      return mc(FACTS[slot === 2 ? 0 : slot - 1]!);
+    };
+    const bp = blueprint([{}, {}, {}]);
+    for (const seed of ["out-1", "out-2", "out-3"]) {
+      const failed: [number, string, number | undefined][] = [];
+      const net = wire(reply, seed);
+      const all = await writeExam(bp, { ...context, finishAllSlots: true, onSlotFailed: (n, reason, status) => failed.push([n, reason, status]) }, fakeDeps(net.client));
+      expect(all, seed).toMatchObject({ data: null, status: 422 });
+      expect(failed.map(([n, reason, status]) => [n, reason.split(" (similarity")[0], status]), seed).toEqual([
+        [2, "the question is a near-duplicate of question 1 of this test", 422],
+        [3, "the question is a near-duplicate of question 1 of this test", 422],
+      ]);
+      expect(all.error, seed).toBe(`question 2: ${failed[0]![1]}; question 3: ${failed[1]![1]}`);
+      const writes = net.sent.filter((s) => s.startsWith("written_question")).map((s) => s.split(" ").slice(0, 4).join(" ")).sort();
+      expect(writes, seed).toEqual([
+        "written_question q1 attempt 1",
+        "written_question q2 attempt 1",
+        "written_question q2 attempt 2",
+        "written_question q2 attempt 3",
+        "written_question q3 attempt 1",
+        "written_question q3 attempt 2",
+        "written_question q3 attempt 3",
+      ]);
+
+      const first = await writeExam(bp, context, fakeDeps(wire(reply, seed).client));
+      expect(first, seed).toMatchObject({ data: null, status: 422 });
+      expect(first.error, seed).toMatch(/^question 2 failed verification 3 times: the question is a near-duplicate of question 1 of this test/);
+    }
+  });
+
+  it("first attempts are unchanged: their request bodies are byte-identical to before the slot-order change", async () => {
+    // Every draft passes, so every request is a first attempt. The hashes were recorded from the code before
+    // duplicates were settled in slot order; a change here makes every cached first attempt miss.
+    const numeric = { prompt_md: "A ball falls for 2 s from rest. How fast is it moving, in m/s?", options: null, matching: null, answer: { kind: "numeric", value: 19.6, tolerance: 0.2, unit: "m/s" }, reference_solution_md: "v = gt", rubric: null, common_mistakes: [] };
+    const reply = (call: Call) => {
+      if (call.schema === "solved_question") return call.user.includes("Question (numeric)") ? { answer: "19.6 m/s", other_defensible: [], reasoning: "" } : agree;
+      if (call.schema === "solved_open") return noOpenConflicts.solved_open;
+      if (call.schema === "open_agreement") return noOpenConflicts.open_agreement;
+      const slot = slotOf(call);
+      if (slot === 3) return partsDraft(["(i)", "(ii)"]);
+      if (slot === 4) return numeric;
+      return mc(FACTS[slot - 1]!);
+    };
+    const bp = blueprint([{}, {}, { ...partSlot, topic_id: "t3", chunk_ids: ["c3"] }, { section_id: "s3", type: "numeric", points: 2 }, {}]);
+    const earlier = { prompt_md: "Which organelle stores water in plant cells?", options: OPTIONS.map((text_md, i) => ({ label: "ABCD"[i]!, text_md })), matching: null, parts: null };
+    const net = wire(reply);
+    const result = await writeExam(bp, { ...context, avoid: [avoidFromQuestion(earlier)], rounds: { 2: 2 } }, fakeDeps(net.client));
+    expect(result.error).toBeNull();
+    expect(result.data!.regenerated_questions).toBe(0);
+    expect([...net.sent].sort()).toEqual([
+      "open_agreement q? cff9ad32d7a0832aeeb71069870c71a71fc9e2aaa2560d8c37efd5aef82049f9",
+      "solved_open q3 39e89a418cb94a61a8a7cae7c4850c027ce863cec622a735a6b588156744d9f0",
+      "solved_question q1 286aa1e9b28082bb6078d9afa4a13d254cb61c79b4def0d01a1797913124fb01",
+      "solved_question q2 751aa4252d954dd34686aec837b841d2508de51b5397f0c741a2af8986544b34",
+      "solved_question q4 176f1181d59275dd793c8d95984788a39b3b4d2b2c7609614dfbabed77113cff",
+      "solved_question q5 7e3e8cb8de859daf82b0a312a03a1f94995e4ee724677de8900dc5d8c3fe54d9",
+      "written_question q1 attempt 1 fbc4dc2323c193b89f9bec7acaea947ccef7c5d96482cfffefe730193d7b712d",
+      "written_question q2 attempt 1 e6e2d3996769a5303afa0d5bc47eeea41ba295543e0e316d2a24f6df7d0be6f6",
+      "written_question q3 attempt 1 261d7ae26398dcecb1f079ae6e9a575f1ae51cd2ffa9be15937e918673b53b3a",
+      "written_question q4 attempt 1 bedc88307e2092769954144cfcc5ca1c6c5fd3004dba0dd93052bbb71a419f56",
+      "written_question q5 attempt 1 0f02932ca5a2912e8d6f9b2625897c0f643bc520f296c88452f8961099314ebf",
+    ]);
   });
 });

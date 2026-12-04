@@ -46,13 +46,17 @@ export const FAKE_STYLE = {
 export type StudyControl = {
   /** While true, the writer's short answer for the "Applications" section (question 8) never has a rubric, so it fails its code check. */
   failApplicationsShortAnswer: boolean;
+  /** Every multiple choice question the writer returned, by the correct option the request asked for. */
+  mcByTarget: Record<string, object>;
+  /** When set, the writer's next multiple choice question with this target is a word-for-word copy of the recorded one (once). */
+  replayTarget: string | null;
 };
 
 const textOfParts = (request: { user: { type: string; text?: string }[] }) => request.user.map((p) => (p.type === "text" ? p.text ?? "" : "")).join("\n");
 
 /** A scripted fake model for every stage prep, exam and key use. Never sees a key; the solver reads the writer's marked option. */
 export function studyLlm(extra: Record<string, FakeReply> = {}) {
-  const control: StudyControl = { failApplicationsShortAnswer: false };
+  const control: StudyControl = { failApplicationsShortAnswer: false, mcByTarget: {}, replayTarget: null };
   let written = 0;
   const llm = fakeLlm({
     pdf_pages: (request) => {
@@ -101,7 +105,11 @@ export function studyLlm(extra: Record<string, FakeReply> = {}) {
         };
       }
       const target = /correct answer is option ([A-D])/.exec(request.system)?.[1] ?? "A";
-      return {
+      if (control.replayTarget === target && control.mcByTarget[target]) {
+        control.replayTarget = null;
+        return control.mcByTarget[target]!;
+      }
+      const fresh = {
         prompt_md,
         options: ["A", "B", "C", "D"].map((label, i) => ({ label, text_md: `${label === target ? "Verum " : ""}${word(base + 4 + i)} ${word(base + 8 + i)}` })),
         matching: null,
@@ -110,6 +118,8 @@ export function studyLlm(extra: Record<string, FakeReply> = {}) {
         rubric: null,
         common_mistakes: [],
       };
+      control.mcByTarget[target] ??= fresh;
+      return fresh;
     },
     solved_question: (request) => ({ answer: /([A-D])\. Verum/.exec(textOfParts(request))?.[1] ?? "?", other_defensible: [], reasoning: "" }),
     solved_open: { answer_md: "A complete answer." },

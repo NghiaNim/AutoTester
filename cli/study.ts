@@ -12,7 +12,7 @@ import { existsSync, statSync } from "node:fs";
 import { createDeps } from "@/lib/config/deps";
 import { exam, grade, key, prep } from "@/lib/study/commands";
 import type { StudyIo } from "@/lib/study/commands";
-import { USAGE, UsageError, parseArgs, userPath } from "@/lib/study/args";
+import { USAGE, UsageError, parseArgs, readSpendCap, userPath } from "@/lib/study/args";
 import type { StudyArgs } from "@/lib/study/args";
 
 async function main(): Promise<number> {
@@ -31,12 +31,12 @@ async function main(): Promise<number> {
     console.error(`${courseDir} is not a folder. Give the folder that holds the past exams and lecture files.\n\n${USAGE}`);
     return 1;
   }
-  const cap = Number(process.env.STUDY_SPEND_CAP_USD ?? 10);
-  if (!Number.isFinite(cap) || cap <= 0) {
-    console.error(`STUDY_SPEND_CAP_USD must be a positive number of dollars, got "${process.env.STUDY_SPEND_CAP_USD}". Unset it to use $10.`);
+  const cap = readSpendCap(root);
+  if (cap.error !== null) {
+    console.error(cap.error);
     return 1;
   }
-  const created = createDeps(root, { fresh: args.fresh, budgetUsd: cap });
+  const created = createDeps(root, { fresh: args.fresh, budgetUsd: cap.data });
   if (created.error !== null) {
     console.error(`${created.error}\nCheck .env.local (OPENROUTER_KEY and the model settings) and rerun.`);
     return 1;
@@ -55,7 +55,7 @@ async function main(): Promise<number> {
   } catch (e) {
     result = { data: null, error: `${args.command} stopped unexpectedly: ${e instanceof Error ? e.message : String(e)}. Rerun the same command; answers already paid for are cached.`, status: 500 };
   }
-  console.log(`spent $${created.data.llm.spend().total_usd.toFixed(2)} of $${cap.toFixed(2)}`);
+  console.log(`spent $${created.data.llm.spend().total_usd.toFixed(2)} of $${cap.data.toFixed(2)}`);
   if (result.error !== null) {
     console.error(result.error);
     return 1;

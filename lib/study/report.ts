@@ -16,6 +16,8 @@ export type ReportInput = {
   readings: ReadingSet;
   report: GradeReport;
   materials: MaterialSet;
+  /** The chunks the mock's questions cite (the mock's own sources.json); without it the current materials' chunks are used. */
+  sources?: MaterialSet["chunks"];
   /** The exam's layout, so questions are labelled as printed; without it they read "Question N". */
   layout?: Layout;
 };
@@ -49,7 +51,7 @@ function reviewList(input: ReportInput, lost: QuestionGrade[]): string {
   const byLabel = new Map<string, Source>();
   for (const g of lost) {
     const q = input.exam.questions.find((x) => x.number === g.number);
-    if (q) for (const s of sourcesOf(q, input.materials.chunks)) byLabel.set(s.label, s);
+    if (q) for (const s of sourcesOf(q, input.sources ?? input.materials.chunks)) byLabel.set(s.label, s);
   }
   const sorted = [...byLabel.values()].sort((a, b) => a.file.localeCompare(b.file) || a.at - b.at);
   if (sorted.length === 0) return "";
@@ -93,7 +95,7 @@ function breakdowns(input: ReportInput): string {
     add("type", plain(q.type), g);
   }
   const table = (title: string, kind: string) => breakdownTable(title, [...rows.get(kind)!].map(([label, r]) => ({ label, ...r })));
-  return `<section class="summary"><h2>Results</h2>${table("By section", "section")}${table("By unit", "unit")}${table("By question type", "type")}</section>`;
+  return `<section class="summary"><h2>Results</h2>${table("By section", "section")}${table("By unit (current units)", "unit")}${table("By question type", "type")}</section>`;
 }
 
 function yourAnswer(q: ExamQuestion, reading: Reading | undefined): string {
@@ -107,10 +109,12 @@ function yourAnswer(q: ExamQuestion, reading: Reading | undefined): string {
   return choice + text;
 }
 
-function criteriaHtml(g: QuestionGrade): string {
+function criteriaHtml(g: QuestionGrade, entry: AnswerKey["entries"][number] | undefined): string {
   if (g.criteria.length === 0) return "";
+  // The grade lists criteria in the rubric's order, so the k-th one belongs to the k-th rubric mark's part.
+  const marks = entry?.rubric ? (entry.rubric.kind === "criteria" ? entry.rubric.criteria : entry.rubric.steps) : [];
   return `<ul class="criteria">${g.criteria
-    .map((c) => `<li><b>${fraction(c.points_earned, c.points_possible)}</b> ${renderMarkdown(c.criterion_name, true)}${c.level ? ` (${escapeHtml(c.level)})` : ""}: ${escapeHtml(c.reasoning)}</li>`)
+    .map((c, i) => `<li><b>${fraction(c.points_earned, c.points_possible)}</b>${marks[i]?.part ? ` <span class="part">${escapeHtml(marks[i]!.part!)}</span>` : ""} ${renderMarkdown(c.criterion_name, true)}${c.level ? ` (${escapeHtml(c.level)})` : ""}: ${escapeHtml(c.reasoning)}</li>`)
     .join("")}</ul>`;
 }
 
@@ -123,9 +127,9 @@ function questionHtml(input: ReportInput, q: ExamQuestion, g: QuestionGrade): st
   const answer = entry ? answerLine(q, entry) : "";
   const solution = g.correct_solution_md.trim();
   return `<section class="result ${g.points >= g.max_points ? "full" : g.points > 0 ? "partial" : "none"}"><h3>${escapeHtml(labelOf(q, input))} <span class="pts">${fraction(g.points, g.max_points)}</span>${flag}</h3>
-<div class="prompt">${renderMarkdown(q.prompt_md)}</div>
+<div class="prompt">${renderMarkdown(q.prompt_md)}${(q.parts ?? []).map((p) => `<p class="part-prompt"><b>${escapeHtml(p.label)}</b> ${renderMarkdown(p.prompt_md, true)}</p>`).join("")}</div>
 <div class="yours"><b>What was read from your paper</b>${yourAnswer(q, reading)}</div>
-<div class="feedback"><b>Feedback</b><p>${escapeHtml(g.feedback)}</p>${criteriaHtml(g)}</div>
+<div class="feedback"><b>Feedback</b><p>${escapeHtml(g.feedback)}</p>${criteriaHtml(g, entry)}</div>
 <div class="correct"><b>Correct solution</b>${answer ? `<p>${answer}</p>` : ""}${solution ? `<div>${renderMarkdown(solution)}</div>` : ""}</div></section>`;
 }
 

@@ -61,9 +61,27 @@ const asData = (text: string) => text.replace(/<\s*\/\s*student_answer\s*>/gi, "
 /** Clamps each criterion to its points and scales the rubric total to the question's points. Code owns every number. */
 function settleOpen(q: ExamQuestion, rubric: Rubric, grade: OpenGrade, reading: Reading): Pick<QuestionGrade, "points" | "criteria" | "feedback" | "confidence"> {
   const parts = rubric.kind === "criteria" ? rubric.criteria.map((c) => ({ name: c.name, points: c.points })) : rubric.steps.map((s) => ({ name: s.description, points: s.points }));
-  const byName = new Map(grade.criteria.map((c) => [c.criterion_name.trim().toLowerCase(), c]));
+  // The k-th rubric criterion with a name takes the k-th grader entry with that name, so repeats across parts keep their own scores.
+  const norm = (name: string) => name.trim().toLowerCase();
+  const byName = new Map<string, OpenGrade["criteria"]>();
+  for (const c of grade.criteria) byName.set(norm(c.criterion_name), [...(byName.get(norm(c.criterion_name)) ?? []), c]);
+  // Names claim their entries first; criteria no name matched then take, by index, the entries no name claimed (only when the counts are equal).
+  const seen = new Map<string, number>();
+  const matched: (OpenGrade["criteria"][number] | undefined)[] = parts.map((part) => {
+    const key = norm(part.name);
+    const k = seen.get(key) ?? 0;
+    seen.set(key, k + 1);
+    return byName.get(key)?.[k];
+  });
+  const unclaimed = grade.criteria.map((c, i) => ({ c, i })).filter(({ c }) => !matched.includes(c));
+  const fill = grade.criteria.length === parts.length ? [...unclaimed] : [];
   const criteria: CriterionGrade[] = parts.map((part, i) => {
-    const given = byName.get(part.name.trim().toLowerCase()) ?? (grade.criteria.length === parts.length ? grade.criteria[i] : undefined);
+    let given = matched[i];
+    if (given === undefined) {
+      const at = fill.findIndex((u) => u.i === i);
+      const take = at >= 0 ? at : fill.length > 0 ? 0 : -1;
+      if (take >= 0) given = fill.splice(take, 1)[0]!.c;
+    }
     return {
       criterion_name: part.name,
       level: rubric.kind === "criteria" ? (given?.level ?? null) : null,

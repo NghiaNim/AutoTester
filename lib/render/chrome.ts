@@ -25,13 +25,27 @@ export function chromePath(): string | null {
   return CANDIDATES.find((p) => existsSync(p)) ?? null;
 }
 
+/**
+ * Starts headless Chrome. Chrome's start-up occasionally stalls on a busy Mac (about one launch in fifty
+ * never prints its WebSocket URL, even on an idle machine); a second attempt then succeeds in about a second.
+ * Only the start-up is retried, never the work done with the browser, so a real rendering failure still surfaces.
+ */
+async function launchChrome(executablePath: string): Promise<Browser> {
+  const options = { executablePath, headless: true, timeout: 20_000, args: ["--no-first-run", "--no-default-browser-check", "--disable-extensions"] };
+  try {
+    return await puppeteer.launch(options);
+  } catch {
+    return await puppeteer.launch(options);
+  }
+}
+
 /** Runs `fn` with a headless Chrome that is always closed afterwards. */
 export async function withChrome<T>(fn: (browser: Browser) => Promise<T>): Promise<Result<T>> {
   const executablePath = chromePath();
   if (!executablePath) return err("Chrome not found; set CHROME_PATH", 500);
   let browser: Browser;
   try {
-    browser = await puppeteer.launch({ executablePath, headless: true, args: ["--no-first-run", "--no-default-browser-check", "--disable-extensions"] });
+    browser = await launchChrome(executablePath);
   } catch (e) {
     return err(`Could not start Chrome: ${e instanceof Error ? e.message : String(e)}`, 500);
   }

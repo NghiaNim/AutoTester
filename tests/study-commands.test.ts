@@ -4,7 +4,8 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { chromePath } from "@/lib/render/chrome";
 import { AnswerKeySchema, MaterialSetSchema, RenderedExamSchema, StyleProfileSchema } from "@/lib/schemas";
-import { exam, key, prep } from "@/lib/study/commands";
+import { exam, key, mockSources, prep } from "@/lib/study/commands";
+import { openWorkspace } from "@/lib/study/workspace";
 import { CourseSchema } from "@/lib/study/course";
 import { err } from "@/lib/utils/result";
 import { MATERIALS, SAMPLES, makeCourse, pastBlock, studyIo, SHORT_BLOCK } from "./helpers/study-course";
@@ -83,6 +84,23 @@ describe("prep", () => {
       "past exams given as photos: 2022-quiz.png, 2023-final-p1.jpg, 2023-final-p2.jpeg. Combine each exam's pages into one PDF (one file per exam), then rerun prep.",
     );
     expect(llm.requests).toHaveLength(0);
+  });
+
+  it("prep's advice for a PDF range the reader keeps failing names the --fresh command, in one clean sentence", async () => {
+    const dir = await course();
+    const { io } = studyIo({
+      pdf_pages: (request) => {
+        const text = request.user.map((p) => (p.type === "text" ? p.text : "")).join("\n");
+        const [, file = "", count = "1"] = /File (\S+), pages \d+ to \d+: this file has (\d+) page/.exec(text) ?? [];
+        const all = Array.from({ length: Number(count) }, (_, i) => ({ page: i + 1, text: `Page ${i + 1} text of ${file} with several words in it.` }));
+        return { pages: file.includes("week1") ? all.slice(1) : all };
+      },
+    });
+    const result = await prep(dir, io, {});
+    expect(result.error).toMatch(/^materials\.json: week1-slides\.pdf: pages 1.\d+ could not be read: missing page\(s\) 1; the reader's failing answers are cached/);
+    expect(result.error).toContain("Rerun with `npm run study -- prep <course folder> --fresh`; --fresh reads every file prep reads again, about the cost of the first prep.");
+    expect(result.error).not.toContain("..");
+    expect(result.error).not.toMatch(/Fix the lecture files/);
   });
 
   it("a single photo of a past exam is still allowed", async () => {
@@ -228,6 +246,32 @@ describe.skipIf(!hasChrome)("exam and key", () => {
   );
 
   it(
+    "a mock whose writer repeats an earlier mock's question word for word, options included, is rejected as a near-duplicate",
+    async () => {
+      const dir = await course();
+      const { io, llm, control } = studyIo();
+      expect((await prep(dir, io, {})).error).toBeNull();
+      expect((await exam(dir, io, {})).error).toBeNull();
+      const mock1 = RenderedExamSchema.parse(await readJson(mockFile(dir, 1, "exam.json")));
+      const copied = mock1.questions.find((q) => q.options !== null)!;
+      const target = copied.options!.find((o) => o.text_md.startsWith("Verum"))!.label;
+      control.replayTarget = target;
+      const before = llm.requests.length;
+      const second = await exam(dir, io, {});
+      expect(second.error).toBeNull();
+      expect(control.replayTarget).toBeNull();
+      const mock2 = RenderedExamSchema.parse(await readJson(mockFile(dir, 2, "exam.json")));
+      expect(mock2.questions.some((q) => q.prompt_md === copied.prompt_md)).toBe(false);
+      const writers = llm.requests.slice(before).filter((r) => r.schema_name === "written_question").map((r) => llm.textOf(r));
+      // Avoid items are numbered past-exam blocks first, then mock 1's questions in order.
+      const past = (await readJson(path.join(dir, "study", "past-questions.json"))) as { samples: { questions: string[] }[] };
+      const index = past.samples.reduce((n, sample) => n + sample.questions.length, 0) + mock1.questions.indexOf(copied) + 1;
+      expect(writers.some((text) => text.includes(`rejected because the question is a near-duplicate of text to avoid ${index} (`))).toBe(true);
+    },
+    300_000,
+  );
+
+  it(
     "exam honours the question count and the minutes",
     async () => {
       const dir = await course();
@@ -315,8 +359,15 @@ describe.skipIf(!hasChrome)("exam and key", () => {
       await rm(materialsFile);
       expect((await key(dir, 1, io)).error).toBeNull();
       await writeFile(materialsFile, kept);
+      const ws = openWorkspace(dir);
+      const own = await mockSources(ws, ws.mockDir(1), "fix");
+      expect(own.data).toEqual(sources);
       await rm(mockFile(dir, 1, "sources.json"));
       expect((await key(dir, 1, io)).error).toBeNull();
+      // Without sources.json the key's sources are the chunks of materials.json, all of them.
+      const fallback = await mockSources(ws, ws.mockDir(1), "fix");
+      expect(fallback.error).toBeNull();
+      expect(fallback.data).toEqual(MaterialSetSchema.parse(await readJson(materialsFile)).chunks);
     },
     240_000,
   );
