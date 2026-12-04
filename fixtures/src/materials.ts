@@ -744,4 +744,213 @@ export const BUNDLES: Bundle[] = [
       "Legacy and Mannerism",
     ],
   },
+  {
+    pack: "essay-exam",
+    deckTitle: "Ocean Currents and Climate",
+    deckSubtitle: "OCEA 150 · Lecture 9",
+    slides: [
+      {
+        title: "Why the oceans matter for climate",
+        bullets: [
+          "The oceans cover about 71 percent of Earth's surface and store most of the heat added to the climate system",
+          "Water holds about four times as much heat per kilogram as air",
+          "Currents move that heat from the tropics toward the poles",
+        ],
+      },
+      {
+        title: "Surface currents and the wind",
+        bullets: [
+          "Surface currents are driven mainly by the prevailing winds: the trade winds and the westerlies",
+          "Currents reach down only a few hundred meters",
+          "The Earth's rotation bends moving water, an effect called the Coriolis effect",
+        ],
+      },
+      {
+        title: "Gyres",
+        bullets: [
+          "Each major ocean basin has a large circular system of currents called a gyre",
+          "Gyres turn clockwise in the Northern Hemisphere and counterclockwise in the Southern Hemisphere",
+          "Floating debris collects at the calm center of a gyre, as in the Great Pacific Garbage Patch",
+        ],
+      },
+      {
+        title: "The Gulf Stream",
+        bullets: [
+          "The Gulf Stream carries warm water from the Gulf of Mexico north along the US coast and across the Atlantic",
+          "At its strongest it carries about 30 million cubic meters of water per second",
+          "It warms the climate of western Europe by several degrees compared with the same latitude elsewhere",
+        ],
+      },
+      {
+        title: "Western boundary currents",
+        bullets: [
+          "Warm, narrow, fast currents run along the western edge of each ocean basin, such as the Kuroshio off Japan",
+          "Cold, broad, slow currents return along the eastern edge, such as the California Current",
+        ],
+      },
+      {
+        title: "Thermohaline circulation",
+        bullets: [
+          "Thermohaline circulation is driven by differences in water density, which depends on temperature and salinity",
+          "Cold, salty water is dense and sinks in the North Atlantic and near Antarctica",
+          "The slow deep flow is often called the global conveyor belt",
+        ],
+      },
+      {
+        title: "How long the conveyor belt takes",
+        bullets: [
+          "A parcel of water takes roughly 1,000 years to complete one circuit of the global conveyor belt",
+          "Deep water that sinks in the North Atlantic flows south, then east around Antarctica, then rises in the Indian and Pacific oceans",
+        ],
+      },
+      {
+        title: "Upwelling",
+        bullets: [
+          "Upwelling brings cold, nutrient-rich water from depth to the surface",
+          "It is strongest along the west coasts of continents, where winds push surface water offshore",
+          "Upwelling zones support some of the richest fisheries in the world, such as the coast of Peru",
+        ],
+      },
+      {
+        title: "El Nino and La Nina",
+        bullets: [
+          "During El Nino the trade winds weaken and warm water spreads east across the Pacific",
+          "El Nino events return every two to seven years",
+          "La Nina is the opposite phase, with stronger trade winds and cooler surface water in the eastern Pacific",
+        ],
+      },
+      {
+        title: "Effects of El Nino",
+        bullets: [
+          "El Nino shuts down upwelling off Peru and collapses the anchovy catch",
+          "It brings heavy rain to the west coast of South America and drought to Indonesia and Australia",
+          "Global average temperature rises slightly in an El Nino year",
+        ],
+      },
+      {
+        title: "The ocean and the carbon cycle",
+        bullets: [
+          "The oceans have absorbed roughly 25 percent of the carbon dioxide people have emitted",
+          "Cold water dissolves more carbon dioxide than warm water, so polar seas are a major carbon sink",
+          "Dissolved carbon dioxide forms carbonic acid, which lowers the pH of seawater: ocean acidification",
+        ],
+      },
+      {
+        title: "Key numbers",
+        imageRows: [
+          ["Mid-Atlantic overturning", "about 17 million cubic meters per second"],
+          ["Antarctic Circumpolar Current", "the largest current, about 135 million cubic meters per second"],
+        ],
+      },
+      {
+        title: "Sea level and thermal expansion",
+        bullets: [
+          "Warming water expands, and thermal expansion has caused about a third of recent sea-level rise",
+          "Melting land ice, including Greenland and Antarctica, supplies most of the rest",
+        ],
+      },
+      {
+        title: "Arctic sea ice and the albedo effect",
+        bullets: [
+          "Sea ice reflects most sunlight, but open water absorbs it; this is the ice-albedo feedback",
+          "Summer Arctic sea ice has shrunk by about 13 percent per decade since satellite records began in 1979",
+          "More absorbed heat melts more ice, which speeds warming in the Arctic",
+        ],
+      },
+      {
+        title: "Could the conveyor belt slow down?",
+        bullets: [
+          "Fresh water from melting Greenland ice makes North Atlantic surface water less dense and slows sinking",
+          "Measurements suggest the Atlantic overturning has weakened over recent decades",
+          "A strong slowdown would cool northwestern Europe and shift tropical rain belts",
+        ],
+      },
+      {
+        title: "Monitoring the oceans",
+        bullets: [
+          "The Argo program has deployed about 4,000 profiling floats that dive to 2,000 meters and report temperature and salinity",
+          "Satellites measure sea-surface height and temperature across the whole globe",
+        ],
+      },
+      {
+        title: "Summary",
+        bullets: [
+          "Currents redistribute heat; gyres, boundary currents and the conveyor belt work at different depths and speeds",
+          "The oceans buffer climate change by absorbing heat and carbon, at the cost of warming, acidification and sea-level rise",
+        ],
+      },
+    ],
+    webTitle: "Ocean Currents and Climate: A Study Guide",
+    webIntro:
+      "The oceans store heat, move it around the planet and absorb carbon dioxide. This guide covers surface currents, deep circulation, the El Nino cycle and what ocean change means for climate.",
+    webSections: [
+      {
+        heading: "Heat storage and surface currents",
+        paragraphs: [
+          "The oceans cover about 71 percent of Earth's surface and store most of the heat added to the climate system. Water holds about four times as much heat per kilogram as air, and currents move that heat from the tropics toward the poles.",
+          "Surface currents are driven mainly by the prevailing winds: the trade winds and the westerlies. They reach down only a few hundred meters, and the Earth's rotation bends them, an effect called the Coriolis effect.",
+          "Each major ocean basin has a large circular system of currents called a gyre. Gyres turn clockwise in the Northern Hemisphere and counterclockwise in the Southern Hemisphere, and floating debris collects at the calm center of a gyre, as in the Great Pacific Garbage Patch.",
+        ],
+      },
+      {
+        heading: "The Gulf Stream and boundary currents",
+        paragraphs: [
+          "The Gulf Stream carries warm water from the Gulf of Mexico north along the US coast and across the Atlantic. At its strongest it carries about 30 million cubic meters of water per second, and it warms the climate of western Europe by several degrees compared with the same latitude elsewhere.",
+          "Warm, narrow, fast currents run along the western edge of each ocean basin, such as the Kuroshio off Japan. Cold, broad, slow currents return along the eastern edge, such as the California Current.",
+        ],
+      },
+      {
+        heading: "The global conveyor belt",
+        paragraphs: [
+          "Thermohaline circulation is driven by differences in water density, which depends on temperature and salinity. Cold, salty water is dense and sinks in the North Atlantic and near Antarctica; the slow deep flow is often called the global conveyor belt.",
+          "A parcel of water takes roughly 1,000 years to complete one circuit of the conveyor belt. Deep water that sinks in the North Atlantic flows south, then east around Antarctica, then rises in the Indian and Pacific oceans.",
+          "Upwelling brings cold, nutrient-rich water from depth to the surface. It is strongest along the west coasts of continents, where winds push surface water offshore, and it supports some of the richest fisheries in the world, such as the coast of Peru.",
+        ],
+        table: [
+          ["Mid-Atlantic overturning", "About 17 million cubic meters per second"],
+          ["Antarctic Circumpolar Current", "The largest current, about 135 million cubic meters per second"],
+        ],
+      },
+      {
+        heading: "El Nino and La Nina",
+        paragraphs: [
+          "During El Nino the trade winds weaken and warm water spreads east across the Pacific. El Nino events return every two to seven years. La Nina is the opposite phase, with stronger trade winds and cooler surface water in the eastern Pacific.",
+          "El Nino shuts down upwelling off Peru and collapses the anchovy catch. It brings heavy rain to the west coast of South America and drought to Indonesia and Australia, and global average temperature rises slightly in an El Nino year.",
+        ],
+      },
+      {
+        heading: "Carbon, ice and sea level",
+        paragraphs: [
+          "The oceans have absorbed roughly 25 percent of the carbon dioxide people have emitted. Cold water dissolves more carbon dioxide than warm water, so polar seas are a major carbon sink. Dissolved carbon dioxide forms carbonic acid, which lowers the pH of seawater: ocean acidification.",
+          "Warming water expands, and thermal expansion has caused about a third of recent sea-level rise; melting land ice, including Greenland and Antarctica, supplies most of the rest.",
+          "Sea ice reflects most sunlight, but open water absorbs it; this is the ice-albedo feedback. Summer Arctic sea ice has shrunk by about 13 percent per decade since satellite records began in 1979, and more absorbed heat melts more ice, which speeds warming in the Arctic.",
+        ],
+      },
+      {
+        heading: "A slowing conveyor belt, and how we watch it",
+        paragraphs: [
+          "Fresh water from melting Greenland ice makes North Atlantic surface water less dense and slows sinking. Measurements suggest the Atlantic overturning has weakened over recent decades, and a strong slowdown would cool northwestern Europe and shift tropical rain belts.",
+          "The Argo program has deployed about 4,000 profiling floats that dive to 2,000 meters and report temperature and salinity, and satellites measure sea-surface height and temperature across the whole globe.",
+        ],
+      },
+    ],
+    topicList: [
+      "Why the oceans matter for climate",
+      "Surface currents and the wind",
+      "Gyres",
+      "The Gulf Stream",
+      "Western boundary currents",
+      "Thermohaline circulation",
+      "The timescale of the global conveyor belt",
+      "Upwelling and fisheries",
+      "El Nino and La Nina",
+      "Effects of El Nino",
+      "The ocean and the carbon cycle",
+      "Current strengths: key numbers",
+      "Sea level and thermal expansion",
+      "Arctic sea ice and the albedo effect",
+      "Could the conveyor belt slow down?",
+      "Monitoring the oceans",
+    ],
+  },
 ];

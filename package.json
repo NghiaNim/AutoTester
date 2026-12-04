@@ -17,7 +17,8 @@
     "fixtures:build": "tsx fixtures/build.ts",
     "fixtures:pdf-decks": "tsx fixtures/build.ts --pdf-decks",
     "fixtures:topical-samples": "tsx fixtures/build.ts --samples-tex",
-    "fixtures:fill-samples": "tsx fixtures/build.ts --samples-html"
+    "fixtures:fill-samples": "tsx fixtures/build.ts --samples-html",
+    "fixtures:scan-samples": "tsx fixtures/build.ts --samples-scan"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

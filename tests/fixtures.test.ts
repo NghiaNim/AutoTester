@@ -130,6 +130,41 @@ describe("fill-in-quiz", () => {
   });
 });
 
+describe("essay-exam", () => {
+  const pack = packs.find((p) => p.manifest.id === "essay-exam");
+
+  it("essay-exam is a holdout pack with three samples, one held back, a valid v2 gold of 3 essays, and 15 planted facts", () => {
+    expect(pack).toBeDefined();
+    const { manifest, style } = pack!;
+    expect(manifest.split).toBe("holdout");
+    expect(manifest.covers).toEqual(["essay"]);
+    expect(manifest.samples).toHaveLength(3);
+    expect(manifest.samples.filter((s) => s.held_back)).toHaveLength(1);
+    expect(manifest.samples.every((s) => s.file.endsWith(".pdf") && s.authoring_tool === "scanned, image-only PDF" && s.pages === 4)).toBe(true);
+    expect(StyleProfileSchema.safeParse(style).success).toBe(true);
+    expect(style.total_points.value).toBe(60);
+    expect(style.time_limit?.minutes).toBe(75);
+    expect(style.sections.flatMap((s) => s.questions.map((q) => [q.type, q.points]))).toEqual([["essay", 15], ["essay", 15], ["essay", 30]]);
+    expect(pack!.plantedFacts).toHaveLength(15);
+    expect(pack!.plantedFacts.filter((f) => f.deck_image_only)).toHaveLength(2);
+  });
+
+  it("essay-exam samples have no text layer", async () => {
+    expect(pack).toBeDefined();
+    for (const sample of pack!.manifest.samples) {
+      const pdf = await PDFDocument.load(await readFile(path.join(pack!.dir, sample.file)));
+      expect(pdf.getPageCount()).toBe(sample.pages);
+      for (const page of pdf.getPages()) {
+        const resources = page.node.Resources();
+        const fonts = resources?.get(PDFName.of("Font"));
+        const fontDict = fonts ? pdf.context.lookupMaybe(fonts, PDFDict) : undefined;
+        expect(fontDict === undefined || fontDict.keys().length === 0).toBe(true);
+        expect(resources?.get(PDFName.of("XObject"))).toBeDefined();
+      }
+    }
+  });
+});
+
 describe("deck size", () => {
   for (const pack of packs.filter((p) => p.manifest.split === "dev" && p.manifest.materials.pdf_deck !== null)) {
     it(`${pack.manifest.id}: every dev pack's PDF deck has at least half as many content pages as its exam has questions`, async () => {

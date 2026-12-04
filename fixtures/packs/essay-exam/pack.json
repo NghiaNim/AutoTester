@@ -1,0 +1,45 @@
+{
+  "id": "essay-exam",
+  "split": "holdout",
+  "description": "A 60-point, 75-minute history exam of three essays: two short essays of 15 points (one page of ruled lines each) and one long essay of 30 points (two pages). Synthetic; samples are typeset, then scanned: page images only, with no text layer. Holdout: never used for tuning.",
+  "covers": [
+    "essay"
+  ],
+  "sample_subject": "Twentieth-century European history",
+  "samples": [
+    {
+      "file": "samples/exam-1-origins-of-war.pdf",
+      "held_back": false,
+      "authoring_tool": "scanned, image-only PDF",
+      "pages": 4,
+      "words": 146
+    },
+    {
+      "file": "samples/exam-2-interwar-europe.pdf",
+      "held_back": false,
+      "authoring_tool": "scanned, image-only PDF",
+      "pages": 4,
+      "words": 129
+    },
+    {
+      "file": "samples/exam-3-cold-war-europe.pdf",
+      "held_back": true,
+      "authoring_tool": "scanned, image-only PDF",
+      "pages": 4,
+      "words": 140
+    }
+  ],
+  "materials": {
+    "subject": "Ocean currents and climate",
+    "deck": "materials/deck.pptx",
+    "web": {
+      "live_url": null,
+      "snapshot": "materials/web/snapshot.html"
+    },
+    "topic_list": "materials/topic-list.txt",
+    "pdf_deck": [
+      "materials/deck.pdf"
+    ],
+    "scanned_pdf": "materials/deck-scanned.pdf"
+  }
+}

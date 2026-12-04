@@ -1,0 +1,17 @@
+[
+  {"id": "f01", "fact": "The oceans store most of the heat added to the climate system.", "needles": [["oceans"], ["heat"], ["71 percent"]], "deck_image_only": false},
+  {"id": "f02", "fact": "The Gulf Stream carries warm water north along the US coast and across the Atlantic, warming western Europe.", "needles": [["gulf stream"], ["western europe"]], "deck_image_only": false},
+  {"id": "f03", "fact": "Gyres turn clockwise in the Northern Hemisphere and counterclockwise in the Southern Hemisphere.", "needles": [["gyre"], ["clockwise"]], "deck_image_only": false},
+  {"id": "f04", "fact": "Surface currents are driven mainly by the prevailing winds, bent by the Coriolis effect.", "needles": [["trade winds"], ["coriolis"]], "deck_image_only": false},
+  {"id": "f05", "fact": "Thermohaline circulation is driven by differences in water density from temperature and salinity.", "needles": [["thermohaline"], ["density"]], "deck_image_only": false},
+  {"id": "f06", "fact": "A parcel of water takes roughly 1,000 years to complete one circuit of the global conveyor belt.", "needles": [["1,000 years"], ["conveyor belt"]], "deck_image_only": false},
+  {"id": "f07", "fact": "Upwelling brings cold, nutrient-rich water to the surface and supports fisheries such as those off Peru.", "needles": [["upwelling"], ["nutrient"], ["peru"]], "deck_image_only": false},
+  {"id": "f08", "fact": "El Nino events return every two to seven years as the trade winds weaken.", "needles": [["el nino"], ["two to seven years"]], "deck_image_only": false},
+  {"id": "f09", "fact": "El Nino brings drought to Indonesia and Australia.", "needles": [["el nino"], ["drought"], ["indonesia"]], "deck_image_only": false},
+  {"id": "f10", "fact": "The oceans have absorbed roughly 25 percent of the carbon dioxide people have emitted.", "needles": [["25 percent"], ["carbon dioxide"]], "deck_image_only": false},
+  {"id": "f11", "fact": "Dissolved carbon dioxide lowers the pH of seawater, which is called ocean acidification.", "needles": [["acidification"], ["ph"]], "deck_image_only": false},
+  {"id": "f12", "fact": "Thermal expansion has caused about a third of recent sea-level rise.", "needles": [["thermal expansion"], ["a third"]], "deck_image_only": false},
+  {"id": "f13", "fact": "Summer Arctic sea ice has shrunk by about 13 percent per decade since 1979.", "needles": [["13 percent"], ["1979"]], "deck_image_only": false},
+  {"id": "f14", "fact": "The Antarctic Circumpolar Current is the largest current, at about 135 million cubic meters per second.", "needles": [["circumpolar"], ["135 million"]], "deck_image_only": true},
+  {"id": "f15", "fact": "The mid-Atlantic overturning carries about 17 million cubic meters per second.", "needles": [["overturning"], ["17 million"]], "deck_image_only": true}
+]

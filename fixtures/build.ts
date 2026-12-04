@@ -15,6 +15,7 @@ import sharp from "sharp";
 import { printPdf, screenshotPages } from "../lib/render/chrome";
 import { countWords } from "../evals/lib/exam-text";
 import { BUNDLES, Bundle, WebSection } from "./src/materials";
+import { ESSAY_COURSE, ESSAY_EXAMS, ESSAY_INSTRUCTIONS, ESSAY_MINUTES, ESSAY_TOTAL_POINTS, EssayExam } from "./src/essay-exam";
 import { FILL_COURSE, FILL_INSTRUCTIONS, FILL_MINUTES, FILL_QUIZZES, FILL_TOTAL_POINTS, FillQuiz } from "./src/fill-in-quiz";
 import { MC_COURSE, MC_INSTRUCTIONS, MC_NAME_LINE, MC_QUIZZES, McQuiz } from "./src/mc-quiz";
 import {
@@ -242,6 +243,78 @@ async function buildFillSamples() {
   }
 }
 
+/* ---------- essay-exam samples: typeset, rasterized, noised, image-only PDF; built only when asked (--samples-scan) ---------- */
+
+const ESSAY_PAGE_W = 816; // US letter at 96 CSS px per inch
+const ESSAY_PAGE_H = 1056;
+
+function essayExamHtml(exam: EssayExam): string {
+  const e = escapeXml;
+  const lines = `<div class="lines"></div>`;
+  const question = (n: number, points: number, text: string) =>
+    `<div class="q"><b>${n}.</b> <b>(${points} points)</b> ${e(text)}</div>`;
+  const pages = [
+    `<section class="page"><div class="head"><div class="course">${e(ESSAY_COURSE)}</div><div class="exam">${e(exam.title)}, ${e(exam.term)}</div>
+<div class="meta"><span>Name: ______________________________</span><span>Time: ${ESSAY_MINUTES} minutes &nbsp;·&nbsp; Total: ${ESSAY_TOTAL_POINTS} points</span></div>
+<p><i>Instructions.</i> ${e(ESSAY_INSTRUCTIONS)}</p>
+<h2>Section A: Short essays (30 points)</h2><p class="sm">Answer both questions. Each is worth 15 points; write on the lines below it.</p></div>${question(1, 15, exam.short[0])}${lines}</section>`,
+    `<section class="page">${question(2, 15, exam.short[1])}${lines}</section>`,
+    `<section class="page"><h2>Section B: Long essay (30 points)</h2><p class="sm">Answer the question below. Plan before you write; you have two pages.</p>${question(3, 30, exam.long)}${lines}</section>`,
+    `<section class="page"><div class="cont">Question 3, continued</div>${lines}</section>`,
+  ];
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;font-family:"Times New Roman",Times,serif;font-size:15px;line-height:1.35;color:#151515}
+.page{width:${ESSAY_PAGE_W}px;height:${ESSAY_PAGE_H}px;box-sizing:border-box;padding:64px 72px;background:#fff;display:flex;flex-direction:column;overflow:hidden}
+.course{font-size:22px;font-weight:bold}.exam{font-size:17px;margin:2px 0 10px}.meta{display:flex;justify-content:space-between;margin:6px 0}
+h2{font-size:16px;margin:14px 0 2px;border-bottom:1px solid #333;padding-bottom:2px}.sm{margin:4px 0 8px;font-size:13px}
+.q{margin:12px 0 10px}.cont{font-style:italic;margin-bottom:6px;font-size:13px}
+.lines{flex:1;margin-top:6px;background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 31px,#555 31px,#555 32px)}
+</style></head><body>${pages.join("")}</body></html>`;
+}
+
+/** A small deterministic generator, so a rebuild differs only by what Chrome and sharp themselves vary. */
+function seeded(seed: number): () => number {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Light scan noise: slightly gray paper, a little grain, a rotation of at most 1 degree. */
+async function scanned(png: Uint8Array, random: () => number): Promise<Buffer> {
+  const meta = await sharp(png).metadata();
+  const w = meta.width!;
+  const h = meta.height!;
+  const angle = (random() * 2 - 1) * 0.9;
+  const rotated = await sharp(png)
+    .linear(0.93, 6)
+    .rotate(angle, { background: "#dcdcdc" })
+    .resize(w, h, { fit: "cover" })
+    .toBuffer();
+  const grain = await sharp({ create: { width: w, height: h, channels: 3, background: "#808080", noise: { type: "gaussian", mean: 128, sigma: 14 } } }).png().toBuffer();
+  return sharp(rotated).composite([{ input: grain, blend: "overlay" }]).greyscale().jpeg({ quality: 72 }).toBuffer();
+}
+
+async function buildEssaySamples() {
+  for (const [i, exam] of ESSAY_EXAMS.entries()) {
+    const shots = await screenshotPages(essayExamHtml(exam), SCAN_DPI);
+    const random = seeded(240 + i);
+    const pdf = await PDFDocument.create();
+    pdf.setProducer("Scanner");
+    pdf.setCreator("Scanner");
+    for (const shot of shots) {
+      const image = await pdf.embedJpg(await scanned(shot, random));
+      const page = pdf.addPage([612, 792]);
+      page.drawImage(image, { x: 0, y: 0, width: 612, height: 792 });
+    }
+    write(packDir("essay-exam", "samples", exam.file), await pdf.save());
+    stats[`essay-exam/${exam.file}`] = { pages: shots.length, words: countWords([ESSAY_INSTRUCTIONS, ...exam.short, exam.long].join(" ")) };
+  }
+}
+
 /* ---------- materials: PPTX, HTML snapshot, topic list ---------- */
 
 const escapeXml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -453,6 +526,11 @@ async function main() {
   // Needs pdflatex, so it runs only on request; the committed PDFs and .tex sources are the fixtures.
   if (process.argv.includes("--samples-tex")) {
     buildTopicalSamples();
+    console.log(JSON.stringify(stats, null, 2));
+    return;
+  }
+  if (process.argv.includes("--samples-scan")) {
+    await buildEssaySamples();
     console.log(JSON.stringify(stats, null, 2));
     return;
   }

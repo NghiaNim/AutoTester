@@ -1,0 +1,102 @@
+{
+  "schema_version": 2,
+  "general_instructions": "Answer all three essays in the space provided. Write in ink and use complete sentences. Support each argument with specific events, dates and people from lecture and the readings. No notes or books.",
+  "name": "HIST 240 essay exam",
+  "time_limit": {
+    "minutes": 75,
+    "provenance": "stated"
+  },
+  "total_points": {
+    "value": 60,
+    "provenance": "stated"
+  },
+  "sections": [
+    {
+      "id": "s1",
+      "basis": "format",
+      "title_template": "Section A: Short essays ({points} points)",
+      "instructions": "Answer both questions. Each is worth 15 points; write on the lines below it.",
+      "questions": [
+        {
+          "type": "essay",
+          "points": 15,
+          "parts": null
+        },
+        {
+          "type": "essay",
+          "points": 15,
+          "parts": null
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "basis": "format",
+      "title_template": "Section B: Long essay ({points} points)",
+      "instructions": "Answer the question below. Plan before you write; you have two pages.",
+      "questions": [
+        {
+          "type": "essay",
+          "points": 30,
+          "parts": null
+        }
+      ]
+    }
+  ],
+  "question_types": [
+    {
+      "question_type": "essay",
+      "stem_words": {
+        "min": 25,
+        "max": 65
+      },
+      "options": null,
+      "sub_parts": null,
+      "answer_space": {
+        "kind": "lines",
+        "lines": 20
+      },
+      "show_work": false
+    }
+  ],
+  "difficulty_mix": {
+    "recall": 0.0,
+    "apply": 0.2,
+    "analyze": 0.8
+  },
+  "voice_notes": [
+    "Three essays in two sections: Section A holds two short essays of 15 points, Section B one long essay of 30 points.",
+    "Each short essay gets one full page of ruled lines (about 20 lines, the first below the exam header); the long essay gets two pages, the second headed 'Question 3, continued'.",
+    "Every question begins with its number and points in bold, such as '1. (15 points)', then the prompt; the section heading and a one-line note give the points again.",
+    "Short prompts are one or two sentences that ask to explain or describe a specific event, treaty or policy and name what the answer must include.",
+    "The long prompt sets up a debate among historians, asks the student to choose a position and argue it against alternatives, and requires at least four specific events or decisions as evidence.",
+    "Formal, plain academic voice; no sub-parts, no choices between questions."
+  ],
+  "exemplars": [
+    {
+      "question_type": "essay",
+      "text": "Explain how the hyperinflation of 1923 damaged the standing of a young republic among its middle class.",
+      "never_copy": true
+    },
+    {
+      "question_type": "essay",
+      "text": "Argue whether a state's collapse was avoidable until a given year. Consider its constitution, its economy and its leaders, and use specific evidence from at least three.",
+      "never_copy": true
+    }
+  ],
+  "layout": {
+    "paper_size": "letter",
+    "columns": 1,
+    "numbering": "continuous",
+    "number_format": "1.",
+    "points_placement": "before_stem",
+    "part_points": "none"
+  },
+  "not_reproduced": [],
+  "disagreements": [],
+  "source_samples": [
+    "exam-1-origins-of-war.pdf",
+    "exam-2-interwar-europe.pdf",
+    "exam-3-cold-war-europe.pdf"
+  ]
+}
