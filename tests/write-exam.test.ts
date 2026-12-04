@@ -250,6 +250,26 @@ describe("writeExam", () => {
     expect(userText(second!)).toContain("(a)");
   });
 
+  it("part labels that differ only in punctuation are accepted with the slot's labels", async () => {
+    const llm = fakeLlm({ written_question: partsDraft(["a", "b"], [{ description: "Names ATP", points: 3, part: "(a)" }, { description: "Names respiration", points: 4, part: "(b)" }]), ...noOpenConflicts });
+    const slot = { ...partSlot, parts: [{ label: "(a)", points: 3 }, { label: "(b)", points: 4 }] };
+    const result = await writeExam(blueprint([slot]), context, fakeDeps(llm));
+    expect(result.error).toBeNull();
+    expect(result.data!.regenerated_questions).toBe(0);
+    expect(result.data!.exam.questions[0]!.parts!.map((p) => p.label)).toEqual(["(a)", "(b)"]);
+  });
+
+  it("rubric parts that differ only in punctuation are stored with the slot's labels", async () => {
+    const steps = [{ description: "Names ATP", points: 3, part: "A)" }, { description: "Names respiration", points: 4, part: "b" }];
+    const llm = fakeLlm({ written_question: partsDraft(["(a)", "(b)"], steps), ...noOpenConflicts });
+    const slot = { ...partSlot, parts: [{ label: "(a)", points: 3 }, { label: "(b)", points: 4 }] };
+    const result = await writeExam(blueprint([slot]), context, fakeDeps(llm));
+    expect(result.error).toBeNull();
+    expect(result.data!.regenerated_questions).toBe(0);
+    const rubric = result.data!.key.entries[0]!.rubric as { steps: { part: string }[] };
+    expect(rubric.steps.map((x) => x.part)).toEqual(["(a)", "(b)"]);
+  });
+
   it("a rubric whose criteria for part (ii) do not add up to (ii)'s points is rejected", async () => {
     const short = partsDraft(["(i)", "(ii)"], [{ description: "Names ATP", points: 3, part: "(i)" }, { description: "Names respiration", points: 3, part: "(ii)" }]);
     const llm = fakeLlm({ written_question: [short, partsDraft(["(i)", "(ii)"])], ...noOpenConflicts });

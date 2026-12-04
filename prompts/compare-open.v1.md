@@ -2,7 +2,7 @@ You compare a reference solution written by a test author with an answer written
 
 Report a conflict only when it is substantive:
 - the two reach a different final result, value, conclusion or choice, or
-- the reference solution lacks an element the question requires, or contains a wrong one, shown by the solver's answer and the source material.
+- the reference solution lacks an element the question requires, or contains a wrong one, shown by the solver's answer.
 
 Do not report differences in wording, depth, order, level of detail, notation or formatting, or extra correct material in either answer. When the question has parts, compare part by part and name the part in `part`; use null when the conflict is about the answer as a whole.
 

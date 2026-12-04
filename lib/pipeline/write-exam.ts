@@ -107,7 +107,7 @@ function checkDraft(slot: BlueprintSlot, q: WrittenQuestion, style: StyleProfile
   if (slot.parts) {
     const want = slot.parts.map((p) => p.label);
     const got = (q.parts ?? []).map((p) => p.label);
-    if (want.join("|") !== got.join("|")) return `the question's parts must be labelled ${want.join(", ")} in that order, not ${got.length > 0 ? got.join(", ") : "missing"}`;
+    if (want.map(labelKey).join("|") !== got.map(labelKey).join("|")) return `the question's parts must be labelled ${want.join(", ")} in that order, not ${got.length > 0 ? got.join(", ") : "missing"}`;
   }
 
   if (ANSWER_KINDS[slot.type].includes("open")) {
@@ -119,6 +119,16 @@ function checkDraft(slot: BlueprintSlot, q: WrittenQuestion, style: StyleProfile
   return nearDuplicate(q, compareWith);
 }
 
+/** Part labels are compared ignoring punctuation, case and whitespace: "a", "(a)" and "A)" are the same label. */
+const labelKey = (label: string) => label.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+/** The rubric with each criterion's or step's part named by the slot's own label. */
+function withSlotLabels(slot: BlueprintSlot, rubric: WrittenQuestion["rubric"]): WrittenQuestion["rubric"] {
+  if (!rubric || !slot.parts) return rubric;
+  const fix = <T extends { part: string | null }>(m: T): T => ({ ...m, part: slot.parts!.find((p) => m.part !== null && labelKey(p.label) === labelKey(m.part))?.label ?? m.part });
+  return rubric.kind === "criteria" ? { ...rubric, criteria: rubric.criteria.map(fix) } : { ...rubric, steps: rubric.steps.map(fix) };
+}
+
 /** Every criterion or step names one of the slot's parts (none without parts), and each part's marks add up to its points. */
 function checkRubricParts(slot: BlueprintSlot, rubric: NonNullable<WrittenQuestion["rubric"]>): string | null {
   const marks = rubric.kind === "criteria" ? rubric.criteria : rubric.steps;
@@ -127,10 +137,11 @@ function checkRubricParts(slot: BlueprintSlot, rubric: NonNullable<WrittenQuesti
     return named ? `the question has no parts, but a rubric ${rubric.kind === "criteria" ? "criterion" : "step"} names part ${named.part}; every rubric part must be null` : null;
   }
   const labels = slot.parts.map((p) => p.label);
-  const stray = marks.find((m) => m.part === null || !labels.includes(m.part));
+  const keys = labels.map(labelKey);
+  const stray = marks.find((m) => m.part === null || !keys.includes(labelKey(m.part)));
   if (stray) return `a rubric ${rubric.kind === "criteria" ? "criterion" : "step"} names part ${stray.part ?? "null"}, which is not one of ${labels.join(", ")}; each one must name its part`;
   for (const part of slot.parts) {
-    const total = marks.filter((m) => m.part === part.label).reduce((sum, m) => sum + m.points, 0);
+    const total = marks.filter((m) => m.part !== null && labelKey(m.part) === labelKey(part.label)).reduce((sum, m) => sum + m.points, 0);
     if (Math.abs(total - part.points) > 1e-9) return `the rubric marks for part ${part.label} add up to ${total}, not its ${part.points} points`;
   }
   return null;
@@ -291,11 +302,8 @@ export async function writeExam(blueprint: Blueprint, context: WriteContext, dep
   const acceptedTexts: { label: string; text: string }[] = [];
   let failed = false;
   const finishAll = context.finishAllSlots === true;
-  /** Why each failed slot failed, in slot order, for the error naming every failure. */
-  const reasons = new Map<number, { reason: string; status: number }>();
   const fail = <T,>(slot: BlueprintSlot, reason: string, status: number, legacy: string): Result<T> => {
     if (!finishAll) failed = true;
-    reasons.set(slot.number, { reason, status });
     context.onSlotFailed?.(slot.number, reason);
     return err(finishAll ? `question ${slot.number}: ${reason}` : legacy, status);
   };
@@ -429,7 +437,7 @@ export async function writeExam(blueprint: Blueprint, context: WriteContext, dep
       number: slot.number,
       answer: question.answer,
       reference_solution_md: question.reference_solution_md,
-      rubric: question.rubric,
+      rubric: withSlotLabels(slot, question.rubric),
       common_mistakes: question.common_mistakes,
     })),
   });
