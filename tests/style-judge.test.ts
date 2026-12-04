@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { e04 } from "@/evals/defs/e04-style";
 import { EVALS } from "@/evals/defs/index";
+import { renderExam } from "@/lib/pipeline";
+import { withChrome } from "@/lib/render/chrome";
+import { need } from "@/evals/lib/types";
+import { LETTER_LAYOUT, mcExam } from "./helpers/sample-exam";
 import { examText, judgeStyleRun, styleMeasures, type StyleRun, type StyleScores } from "@/evals/lib/style-judge";
-import type { Pack } from "@/evals/lib/packs";
+import { loadPacks, type Pack } from "@/evals/lib/packs";
+import path from "node:path";
 import { ok } from "@/lib/utils/result";
 import { fakeDeps, fakeLlm } from "./helpers/fake-llm";
 
@@ -66,73 +71,88 @@ describe("styleMeasures", () => {
 });
 
 describe("examText", () => {
-  it("prints stems, options, matching lists and parts in order, with no title", () => {
-    const text = examText({
-      questions: [
-        { number: 2, prompt_md: "Second?", options: null, matching: null, parts: [{ label: "a", prompt_md: "Part a", points: 1 }, { label: "b", prompt_md: "Part b", points: 1 }] },
-        { number: 1, prompt_md: "First?", options: [{ label: "A", text_md: "yes" }, { label: "B", text_md: "no" }], matching: null, parts: null },
-      ],
-    } as never);
-    expect(text).toBe("1. First?\nA. yes\nB. no\n\n2. Second?\na. Part a\nb. Part b");
-  });
+  it(
+    "prints the title, instructions, section headers and point marks around the stems, in printed order, without the exam id",
+    async () => {
+      const base = mcExam(4, { title: "Printed Title Here", general_instructions: "Read every instruction carefully.", sections: [{ id: "s1", title: "Section One Header", instructions: "" }] } as never);
+      const { exam } = (await renderExam(base, LETTER_LAYOUT)).data!;
+      const text = need(await withChrome((b) => examText(exam, LETTER_LAYOUT, b)), "print");
+      const at = (needle: string) => {
+        const i = text.indexOf(needle);
+        expect(i, needle).toBeGreaterThanOrEqual(0);
+        return i;
+      };
+      const order = [at("Printed Title Here"), at("Read every instruction carefully."), at("Section One Header"), at(exam.questions[0]!.prompt_md.slice(0, 20)), at(exam.questions[3]!.prompt_md.slice(0, 20))];
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+      expect(text).toMatch(/point/i);
+      expect(text).not.toContain(exam.id);
+    },
+    60_000,
+  );
 });
 
-function pack(id: string, subject: string, file: string): Pack {
-  return {
-    dir: `/nowhere/${id}`,
-    manifest: {
-      id,
-      sample_subject: subject,
-      materials: { subject: `${subject} materials` },
-      samples: [
-        { file: `${file}-1.docx`, held_back: false },
-        { file: `${file}-2.docx`, held_back: false },
-        { file: `${file}-3.docx`, held_back: true },
-      ],
-    },
-  } as unknown as Pack;
-}
-
 describe("judgeStyleRun", () => {
-  const packs = [pack("zz-secret-pack", "Quantum zoology", "unique-file-name"), pack("aa-other-pack", "Medieval pottery", "another-file-name")];
-  const entry = {
-    pack: packs[0]!,
-    exam: { title: "Quantum zoology final", questions: [{ number: 1, prompt_md: "A stem?", options: null, matching: null, parts: null }] },
-  };
-  const readSample = async (_p: Pack, s: { file: string }) => ok(`body of sample number ${s.file.match(/-(\d)\./)![1]}`);
+  async function setup() {
+    const packs = await loadPacks(process.cwd(), false);
+    expect(packs.length).toBeGreaterThan(1);
+    const index = new Map(packs.map((p, i) => [p.manifest.id, i]));
+    // Stub bodies carry no metadata: "P<pack number> S<sample number>".
+    const readSample = async (p: Pack, s: Pack["manifest"]["samples"][number]) => ok(`body P${index.get(p.manifest.id)} S${p.manifest.samples.indexOf(s)}`);
+    const print = async () => "printed generated test";
+    const entry = { pack: packs[0]!, style: { layout: LETTER_LAYOUT }, exam: { title: "x", questions: [] } } as never;
+    // Same pack as the anchors scores high; another pack's test or the generated test scores by its own rule.
+    const reply = (request: { user: { type: string; text?: string }[] }) => {
+      const t = request.user.map((u) => u.text ?? "").join("");
+      const a = /Test A:\nbody P(\d+)/.exec(t)?.[1];
+      const b = /Test B:\nbody P(\d+)/.exec(t)?.[1];
+      return a === undefined || a === b ? flat(5) : flat(1);
+    };
+    return { packs, readSample, print, entry, reply };
+  }
 
   it("the judge request contains no pack id, file name or subject", async () => {
-    // Calls in order: ceiling and floor of each pack (high, low, high, low), then every generated comparison.
-    const llm = fakeLlm({ style_scores: [flat(5), flat(1), flat(5), flat(1), flat(5)] });
-    const result = await judgeStyleRun(packs, [entry as never], fakeDeps(llm), readSample as never);
+    const { packs, readSample, print, entry, reply } = await setup();
+    const llm = fakeLlm({ style_scores: reply as never });
+    await judgeStyleRun(packs, [entry], fakeDeps(llm), readSample as never, print);
+    const forbidden = packs.flatMap((p) => [p.manifest.id, p.manifest.sample_subject, p.manifest.materials.subject, ...p.manifest.samples.flatMap((s) => [s.file, path.basename(s.file)])]);
+    expect(forbidden.length).toBeGreaterThan(20);
     expect(llm.requests.length).toBeGreaterThan(0);
     for (const request of llm.requests) {
       const text = llm.textOf(request);
-      for (const secret of ["zz-secret-pack", "aa-other-pack", "unique-file-name", "another-file-name", "Quantum zoology", "Medieval pottery", ".docx"]) {
-        expect(text).not.toContain(secret);
-      }
+      for (const secret of forbidden) expect(text, secret).not.toContain(secret);
       expect(text).toContain("Test A");
       expect(text).toContain("Test C");
     }
-    // 2 ceilings + 2 floors, then the one entry twice with the anchors swapped.
-    expect(llm.requests).toHaveLength(6);
+  });
+
+  it("every band is scored in both anchor orders and the measures say how many comparisons each rests on", async () => {
+    const { packs, readSample, print, entry, reply } = await setup();
+    const llm = fakeLlm({ style_scores: reply as never });
+    const result = await judgeStyleRun(packs, [entry], fakeDeps(llm), readSample as never, print);
+    const n = packs.length;
+    expect(result.run.ceiling).toHaveLength(2 * n);
+    expect(result.run.floor).toHaveLength(2 * n);
     expect(result.run.generated).toHaveLength(2);
-    const [fwd, rev] = llm.requests.slice(4).map((r) => llm.textOf(r));
-    expect(fwd).not.toBe(rev);
+    expect(llm.requests).toHaveLength(4 * n + 2);
+    const last = llm.requests.slice(-2).map((r) => llm.textOf(r));
+    expect(last[0]).not.toBe(last[1]);
+    expect(result.measures[0]!.name).toContain(`${2 * n} comparisons, both anchor orders`);
   });
 
   it("a single pack never passes the judge check and makes no generated calls", async () => {
-    const llm = fakeLlm({ style_scores: flat(4) });
-    const result = await judgeStyleRun([packs[0]!], [entry as never], fakeDeps(llm), readSample as never);
-    expect(llm.requests).toHaveLength(1);
+    const { packs, readSample, print, entry, reply } = await setup();
+    const llm = fakeLlm({ style_scores: reply as never });
+    const result = await judgeStyleRun([packs[0]!], [entry], fakeDeps(llm), readSample as never, print);
+    expect(llm.requests).toHaveLength(2);
     expect(result.measures.every((m) => !m.pass)).toBe(true);
     expect(result.failures.join("\n")).toContain("floor needs a second pack");
   });
 
   it("a failed judge check skips the generated comparisons", async () => {
+    const { packs, readSample, print, entry } = await setup();
     const llm = fakeLlm({ style_scores: flat(3) });
-    const result = await judgeStyleRun(packs, [entry as never], fakeDeps(llm), readSample as never);
-    expect(llm.requests).toHaveLength(4);
+    const result = await judgeStyleRun(packs, [entry], fakeDeps(llm), readSample as never, print);
+    expect(llm.requests).toHaveLength(4 * packs.length);
     expect(result.run.generated).toHaveLength(0);
   });
 });

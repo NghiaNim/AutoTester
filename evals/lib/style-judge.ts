@@ -4,9 +4,13 @@ import { docxParagraphs } from "@/lib/extract/office";
 import { readPdfPages } from "@/lib/extract/pdf-pages";
 import type { PipelineDeps } from "@/lib/pipeline";
 import { loadPrompt } from "@/lib/prompts/load";
-import type { RenderedExam } from "@/lib/schemas";
+import { withChrome } from "@/lib/render/chrome";
+import { examHtml, pagesFromManifest } from "@/lib/render/exam-html";
+import type { RenderedExam, StyleProfile } from "@/lib/schemas";
+import type { Browser } from "puppeteer-core";
 import { Result, ok } from "@/lib/utils/result";
 import { Pack, loadFile } from "./packs";
+import { printedText } from "./print-checks";
 import { Measure, need } from "./types";
 
 export const STYLE_DIMENSIONS = ["wording", "stem_length", "difficulty", "construction", "formatting", "same_author"] as const;
@@ -39,22 +43,20 @@ export async function sampleText(pack: Pack, sample: Sample, deps: PipelineDeps)
   return ok(pages.data.map((p) => p.text).join("\n\n"));
 }
 
-/** Stems, parts and options in printed order, with no title or header: a title can name the course. */
-export function examText(exam: Pick<RenderedExam, "questions">): string {
-  return [...exam.questions]
-    .sort((a, b) => a.number - b.number)
-    .map((q) => {
-      const lines = [`${q.number}. ${q.prompt_md}`];
-      for (const o of q.options ?? []) lines.push(`${o.label}. ${o.text_md}`);
-      if (q.matching) {
-        for (const o of q.matching.left) lines.push(`${o.label}. ${o.text_md}`);
-        for (const o of q.matching.right) lines.push(`${o.label}. ${o.text_md}`);
-      }
-      for (const p of q.parts ?? []) lines.push(`${p.label}. ${p.prompt_md}`);
-      return lines.join("\n");
-    })
-    .join("\n\n");
+/**
+ * The generated test as a student sees it: the printed pages' visible text in reading order (title, general instructions,
+ * section headers, point marks, stems, options, parts, page numbers), the same text E7 reads. Only the exam id in the
+ * page footer, which is machine identification, is blanked. Nothing is stripped from the real samples.
+ */
+export async function examText(exam: RenderedExam, layout: StyleProfile["layout"], browser: Browser): Promise<string> {
+  const anonymous = { ...exam, id: "" };
+  const html = examHtml(anonymous, layout, { pages: pagesFromManifest(anonymous, exam.layout_manifest), qr: [] });
+  return printedText(html, browser);
 }
+
+type PrintExam = (exam: RenderedExam, layout: StyleProfile["layout"]) => Promise<string>;
+
+const printWithChrome: PrintExam = async (exam, layout) => need(await withChrome((browser) => examText(exam, layout, browser)), "printing the generated test for the style judge");
 
 /** Scores a candidate test against two tests by the same author. The judge sees only "Test A/B/C". */
 export async function judgeStyle(candidate: string, anchors: [string, string], deps: PipelineDeps): Promise<StyleScores> {
@@ -93,7 +95,7 @@ export function styleMeasures(run: StyleRun, minPacks: { packs: number }): { mea
   // Rounded so that a gap of exactly 1.5 is not lost to floating point.
   const checkPass = haveFloor && Math.round(gap * 1e9) / 1e9 >= MIN_CEILING_FLOOR_GAP;
   const check: Measure = {
-    name: `judge check: ceiling mean ${f(ceiling)} (${run.ceiling.length} comparisons) minus floor mean ${f(floor)} (${run.floor.length} comparisons)`,
+    name: `judge check: ceiling mean ${f(ceiling)} (${run.ceiling.length} comparisons, both anchor orders) minus floor mean ${f(floor)} (${run.floor.length} comparisons, both anchor orders)`,
     pass: checkPass,
     value: haveFloor ? f(gap) : "n/a",
     bar: `at least ${MIN_CEILING_FLOOR_GAP}`,
@@ -128,7 +130,7 @@ export function styleMeasures(run: StyleRun, minPacks: { packs: number }): { mea
   };
 }
 
-type Entry = { pack: Pack; exam: Pick<RenderedExam, "questions"> };
+type Entry = { pack: Pack; exam: RenderedExam; style: Pick<StyleProfile, "layout"> };
 
 const byId = (a: Pack, b: Pack) => a.manifest.id.localeCompare(b.manifest.id);
 
@@ -141,6 +143,7 @@ export async function judgeStyleRun(
   entries: Entry[],
   deps: PipelineDeps,
   readSample: (pack: Pack, sample: Sample, deps: PipelineDeps) => Promise<Result<string>> = sampleText,
+  print: PrintExam = printWithChrome,
 ): Promise<{ run: StyleRun; measures: Measure[]; failures: string[] }> {
   const ordered = [...packs].sort(byId);
   const cache = new Map<string, string>();
@@ -155,13 +158,16 @@ export async function judgeStyleRun(
   };
   const heldBack = (pack: Pack) => pack.manifest.samples.find((s) => s.held_back)!;
 
+  // Every band is scored with the anchors in both orders, so position bias weighs the same on all three.
+  const bothOrders = async (candidate: string, [a, b]: [string, string]) => [await judgeStyle(candidate, [a, b], deps), await judgeStyle(candidate, [b, a], deps)];
+
   const run: StyleRun = { ceiling: [], floor: [], generated: [] };
   for (const [i, pack] of ordered.entries()) {
     const anchors = await anchorsOf(pack);
-    run.ceiling.push(await judgeStyle(await text(pack, heldBack(pack)), anchors, deps));
+    run.ceiling.push(...(await bothOrders(await text(pack, heldBack(pack)), anchors)));
     if (ordered.length > 1) {
       const other = ordered[(i + 1) % ordered.length]!;
-      run.floor.push(await judgeStyle(await text(other, heldBack(other)), anchors, deps));
+      run.floor.push(...(await bothOrders(await text(other, heldBack(other)), anchors)));
     }
   }
   const first = styleMeasures(run, { packs: ordered.length });
@@ -169,8 +175,7 @@ export async function judgeStyleRun(
 
   for (const entry of entries) {
     const [a, b] = await anchorsOf(entry.pack);
-    const candidate = examText(entry.exam);
-    run.generated.push(await judgeStyle(candidate, [a, b], deps), await judgeStyle(candidate, [b, a], deps));
+    run.generated.push(...(await bothOrders(await print(entry.exam, entry.style.layout), [a, b])));
   }
   return { run, ...styleMeasures(run, { packs: ordered.length }) };
 }
