@@ -3,10 +3,10 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createDeps } from "@/lib/config/deps";
 import { EVALS } from "./defs";
-import { ExamSetEntry, MATERIAL_FORMS, MaterialForm, buildExamSet, filterPacks } from "./lib/exam-set";
+import { ExamSetEntry, MaterialForm, buildExamSet, filterPacks } from "./lib/exam-set";
 import { loadPacks } from "./lib/packs";
 import { RunSummary, renderScoreboard } from "./lib/scoreboard";
-import { isFiltered, writesScoreboard } from "./run-filters";
+import { isFiltered, parseRunArgs, writesScoreboard } from "./run-filters";
 import { Blocked, EvalContext, EvalDef, EvalRecord } from "./lib/types";
 
 const DEFAULT_SPEND_CAP_USD = 30;
@@ -37,26 +37,16 @@ async function main(): Promise<number> {
   if (existsSync(path.join(root, ".env.local"))) process.loadEnvFile(path.join(root, ".env.local"));
 
   const args = process.argv.slice(2);
-  const valueFlags = new Set(["--pack", "--form"]);
-  const values = new Map<string, string>();
-  const rest: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    if (valueFlags.has(args[i]!) && i + 1 < args.length) values.set(args[i]!, args[++i]!);
-    else rest.push(args[i]!);
+  const known = (await loadPacks(root, true, true)).map((p) => p.manifest.id);
+  const parsed = parseRunArgs(args, known);
+  if ("error" in parsed) {
+    console.error(parsed.error);
+    return 1;
   }
-  const flags = new Set(rest.filter((a) => a.startsWith("--")));
-  const ids = rest.filter((a) => !a.startsWith("--")).map((a) => a.toUpperCase());
-  const all = flags.has("--all");
-  const fresh = flags.has("--fresh");
-  const includeHoldout = flags.has("--holdout");
-  const owner = flags.has("--owner");
-  const packFilter = values.get("--pack")?.split(",").map((id) => id.trim()).filter((id) => id !== "");
-  const formArg = values.get("--form");
-  if (formArg !== undefined && !(MATERIAL_FORMS as readonly string[]).includes(formArg)) {
-    console.error(`Unknown form: ${formArg}. Known: ${MATERIAL_FORMS.join(", ")}`);
-    return 2;
-  }
-  const form = formArg as MaterialForm | undefined;
+  const { ids, all, fresh, owner } = parsed;
+  const includeHoldout = parsed.holdout;
+  const packFilter = parsed.pack;
+  const form: MaterialForm | undefined = parsed.form;
   const filtered = isFiltered({ owner, pack: packFilter, form });
 
   if (!all && ids.length === 0) {
@@ -80,6 +70,11 @@ async function main(): Promise<number> {
   if (!process.env.OPENROUTER_KEY) console.warn("OPENROUTER_KEY is not set: any eval that reaches a model call will fail.\n");
 
   const packs = filterPacks(await loadPacks(root, includeHoldout, owner), { pack: packFilter, form });
+  const missing = (packFilter ?? []).filter((id) => !packs.some((p) => p.manifest.id === id));
+  if (missing.length > 0) {
+    console.error(`pack(s) not selected: ${missing.join(", ")} (holdout packs need --holdout, owner packs need --owner, and the pack needs material for --form)`);
+    return 1;
+  }
   let examSet: Promise<ExamSetEntry[]> | null = null;
   const ctx: EvalContext = {
     root,

@@ -4,7 +4,7 @@ import { err, ok } from "@/lib/utils/result";
 import { pagesWithinBar, structureProblems, wordsWithinBar } from "../evals/defs/e03-structure";
 import { MATERIAL_FORMS, filterPacks } from "../evals/lib/exam-set";
 import type { Pack } from "../evals/lib/packs";
-import { isFiltered, writesScoreboard } from "../evals/run-filters";
+import { isFiltered, parseRunArgs, writesScoreboard } from "../evals/run-filters";
 import { countWords, examWordCount } from "../evals/lib/exam-text";
 import { factSurvives, squash } from "../evals/lib/facts";
 import { RunSummary, passStreak, renderScoreboard } from "../evals/lib/scoreboard";
@@ -230,5 +230,24 @@ describe("run filters", () => {
     expect(writesScoreboard({ all: true, filtered: true })).toBe(false);
     expect(writesScoreboard({ all: false, filtered: false })).toBe(false);
     expect(writesScoreboard({ all: false, filtered: true })).toBe(false);
+  });
+});
+
+describe("parseRunArgs", () => {
+  const known = ["mc-quiz", "worked-midterm", "cme295"];
+  it("parses a valid filtered command line", () => {
+    expect(parseRunArgs(["--owner", "--pack", "mc-quiz,cme295", "--form", "pdf_deck", "e3"], known)).toEqual({
+      ids: ["E3"], all: false, fresh: false, holdout: false, owner: true, pack: ["mc-quiz", "cme295"], form: "pdf_deck",
+    });
+  });
+  it("rejects a missing or empty value", () => {
+    expect(parseRunArgs(["E1", "--pack"], known)).toEqual({ error: "--pack needs a comma-separated list of pack ids" });
+    expect(parseRunArgs(["--pack", "--fresh", "E1"], known)).toEqual({ error: "--pack needs a comma-separated list of pack ids" });
+    expect(parseRunArgs(["--pack", ",", "E1"], known)).toEqual({ error: "--pack needs a comma-separated list of pack ids" });
+    expect(parseRunArgs(["E1", "--form"], known)).toEqual({ error: "--form needs one of: deck, web, topic_list, pdf_deck" });
+  });
+  it("rejects an unknown pack id or form", () => {
+    expect(parseRunArgs(["--pack", "mc-quiz,nope", "E1"], known)).toEqual({ error: "unknown pack id(s): nope (known: mc-quiz, worked-midterm, cme295)" });
+    expect(parseRunArgs(["--form", "scanned_pdf", "E1"], known)).toEqual({ error: "unknown form: scanned_pdf" });
   });
 });

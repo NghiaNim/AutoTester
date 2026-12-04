@@ -10,3 +10,47 @@ export function isFiltered(filters: RunFilters): boolean {
 export function writesScoreboard(run: { all: boolean; filtered: boolean }): boolean {
   return run.all && !run.filtered;
 }
+
+export const FORMS = ["deck", "web", "topic_list", "pdf_deck"] as const;
+
+export type RunArgs = {
+  ids: string[];
+  all: boolean;
+  fresh: boolean;
+  holdout: boolean;
+  owner: boolean;
+  pack: string[] | undefined;
+  form: (typeof FORMS)[number] | undefined;
+};
+
+/** Parses the runner's command line. A malformed or unknown filter is an error, never a silently unfiltered run. */
+export function parseRunArgs(argv: string[], knownPackIds: string[]): RunArgs | { error: string } {
+  const out: RunArgs = { ids: [], all: false, fresh: false, holdout: false, owner: false, pack: undefined, form: undefined };
+  let formArg: string | undefined;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === "--pack" || arg === "--form") {
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith("--")) {
+        return { error: arg === "--pack" ? "--pack needs a comma-separated list of pack ids" : `--form needs one of: ${FORMS.join(", ")}` };
+      }
+      i++;
+      if (arg === "--pack") {
+        const list = value.split(",").map((id) => id.trim()).filter((id) => id !== "");
+        if (list.length === 0) return { error: "--pack needs a comma-separated list of pack ids" };
+        out.pack = list;
+      } else formArg = value;
+    } else if (arg === "--all") out.all = true;
+    else if (arg === "--fresh") out.fresh = true;
+    else if (arg === "--holdout") out.holdout = true;
+    else if (arg === "--owner") out.owner = true;
+    else if (!arg.startsWith("--")) out.ids.push(arg.toUpperCase());
+  }
+  if (formArg !== undefined) {
+    if (!(FORMS as readonly string[]).includes(formArg)) return { error: `unknown form: ${formArg}` };
+    out.form = formArg as RunArgs["form"];
+  }
+  const unknown = (out.pack ?? []).filter((id) => !knownPackIds.includes(id));
+  if (unknown.length > 0) return { error: `unknown pack id(s): ${unknown.join(", ")} (known: ${knownPackIds.join(", ")})` };
+  return out;
+}

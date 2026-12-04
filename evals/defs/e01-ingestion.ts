@@ -53,6 +53,7 @@ export const e01: EvalDef = {
 
     // Owner packs have no planted facts: they join E2 and E3 only.
     const packs = ctx.packs.filter((p) => p.manifest.split !== "owner");
+    if (packs.length === 0) throw new Blocked("fixtures_missing", "no dev packs selected: E1 measures planted facts, and owner packs have none");
     const types = typesFor(ctx.form);
     const checkTopicLists = ctx.form === undefined || ctx.form === "topic_list";
 
