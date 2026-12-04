@@ -537,4 +537,211 @@ export const BUNDLES: Bundle[] = [
       "Storms and sea-level rise",
     ],
   },
+  {
+    pack: "fill-in-quiz",
+    deckTitle: "Renaissance Art",
+    deckSubtitle: "ARTH 130 · Lecture 4",
+    slides: [
+      {
+        title: "What was the Renaissance?",
+        bullets: [
+          "Renaissance means rebirth: a revival of the art and ideas of ancient Greece and Rome",
+          "It began in Florence, Italy, in the early 1400s and spread across Europe",
+          "Art moved from flat, symbolic images toward lifelike space and the human body",
+        ],
+      },
+      {
+        title: "Humanism and classical learning",
+        bullets: [
+          "Humanism put human potential and experience at the center of study",
+          "Scholars recovered and copied classical texts, and artists studied Roman ruins and statues",
+          "Artists began to sign their work and to be treated as thinkers rather than craftsmen",
+        ],
+      },
+      {
+        title: "Patrons: the Medici of Florence",
+        bullets: [
+          "The Medici family were bankers who ruled Florence for much of the 1400s",
+          "They paid for churches, sculptures and paintings, and gave artists workshops and salaries",
+          "Popes, dukes and merchant guilds were other major patrons",
+        ],
+      },
+      {
+        title: "Brunelleschi and the dome",
+        bullets: [
+          "Filippo Brunelleschi rediscovered linear perspective around 1415",
+          "He designed the dome of Florence Cathedral, completed in 1436, without a wooden frame",
+          "The dome is built from two shells, one inside the other",
+        ],
+      },
+      {
+        title: "Masaccio brings perspective to painting",
+        bullets: [
+          "Masaccio painted the Holy Trinity around 1427, the first painting to use linear perspective boldly",
+          "Lines running to a single vanishing point make a painted chapel look like a real room",
+          "His figures have weight and cast shadows",
+        ],
+      },
+      {
+        title: "Donatello and sculpture",
+        bullets: [
+          "Donatello cast a bronze David, the first free-standing nude statue since antiquity",
+          "He worked in relief carving, using very shallow depth to suggest deep space",
+        ],
+      },
+      {
+        title: "Botticelli and mythology",
+        bullets: [
+          "Sandro Botticelli painted the Birth of Venus around 1485 for a Medici family villa",
+          "The painting treats a pagan myth with graceful, flowing lines",
+          "It is painted in tempera on canvas rather than on a wooden panel",
+        ],
+      },
+      {
+        title: "Leonardo da Vinci's methods",
+        bullets: [
+          "Leonardo used sfumato, a soft blending of tones without hard outlines",
+          "He dissected bodies and filled notebooks with studies of anatomy, water and flight",
+          "He used chiaroscuro, strong contrast of light and dark, to model form",
+        ],
+      },
+      {
+        title: "The Mona Lisa",
+        bullets: [
+          "The Mona Lisa hangs in the Louvre in Paris",
+          "It is a portrait of a Florentine merchant's wife, painted in oil on a poplar panel",
+          "The soft smile and hazy background are a famous example of sfumato",
+        ],
+      },
+      {
+        title: "Michelangelo and the Sistine Chapel",
+        bullets: [
+          "Michelangelo painted the Sistine Chapel ceiling between 1508 and 1512 for Pope Julius II",
+          "It shows scenes from the Book of Genesis, including the Creation of Adam",
+          "He thought of himself first as a sculptor and painted the ceiling on scaffolding",
+        ],
+      },
+      {
+        title: "Raphael and the High Renaissance",
+        bullets: [
+          "Raphael painted the School of Athens in the Vatican, showing ancient philosophers in a grand hall",
+          "Plato and Aristotle stand at the center of the composition",
+          "The High Renaissance valued balance, harmony and calm, ordered compositions",
+        ],
+      },
+      {
+        title: "Key numbers",
+        imageRows: [
+          ["Michelangelo's David", "marble statue, about 5.17 m tall"],
+          ["The Last Supper", "painted by Leonardo in Milan, 1495 to 1498"],
+        ],
+      },
+      {
+        title: "The Northern Renaissance and oil paint",
+        bullets: [
+          "Jan van Eyck helped make oil paint the leading medium in Northern Europe",
+          "Slow-drying oil allowed glowing glazes and fine detail",
+          "Northern artists such as Albrecht Durer spread their prints across the continent",
+        ],
+      },
+      {
+        title: "The printing press",
+        bullets: [
+          "Johannes Gutenberg built a movable-type printing press in Mainz about 1450",
+          "Prints and printed books spread images and ideas quickly and cheaply",
+        ],
+      },
+      {
+        title: "Workshops and training",
+        bullets: [
+          "Young artists trained as apprentices in a master's workshop, called a bottega",
+          "Apprentices ground pigments, prepared panels and copied the master's drawings",
+          "Fresco is painting on wet plaster, which dries into the wall",
+        ],
+      },
+      {
+        title: "Legacy",
+        bullets: [
+          "The Renaissance set the standards of realism and proportion taught in art academies for centuries",
+          "After about 1520 Mannerist artists stretched and twisted the ideal forms of the High Renaissance",
+        ],
+      },
+    ],
+    webTitle: "Renaissance Art: A Study Guide",
+    webIntro:
+      "The Renaissance was a revival of classical art and learning that began in Italy. This guide covers the ideas, the patrons, the main artists and their techniques, and the spread of art north of the Alps.",
+    webSections: [
+      {
+        heading: "Florence and the idea of rebirth",
+        paragraphs: [
+          "Renaissance means rebirth. It was a revival of the art and ideas of ancient Greece and Rome that began in Florence, Italy, in the early 1400s and spread across Europe. Art moved from flat, symbolic images toward lifelike space and the human body.",
+          "Humanism put human potential and experience at the center of study. Scholars recovered and copied classical texts, and artists studied Roman ruins and statues. Artists began to sign their work and to be treated as thinkers rather than craftsmen.",
+        ],
+      },
+      {
+        heading: "Patrons and workshops",
+        paragraphs: [
+          "The Medici family were bankers who ruled Florence for much of the 1400s. They paid for churches, sculptures and paintings, and gave artists workshops and salaries. Popes, dukes and merchant guilds were other major patrons.",
+          "Young artists trained as apprentices in a master's workshop, called a bottega. Apprentices ground pigments, prepared panels and copied the master's drawings. Fresco is painting on wet plaster, which dries into the wall.",
+        ],
+      },
+      {
+        heading: "Perspective and the early masters",
+        paragraphs: [
+          "Filippo Brunelleschi rediscovered linear perspective around 1415. He also designed the dome of Florence Cathedral, completed in 1436, without a wooden frame; it is built from two shells, one inside the other.",
+          "Masaccio painted the Holy Trinity around 1427, the first painting to use linear perspective boldly. Lines running to a single vanishing point make a painted chapel look like a real room. Donatello cast a bronze David, the first free-standing nude statue since antiquity.",
+          "Sandro Botticelli painted the Birth of Venus around 1485 for a Medici family villa. The painting treats a pagan myth with graceful, flowing lines.",
+        ],
+      },
+      {
+        heading: "Leonardo da Vinci",
+        paragraphs: [
+          "Leonardo used sfumato, a soft blending of tones without hard outlines, and chiaroscuro, strong contrast of light and dark, to model form. He dissected bodies and filled notebooks with studies of anatomy, water and flight.",
+          "The Mona Lisa hangs in the Louvre in Paris. It is a portrait of a Florentine merchant's wife, painted in oil on a poplar panel, and its soft smile and hazy background are a famous example of sfumato.",
+        ],
+      },
+      {
+        heading: "Michelangelo and Raphael",
+        paragraphs: [
+          "Michelangelo painted the Sistine Chapel ceiling between 1508 and 1512 for Pope Julius II. It shows scenes from the Book of Genesis, including the Creation of Adam. He thought of himself first as a sculptor.",
+          "Raphael painted the School of Athens in the Vatican, showing ancient philosophers in a grand hall with Plato and Aristotle at the center. The High Renaissance valued balance, harmony and calm, ordered compositions.",
+        ],
+        table: [
+          ["Michelangelo's David", "Marble statue, about 5.17 m tall"],
+          ["The Last Supper", "Painted by Leonardo in Milan, 1495 to 1498"],
+        ],
+      },
+      {
+        heading: "North of the Alps and the printing press",
+        paragraphs: [
+          "Jan van Eyck helped make oil paint the leading medium in Northern Europe. Slow-drying oil allowed glowing glazes and fine detail, and Northern artists such as Albrecht Durer spread their prints across the continent.",
+          "Johannes Gutenberg built a movable-type printing press in Mainz about 1450. Prints and printed books spread images and ideas quickly and cheaply.",
+        ],
+      },
+      {
+        heading: "Legacy",
+        paragraphs: [
+          "The Renaissance set the standards of realism and proportion taught in art academies for centuries. After about 1520 Mannerist artists stretched and twisted the ideal forms of the High Renaissance.",
+        ],
+      },
+    ],
+    topicList: [
+      "The Renaissance and the revival of classical ideas",
+      "Humanism and classical learning",
+      "Patrons: the Medici of Florence",
+      "Brunelleschi and linear perspective",
+      "Masaccio and perspective in painting",
+      "Donatello and Renaissance sculpture",
+      "Botticelli and mythological painting",
+      "Leonardo da Vinci's techniques",
+      "The Mona Lisa",
+      "Michelangelo and the Sistine Chapel",
+      "Raphael and the High Renaissance",
+      "Famous works: dimensions and dates",
+      "The Northern Renaissance and oil painting",
+      "The printing press",
+      "Workshops, apprenticeship and fresco",
+      "Legacy and Mannerism",
+    ],
+  },
 ];

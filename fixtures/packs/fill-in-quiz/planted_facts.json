@@ -1,0 +1,17 @@
+[
+  {"id": "f01", "fact": "Florence, Italy, was the birthplace of the Renaissance in the early 1400s.", "needles": [["florence"], ["1400s"]], "deck_image_only": false},
+  {"id": "f02", "fact": "Brunelleschi designed the dome of Florence Cathedral, completed in 1436.", "needles": [["brunelleschi"], ["dome"], ["1436"]], "deck_image_only": false},
+  {"id": "f03", "fact": "The Medici family, bankers, were the leading patrons of Florentine art.", "needles": [["medici"], ["bankers", "banker"]], "deck_image_only": false},
+  {"id": "f04", "fact": "Masaccio's Holy Trinity was the first painting to use linear perspective boldly.", "needles": [["masaccio"], ["holy trinity"], ["perspective"]], "deck_image_only": false},
+  {"id": "f05", "fact": "Donatello's bronze David was the first free-standing nude statue since antiquity.", "needles": [["donatello"], ["bronze"], ["free-standing"]], "deck_image_only": false},
+  {"id": "f06", "fact": "Botticelli painted the Birth of Venus around 1485.", "needles": [["botticelli"], ["birth of venus"], ["1485"]], "deck_image_only": false},
+  {"id": "f07", "fact": "Leonardo used sfumato, a soft blending of tones without hard outlines.", "needles": [["leonardo"], ["sfumato"]], "deck_image_only": false},
+  {"id": "f08", "fact": "The Mona Lisa hangs in the Louvre in Paris.", "needles": [["mona lisa"], ["louvre"]], "deck_image_only": false},
+  {"id": "f09", "fact": "Michelangelo painted the Sistine Chapel ceiling between 1508 and 1512.", "needles": [["michelangelo"], ["sistine"], ["1512"]], "deck_image_only": false},
+  {"id": "f10", "fact": "Raphael painted the School of Athens in the Vatican.", "needles": [["raphael"], ["school of athens"], ["vatican"]], "deck_image_only": false},
+  {"id": "f11", "fact": "Humanism put human potential at the center of study and revived classical texts.", "needles": [["humanism"], ["classical"]], "deck_image_only": false},
+  {"id": "f12", "fact": "Jan van Eyck helped make oil paint the leading medium in Northern Europe.", "needles": [["van eyck"], ["oil"]], "deck_image_only": false},
+  {"id": "f13", "fact": "Gutenberg built a movable-type printing press about 1450.", "needles": [["gutenberg"], ["1450"]], "deck_image_only": false},
+  {"id": "f14", "fact": "Michelangelo's David is a marble statue about 5.17 m tall.", "needles": [["david"], ["5.17"]], "deck_image_only": true},
+  {"id": "f15", "fact": "Leonardo painted The Last Supper in Milan between 1495 and 1498.", "needles": [["last supper"], ["1498"], ["milan"]], "deck_image_only": true}
+]

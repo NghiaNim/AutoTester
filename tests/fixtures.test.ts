@@ -107,6 +107,29 @@ describe("topical-final", () => {
   });
 });
 
+describe("fill-in-quiz", () => {
+  it("fill-in-quiz has three samples, one held back, a valid v2 gold, 15 planted facts, and covers matching, fill_in and true_false", () => {
+    const pack = packs.find((p) => p.manifest.id === "fill-in-quiz");
+    expect(pack).toBeDefined();
+    const { manifest, style } = pack!;
+    expect(manifest.split).toBe("dev");
+    expect(manifest.covers).toEqual(["matching", "fill_in", "true_false"]);
+    expect(manifest.samples).toHaveLength(3);
+    expect(manifest.samples.filter((s) => s.held_back)).toHaveLength(1);
+    expect(manifest.samples.every((s) => s.file.endsWith(".pdf") && s.authoring_tool === "HTML printed to PDF by Chrome" && s.pages === 1)).toBe(true);
+    expect(StyleProfileSchema.safeParse(style).success).toBe(true);
+    expect(style.schema_version).toBe(2);
+    expect(style.total_points.value).toBe(20);
+    expect(style.time_limit?.minutes).toBe(25);
+    expect(style.sections.map((s) => s.basis)).toEqual(["format", "format", "format"]);
+    expect(style.sections.map((s) => s.questions.length)).toEqual([1, 8, 6]);
+    expect(style.sections.map((s) => [...new Set(s.questions.map((q) => q.type))])).toEqual([["matching"], ["fill_in"], ["true_false"]]);
+    expect(style.sections.map((s) => sectionPoints(s))).toEqual([6, 8, 6]);
+    expect(pack!.plantedFacts).toHaveLength(15);
+    expect(pack!.plantedFacts.filter((f) => f.deck_image_only)).toHaveLength(2);
+  });
+});
+
 describe("deck size", () => {
   for (const pack of packs.filter((p) => p.manifest.split === "dev" && p.manifest.materials.pdf_deck !== null)) {
     it(`${pack.manifest.id}: every dev pack's PDF deck has at least half as many content pages as its exam has questions`, async () => {

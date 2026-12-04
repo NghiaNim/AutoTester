@@ -1,0 +1,219 @@
+{
+  "schema_version": 2,
+  "general_instructions": "Answer every question on this sheet. In Part A write the letter of the matching definition on the line. In Part B write one word or short phrase in each blank. In Part C circle True or False. No notes.",
+  "name": "ANAT 101 quiz",
+  "time_limit": {
+    "minutes": 25,
+    "provenance": "stated"
+  },
+  "total_points": {
+    "value": 20,
+    "provenance": "stated"
+  },
+  "sections": [
+    {
+      "id": "s1",
+      "basis": "format",
+      "title_template": "Part A: Matching ({points} points)",
+      "instructions": "Match each term to its definition. Each definition is used once.",
+      "questions": [
+        {
+          "type": "matching",
+          "points": 6,
+          "parts": null
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "basis": "format",
+      "title_template": "Part B: Fill in the blank ({points} points, 1 point each)",
+      "instructions": "",
+      "questions": [
+        {
+          "type": "fill_in",
+          "points": 1,
+          "parts": null
+        },
+        {
+          "type": "fill_in",
+          "points": 1,
+          "parts": null
+        },
+        {
+          "type": "fill_in",
+          "points": 1,
+          "parts": null
+        },
+        {
+          "type": "fill_in",
+          "points": 1,
+          "parts": null
+        },
+        {
+          "type": "fill_in",
+          "points": 1,
+          "parts": null
+        },
+        {
+          "type": "fill_in",
+          "points": 1,
+          "parts": null
+        },
+        {
+          "type": "fill_in",
+          "points": 1,
+          "parts": null
+        },
+        {
+          "type": "fill_in",
+          "points": 1,
+          "parts": null
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "basis": "format",
+      "title_template": "Part C: True or false ({points} points, 1 point each)",
+      "instructions": "",
+      "questions": [
+        {
+          "type": "true_false",
+          "points": 1,
+          "parts": null
+        },
+        {
+          "type": "true_false",
+          "points": 1,
+          "parts": null
+        },
+        {
+          "type": "true_false",
+          "points": 1,
+          "parts": null
+        },
+        {
+          "type": "true_false",
+          "points": 1,
+          "parts": null
+        },
+        {
+          "type": "true_false",
+          "points": 1,
+          "parts": null
+        },
+        {
+          "type": "true_false",
+          "points": 1,
+          "parts": null
+        }
+      ]
+    }
+  ],
+  "question_types": [
+    {
+      "question_type": "matching",
+      "stem_words": {
+        "min": 10,
+        "max": 14
+      },
+      "options": {
+        "count": 6,
+        "labels": [
+          "A",
+          "B",
+          "C",
+          "D",
+          "E",
+          "F"
+        ]
+      },
+      "sub_parts": null,
+      "answer_space": {
+        "kind": "blank",
+        "lines": 0
+      },
+      "show_work": false
+    },
+    {
+      "question_type": "fill_in",
+      "stem_words": {
+        "min": 5,
+        "max": 14
+      },
+      "options": null,
+      "sub_parts": null,
+      "answer_space": {
+        "kind": "blank",
+        "lines": 0
+      },
+      "show_work": false
+    },
+    {
+      "question_type": "true_false",
+      "stem_words": {
+        "min": 6,
+        "max": 12
+      },
+      "options": {
+        "count": 2,
+        "labels": [
+          "True",
+          "False"
+        ]
+      },
+      "sub_parts": null,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "show_work": false
+    }
+  ],
+  "difficulty_mix": {
+    "recall": 0.85,
+    "apply": 0.15,
+    "analyze": 0.0
+  },
+  "voice_notes": [
+    "Three parts by format on one page: one matching question of six term-and-definition pairs, eight fill-in-the-blank sentences, then six true-or-false statements.",
+    "Matching terms are listed in a left column with a blank line for the answer; the six definitions are lettered A to F in a shuffled right column, each used once.",
+    "Fill-in sentences are short and have exactly one blank of six underscores, with the answer a single word or short phrase.",
+    "True-or-false statements are single plain sentences with True and False printed before each for circling; no trick wording.",
+    "Questions are numbered continuously from 1 to 15, matching counts as question 1; points are given in the part headings, not on each question.",
+    "Terse, factual recall of anatomy terms."
+  ],
+  "exemplars": [
+    {
+      "question_type": "matching",
+      "text": "Match each term to its definition.\nAorta | A. A vessel that carries blood back toward the heart\nVein | B. The largest artery, carrying blood from the left ventricle",
+      "never_copy": true
+    },
+    {
+      "question_type": "fill_in",
+      "text": "Blood pressure is measured with a ______.",
+      "never_copy": true
+    },
+    {
+      "question_type": "true_false",
+      "text": "True False Arteries carry blood away from the heart.",
+      "never_copy": true
+    }
+  ],
+  "layout": {
+    "paper_size": "letter",
+    "columns": 1,
+    "numbering": "continuous",
+    "number_format": "1.",
+    "points_placement": "section_header",
+    "part_points": "none"
+  },
+  "not_reproduced": [],
+  "disagreements": [],
+  "source_samples": [
+    "quiz-1-skeleton.pdf",
+    "quiz-2-muscles.pdf",
+    "quiz-3-circulation.pdf"
+  ]
+}

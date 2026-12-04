@@ -12,9 +12,10 @@ import { AlignmentType, Document, Packer, Paragraph, TextRun } from "docx";
 import { PDFDocument, PDFFont, StandardFonts, rgb } from "pdf-lib";
 import PptxGenJSImport from "pptxgenjs";
 import sharp from "sharp";
-import { screenshotPages } from "../lib/render/chrome";
+import { printPdf, screenshotPages } from "../lib/render/chrome";
 import { countWords } from "../evals/lib/exam-text";
 import { BUNDLES, Bundle, WebSection } from "./src/materials";
+import { FILL_COURSE, FILL_INSTRUCTIONS, FILL_MINUTES, FILL_QUIZZES, FILL_TOTAL_POINTS, FillQuiz } from "./src/fill-in-quiz";
 import { MC_COURSE, MC_INSTRUCTIONS, MC_NAME_LINE, MC_QUIZZES, McQuiz } from "./src/mc-quiz";
 import {
   TOPICAL_COURSE,
@@ -192,6 +193,52 @@ function buildTopicalSamples() {
       ...exam.sections.flatMap((s) => [s.topic, ...s.mc.flatMap((q) => [q.stem, ...q.options]), s.short.stem, ...s.short.parts]),
     ].join(" ");
     stats[`topical-final/${exam.file}`] = { pages, words: countWords(text) };
+  }
+}
+
+/* ---------- fill-in-quiz samples: HTML printed to PDF by Chrome, built only when asked (--samples-html) ---------- */
+
+/** The right-hand definitions are printed in a fixed shuffled order so the answer is not the row's own letter. */
+const FILL_SHUFFLE = [3, 0, 5, 1, 4, 2];
+
+function fillQuizHtml(quiz: FillQuiz): string {
+  const e = escapeXml;
+  const lettered = FILL_SHUFFLE.map((i) => quiz.matching[i]!.definition);
+  const matching = quiz.matching
+    .map((pair, i) => `<tr><td class="t">${e(pair.term)}</td><td class="line">______</td><td class="n">${LABELS_AF[i]}.</td><td>${e(lettered[i]!)}</td></tr>`)
+    .join("\n");
+  const fill = quiz.fillIn.map((q, i) => `<li value="${i + 2}">${e(q)}</li>`).join("\n");
+  const tf = quiz.trueFalse.map((q, i) => `<li value="${i + 10}"><span class="tf">True &nbsp; False</span>${e(q)}</li>`).join("\n");
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${e(quiz.title)}</title><style>
+@page{size:letter;margin:0.55in 0.7in}
+body{font-family:"Helvetica Neue",Arial,sans-serif;font-size:10.5pt;line-height:1.3;color:#111}
+h1{font-size:15pt;margin:0}.sub{margin:2px 0 8px;font-size:11pt}.meta{display:flex;justify-content:space-between;margin:4px 0}
+h2{font-size:11.5pt;margin:12px 0 4px;border-bottom:1px solid #444}p.i{margin:6px 0}
+table{border-collapse:collapse;width:100%}td{padding:2px 6px 2px 0;vertical-align:top}td.t{width:150px;padding-left:26px}td.n{width:20px}td.line{width:60px}
+ol{margin:0;padding-left:0;list-style:none}li{margin:3px 0;padding-left:26px;position:relative}li::before{content:attr(value) ".";position:absolute;left:0}
+.tf{display:inline-block;width:92px;font-weight:bold}
+</style></head><body>
+<h1>${e(FILL_COURSE)}</h1><div class="sub">${e(quiz.title)}, ${e(quiz.term)}</div>
+<div class="meta"><span>Name: ______________________________</span><span>Time: ${FILL_MINUTES} minutes &nbsp;·&nbsp; Total: ${FILL_TOTAL_POINTS} points</span></div>
+<p class="i"><i>Instructions.</i> ${e(FILL_INSTRUCTIONS)}</p>
+<h2>Part A: Matching (6 points)</h2>
+<p class="i">1. Match each term to its definition. Each definition is used once. (1 point each pair)</p>
+<table>${matching}</table>
+<h2>Part B: Fill in the blank (8 points, 1 point each)</h2>
+<ol>${fill}</ol>
+<h2>Part C: True or false (6 points, 1 point each)</h2>
+<ol>${tf}</ol>
+</body></html>`;
+}
+
+const LABELS_AF = ["A", "B", "C", "D", "E", "F"];
+
+async function buildFillSamples() {
+  for (const quiz of FILL_QUIZZES) {
+    const pdf = await printPdf(fillQuizHtml(quiz));
+    write(packDir("fill-in-quiz", "samples", quiz.file), pdf);
+    const doc = await PDFDocument.load(pdf);
+    stats[`fill-in-quiz/${quiz.file}`] = { pages: doc.getPageCount(), words: countWords([FILL_INSTRUCTIONS, ...quiz.matching.flatMap((p) => [p.term, p.definition]), ...quiz.fillIn, ...quiz.trueFalse].join(" ")) };
   }
 }
 
@@ -406,6 +453,11 @@ async function main() {
   // Needs pdflatex, so it runs only on request; the committed PDFs and .tex sources are the fixtures.
   if (process.argv.includes("--samples-tex")) {
     buildTopicalSamples();
+    console.log(JSON.stringify(stats, null, 2));
+    return;
+  }
+  if (process.argv.includes("--samples-html")) {
+    await buildFillSamples();
     console.log(JSON.stringify(stats, null, 2));
     return;
   }

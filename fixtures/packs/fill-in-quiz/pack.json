@@ -1,0 +1,47 @@
+{
+  "id": "fill-in-quiz",
+  "split": "dev",
+  "description": "A 20-point, 25-minute one-page anatomy quiz in three format sections: one six-pair matching question, eight fill-in-the-blank questions and six true-or-false questions. Synthetic; samples are HTML printed to PDF by Chrome.",
+  "covers": [
+    "matching",
+    "fill_in",
+    "true_false"
+  ],
+  "sample_subject": "Human anatomy terms",
+  "samples": [
+    {
+      "file": "samples/quiz-1-skeleton.pdf",
+      "held_back": false,
+      "authoring_tool": "HTML printed to PDF by Chrome",
+      "pages": 1,
+      "words": 209
+    },
+    {
+      "file": "samples/quiz-2-muscles.pdf",
+      "held_back": false,
+      "authoring_tool": "HTML printed to PDF by Chrome",
+      "pages": 1,
+      "words": 225
+    },
+    {
+      "file": "samples/quiz-3-circulation.pdf",
+      "held_back": true,
+      "authoring_tool": "HTML printed to PDF by Chrome",
+      "pages": 1,
+      "words": 215
+    }
+  ],
+  "materials": {
+    "subject": "Renaissance art",
+    "deck": "materials/deck.pptx",
+    "web": {
+      "live_url": null,
+      "snapshot": "materials/web/snapshot.html"
+    },
+    "topic_list": "materials/topic-list.txt",
+    "pdf_deck": [
+      "materials/deck.pdf"
+    ],
+    "scanned_pdf": "materials/deck-scanned.pdf"
+  }
+}
