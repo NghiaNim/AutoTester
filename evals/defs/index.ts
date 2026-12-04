@@ -2,6 +2,7 @@ import type { EvalDef } from "../lib/types";
 import { e01 } from "./e01-ingestion";
 import { e02 } from "./e02-style-extraction";
 import { e03 } from "./e03-structure";
+import { e04 } from "./e04-style";
 import { e05 } from "./e05-grounding";
 import { e06 } from "./e06-key";
 import { e07 } from "./e07-print";
@@ -10,6 +11,6 @@ import { pendingGates, reported } from "./pending";
 
 const byId = (a: EvalDef, b: EvalDef) => Number(a.id.slice(1)) - Number(b.id.slice(1));
 
-const gates = [e01, e02, e03, e05, e06, e07, e11, ...pendingGates.filter((e) => e.kind === "gate")].sort(byId);
+const gates = [e01, e02, e03, e04, e05, e06, e07, e11, ...pendingGates.filter((e) => e.kind === "gate")].sort(byId);
 
 export const EVALS: EvalDef[] = [...gates, ...reported];

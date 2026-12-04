@@ -37,17 +37,6 @@ function pending(def: Omit<EvalDef, "run">, prerequisite: (ctx: EvalContext) => 
 export const pendingGates: EvalDef[] = [
   pending(
     {
-      id: "E4",
-      title: "Style match",
-      kind: "gate",
-      milestone: "M3",
-      measure: "A blind judge compares a generated test with real samples on six dimensions, 1 to 5, against a same-style ceiling and a cross-style floor.",
-      bar: "Judge check first: ceiling minus floor at least 1.5. Then generated mean within 0.5 of the ceiling and no dimension more than 1.0 below it, over at least 40 comparisons.",
-    },
-    needExamSet,
-  ),
-  pending(
-    {
       id: "E8",
       title: "Reading",
       kind: "gate",
