@@ -5,12 +5,13 @@
  *   npm run study -- exam <course folder> [--questions N] [--minutes M]
  *   npm run study -- key  <course folder> <mock number>
  *   npm run study -- grade <course folder> <mock number> <photos... | folder>
+ *   npm run study -- sheet <course folder> <mock number>   (free score sheet to mark by hand)
  *
  * Exits 0 on success and 1 on any failure. Spend is capped by STUDY_SPEND_CAP_USD (default 10).
  */
 import { existsSync, statSync } from "node:fs";
 import { createDeps } from "@/lib/config/deps";
-import { exam, grade, key, prep } from "@/lib/study/commands";
+import { exam, grade, key, prep, sheet } from "@/lib/study/commands";
 import type { StudyIo } from "@/lib/study/commands";
 import { USAGE, UsageError, parseArgs, readSpendCap, userPath } from "@/lib/study/args";
 import type { StudyArgs } from "@/lib/study/args";
@@ -30,6 +31,15 @@ async function main(): Promise<number> {
   if (!existsSync(courseDir) || !statSync(courseDir).isDirectory()) {
     console.error(`${courseDir} is not a folder. Give the folder that holds the past exams and lecture files.\n\n${USAGE}`);
     return 1;
+  }
+  if (args.command === "sheet") {
+    // Free: no model calls, so no API key, spend cap or deps.
+    const result = await sheet(courseDir, args.n, { log: (line) => console.log(line) });
+    if (result.error !== null) {
+      console.error(result.error);
+      return 1;
+    }
+    return 0;
   }
   const cap = readSpendCap(root);
   if (cap.error !== null) {

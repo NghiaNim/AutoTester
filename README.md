@@ -40,14 +40,31 @@ npm run study -- prep ex/my_course          # reads everything once; writes cour
 npm run study -- exam ex/my_course          # the next mock: study/mock-1/exam.pdf, then mock-2, ...
 npm run study -- key ex/my_course 1         # the answer key for mock 1: study/mock-1/key.pdf
 npm run study -- grade ex/my_course 1 ~/Desktop/mock1-photos   # phone photos (JPEG, PNG or HEIC) → report
+npm run study -- sheet ex/my_course 1       # free: score sheet to mark your own paper by hand
 ```
 
 - `prep` writes `course.json`, the file list (the first past exam listed is the main style sample; reorder it to change that). It also writes `study/style.json` (sections, question types, points, time), `study/materials.json` (units and topics from the lectures) and `study/past-questions.json`. Edit any of them by hand and later commands keep your edits; `prep --redo` rebuilds them.
 - `exam` prints a QR code on every page. If some questions fail verification it says so; run it again and it retries only those. `--questions N` and `--minutes M` override the size and time.
 - `grade` takes the photos in any order and writes `readings.json`, `grade.json`, `report.html` (self-contained, opens offline) and `key.pdf` into `study/mock-<n>/`. Answers it read with low confidence are marked for you to check.
+- `sheet` writes `study/mock-<n>/score-sheet.pdf` and `score-sheet.csv` from `exam.json`. It makes no model calls and needs no API key. Each row is one question (or one part of a question) labelled as on the printed paper, with columns `question, part, max_points, your_points, notes`; fill in `your_points` while marking your paper by hand. The PDF has the same rows and a total row. The point is to compare the app's grading with yours (evals E9 and E13).
 - Every command refuses new model calls once it has spent `STUDY_SPEND_CAP_USD` (default $10); calls already in flight can take it slightly past. It prints what it spent. Model calls are cached in `.cache/llm`, so a rerun on unchanged input is free; `--fresh` ignores the cache. If `prep` stops because the reader kept failing a range of PDF pages, the failing answers are cached too: rerun `npm run study -- prep <course folder> --fresh` to read the file again (this costs a new read). `STUDY_SPEND_CAP_USD` can be set in the shell or in `.env.local`.
 - To add lecture files later, list them in `course.json` (`prep` and `exam` name any file in the folder that `course.json` leaves out), delete `study/materials.json` and rerun `prep`: it rebuilds only what is missing and keeps your edits to `style.json`. `prep --redo` rebuilds all three files and replaces your edits.
 - If `grade` misread an answer, fix it in `study/mock-<n>/readings.json` and rerun the same `grade` command: it grades the edited readings without reading the photos again.
+- E13 owner sign-off: after reviewing three generated tests and sitting one on paper, write `owner_inputs/signoff/E13.json` (the eval only checks that the file exists today; checking its contents is written in M7, so this is the planned format):
+
+  ```json
+  {
+    "tests": [
+      { "mock": 1, "would_pass_as_mine": true },
+      { "mock": 2, "would_pass_as_mine": true },
+      { "mock": 3, "would_pass_as_mine": false, "notes": "optional" }
+    ],
+    "key_errors": [{ "mock": 2, "question": 17, "note": "key says B, C is correct" }],
+    "sat_paper": { "mock": 1, "owner_total": 31, "ai_total": 33 }
+  }
+  ```
+
+  `would_pass_as_mine` is your yes/no per test. `key_errors` lists each wrong answer-key entry by question number (empty if none). `owner_total` is the sum of `your_points` from the score sheet and `ai_total` is the total in `grade.json`/`report.html`. The bar: yes on all three, at most one key error per 40 questions, and the totals within 7 points.
 - Keep course folders out of git (`ex/` is ignored).
 
 ## Where things are

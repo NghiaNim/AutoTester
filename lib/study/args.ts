@@ -12,7 +12,9 @@ export const USAGE = `Usage:
       Write the answer key for a mock to study/mock-<n>/key.pdf.
   npm run study -- grade <course folder> <mock number> <photos... | folder> [--fresh]
       Read photos of your handwritten answers (JPEG, PNG or HEIC; one folder is read in name order),
-      grade the mock, and write readings.json, grade.json, report.html and key.pdf in study/mock-<n>/.`;
+      grade the mock, and write readings.json, grade.json, report.html and key.pdf in study/mock-<n>/.
+  npm run study -- sheet <course folder> <mock number>
+      Write study/mock-<n>/score-sheet.pdf and score-sheet.csv to mark your own paper by hand (free; no key needed).`;
 
 /** The spend cap in dollars: STUDY_SPEND_CAP_USD from the environment or `.env.local` in the package root (loaded first), else 10. */
 export function readSpendCap(root: string): Result<number> {
@@ -33,7 +35,7 @@ export function userPath(arg: string, env: Record<string, string | undefined>, c
   return path.resolve(env.INIT_CWD ?? cwd, arg);
 }
 
-export type StudyArgs = { command: "prep" | "exam" | "key" | "grade"; course: string; n: number; uploads: string[]; redo: boolean; fresh: boolean; questions?: number; minutes?: number };
+export type StudyArgs = { command: "prep" | "exam" | "key" | "grade" | "sheet"; course: string; n: number; uploads: string[]; redo: boolean; fresh: boolean; questions?: number; minutes?: number };
 
 function positiveInt(flag: string, value: string | undefined): number {
   const n = Number(value);
@@ -55,15 +57,15 @@ export function parseArgs(argv: string[]): StudyArgs {
     else positional.push(arg);
   }
   const [command, course, extra, ...rest] = positional;
-  if (command !== "prep" && command !== "exam" && command !== "key" && command !== "grade") throw new UsageError(command ? `unknown command "${command}"` : "no command given");
+  if (command !== "prep" && command !== "exam" && command !== "key" && command !== "grade" && command !== "sheet") throw new UsageError(command ? `unknown command "${command}"` : "no command given");
   if (!course) throw new UsageError(`${command} needs the course folder`);
   if (command === "grade") {
     if (extra === undefined) throw new UsageError("grade needs the mock number and the photos, for example: npm run study -- grade my-course 1 photos/");
     out.n = positiveInt("the mock number", extra);
     if (rest.length === 0) throw new UsageError("grade needs the photos (files, or one folder of them) after the mock number");
     out.uploads = rest;
-  } else if (command === "key") {
-    if (extra === undefined) throw new UsageError("key needs the mock number, for example: npm run study -- key my-course 1");
+  } else if (command === "key" || command === "sheet") {
+    if (extra === undefined) throw new UsageError(`${command} needs the mock number, for example: npm run study -- ${command} my-course 1`);
     out.n = positiveInt("the mock number", extra);
     if (rest.length > 0) throw new UsageError(`unexpected extra argument "${rest[0]}"`);
   } else if (extra !== undefined) throw new UsageError(`unexpected extra argument "${extra}"`);

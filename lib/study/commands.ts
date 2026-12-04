@@ -7,11 +7,13 @@ import { avoidFromBlock, avoidFromQuestion, extractStyle, gradeAttempt, ingestMa
 import type { AvoidText, InputFile, PipelineDeps } from "@/lib/pipeline";
 import { AnswerKeySchema, MaterialSetSchema, ReadingSetSchema, RenderedExamSchema, StyleProfileSchema, formatPoints, sectionPoints, typeRuns } from "@/lib/schemas";
 import type { MaterialSet, ReadingSet, StyleProfile } from "@/lib/schemas";
+import { printPdf, withChrome } from "@/lib/render/chrome";
 import { Result, err, ok } from "@/lib/utils/result";
 import { CourseSchema, discoverCourse, ignoredFiles, photoSamples, unlistedFiles } from "./course";
 import type { Course } from "./course";
 import { pastQuestionTexts, readSample } from "./past-questions";
 import { reportHtml } from "./report";
+import { sheetCsv, sheetHtml, sheetRows } from "./score-sheet";
 import { isOwnerEdited, loadInput, openWorkspace, outsideCourse, writeGenerated } from "./workspace";
 import type { Workspace } from "./workspace";
 
@@ -321,6 +323,24 @@ export async function key(courseDir: string, n: number, io: StudyIo): Promise<Re
   const pdf = path.relative(ws.dir, path.join(mockDir, "key.pdf")).split(path.sep).join("/");
   io.log(`key ${n}: ${pdf}`);
   return ok({ pdf });
+}
+
+/** Writes study/mock-<n>/score-sheet.csv and score-sheet.pdf for marking a mock by hand. No model calls. */
+export async function sheet(courseDir: string, n: number, io: Pick<StudyIo, "log">): Promise<Result<{ pdf: string; csv: string }>> {
+  const ws = openWorkspace(courseDir);
+  const mockDir = ws.mockDir(n);
+  const style = await readJson(path.join(ws.study, "style.json"), StyleProfileSchema, PREP_FIRST);
+  if (style.error !== null) return style;
+  const mock = await readJson(path.join(mockDir, "exam.json"), RenderedExamSchema, `Run \`npm run study -- exam <course folder>\` to make mock ${n}.`);
+  if (mock.error !== null) return mock;
+  const rows = sheetRows(mock.data, style.data.layout);
+  await writeFile(path.join(mockDir, "score-sheet.csv"), sheetCsv(rows));
+  const rel = (f: string) => path.relative(ws.dir, path.join(mockDir, f)).split(path.sep).join("/");
+  const pdf = await withChrome((browser) => printPdf(sheetHtml(mock.data, rows), browser));
+  if (pdf.error !== null) return err(`mock ${n}: score-sheet.pdf could not be made: ${pdf.error}. The CSV (${rel("score-sheet.csv")}) was written.`, pdf.status);
+  await writeFile(path.join(mockDir, "score-sheet.pdf"), pdf.data);
+  io.log(`score sheet ${n}: ${rel("score-sheet.pdf")} and ${rel("score-sheet.csv")}`);
+  return ok({ pdf: rel("score-sheet.pdf"), csv: rel("score-sheet.csv") });
 }
 
 const PHOTO_MIME: Record<string, string> = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".heic": "image/heic", ".heif": "image/heif" };
