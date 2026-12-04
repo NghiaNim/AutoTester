@@ -30,7 +30,7 @@ describe("extractStyle", () => {
     const request = llm.requests[0]!;
     expect(request.role).toBe("extract");
     expect(request.max_tokens).toBe(16000);
-    expect(request.prompt_version).toBe("extract-style.v2");
+    expect(request.prompt_version).toBe("extract-style.v3");
     const text = llm.textOf(request);
     expect(text).toContain("Sample 1: quiz-3-cell-structure.docx");
     expect(text).toContain("Sample 2: quiz-4-membranes.docx");
@@ -140,7 +140,7 @@ describe("extractStyle v2", () => {
     const result = await extractStyle([await docx("quiz-3-cell-structure.docx")], fakeDeps(llm));
     expect(result.error).toBeNull();
     expect(llm.requests).toHaveLength(1);
-    expect(llm.requests[0]!.prompt_version).toBe("extract-style.v2");
+    expect(llm.requests[0]!.prompt_version).toBe("extract-style.v3");
     expect(result.data?.schema_version).toBe(2);
   });
 

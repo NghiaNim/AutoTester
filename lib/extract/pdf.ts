@@ -11,7 +11,7 @@ export async function splitPdf(bytes: Uint8Array, maxPages: number): Promise<{ f
   const parts: { first: number; last: number; bytes: Uint8Array }[] = [];
   for (let start = 0; start < total; start += maxPages) {
     const end = Math.min(start + maxPages, total);
-    const part = await PDFDocument.create();
+    const part = await PDFDocument.create({ updateMetadata: false });
     const pages = await part.copyPages(source, Array.from({ length: end - start }, (_, i) => start + i));
     for (const page of pages) part.addPage(page);
     parts.push({ first: start + 1, last: end, bytes: await part.save() });

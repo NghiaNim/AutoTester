@@ -67,7 +67,7 @@ export async function extractStyle(samples: InputFile[], deps: PipelineDeps): Pr
     user.push(...part.data);
   }
 
-  const prompt = await loadPrompt("extract-style", 2);
+  const prompt = await loadPrompt("extract-style", 3);
   const { model, temperature } = deps.models.extract;
   const result = await deps.llm.structured({
     role: "extract",

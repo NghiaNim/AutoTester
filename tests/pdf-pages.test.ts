@@ -33,6 +33,15 @@ describe("splitPdf", () => {
     expect(await Promise.all(parts.map((p) => pdfPageCount(p.bytes)))).toEqual([20, 20, 5]);
   });
 
+  it("splitting the same PDF twice gives identical bytes", async () => {
+    const bytes = await makePdf(labels(45));
+    const first = await splitPdf(bytes, 20);
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    const second = await splitPdf(bytes, 20);
+    expect(second).toHaveLength(first.length);
+    first.forEach((part, i) => expect(Buffer.from(second[i]!.bytes).equals(Buffer.from(part.bytes))).toBe(true));
+  });
+
   it("throws on a corrupt PDF", async () => {
     await expect(pdfPageCount(new Uint8Array([1, 2, 3]))).rejects.toThrow();
     await expect(splitPdf(new Uint8Array([1, 2, 3]), 20)).rejects.toThrow();
@@ -40,6 +49,18 @@ describe("splitPdf", () => {
 });
 
 describe("readPdfPages", () => {
+  it("two reads of the same file send identical file parts to the model", async () => {
+    const bytes = await makePdf(labels(25));
+    const reply = { pdf_pages: (r: StructuredRequest<unknown>) => ({ pages: Array.from({ length: 20 }, (_, i) => ({ page: i + 1, text: String(r.user.length) })) }) };
+    const a = fakeLlm(reply);
+    await readPdfPages({ name: "deck.pdf", mime: "application/pdf", bytes }, fakeDeps(a));
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    const b = fakeLlm(reply);
+    await readPdfPages({ name: "deck.pdf", mime: "application/pdf", bytes }, fakeDeps(b));
+    expect(a.requests.length).toBeGreaterThan(0);
+    expect(b.requests.map((r) => fileOf(r).data_url)).toEqual(a.requests.map((r) => fileOf(r).data_url));
+  });
+
   it("maps relative page numbers to absolute ones", async () => {
     const bytes = await makePdf(labels(45));
     const counts = (await splitPdf(bytes, 20)).map((p) => p.last - p.first + 1);
