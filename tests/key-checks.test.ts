@@ -1,0 +1,156 @@
+import { describe, expect, it } from "vitest";
+import { e06 } from "@/evals/defs/e06-key";
+import { longestIsCorrectShare, optionFlags, positionShares, solveAll, type KeyEntry } from "@/evals/lib/key-checks";
+import { checkAgreement, toWritten } from "@/lib/pipeline/write-exam";
+import { fakeDeps, fakeLlm } from "./helpers/fake-llm";
+
+type Q = KeyEntry["exam"]["questions"][number];
+
+/** A four-option question; `texts` are the option texts A to D, `key` the keyed label. */
+function mc(number: number, key: string, texts = ["one", "two", "three", "four"], chunks = ["c1"]): { q: Q; k: KeyEntry["key"]["entries"][number] } {
+  return {
+    q: {
+      number,
+      section_id: "s1",
+      type: "multiple_choice",
+      prompt_md: `Stem ${number}?`,
+      options: texts.map((t, i) => ({ label: "ABCD"[i]!, text_md: t })),
+      matching: null,
+      parts: null,
+      points: 1,
+      answer_space: { kind: "none" },
+      topic_id: "t1",
+      source_chunk_ids: chunks,
+    } as unknown as Q,
+    k: { number, answer: { kind: "option", label: key }, reference_solution_md: "SECRET-REFSOL", rubric: null, common_mistakes: [] },
+  };
+}
+
+function entry(items: { q: Q; k: KeyEntry["key"]["entries"][number] }[], extra: { generalKnowledge?: boolean; pack?: string } = {}): KeyEntry {
+  return {
+    pack: { manifest: { id: extra.pack ?? "p" } },
+    form: "deck",
+    generation: 1,
+    materials: {
+      chunks: ["c1", "c2", "c3"].map((id) => ({ id, text: `text of ${id}`, source: { kind: "text" } })),
+      topics: [{ id: "t1", name: "One", chunk_ids: ["c1", "c2"] }],
+    },
+    exam: { general_knowledge: extra.generalKnowledge ?? false, questions: items.map((i) => i.q) },
+    key: { schema_version: 1, exam_id: "e", entries: items.map((i) => i.k) },
+  } as unknown as KeyEntry;
+}
+
+const keys = (labels: string[]) => labels.map((l, i) => mc(i + 1, l));
+
+describe("positionShares", () => {
+  it("position share flags an exam with 9 of 20 keys on A", () => {
+    const labels = [...Array(9).fill("A"), ...Array(11).fill(0).map((_, i) => "BCD"[i % 3]!)];
+    const [row, ...rest] = positionShares([entry(keys(labels))]);
+    expect(rest).toHaveLength(0);
+    expect(row).toMatchObject({ exam: "p/deck/v1", label: "A" });
+    expect(row!.max_share).toBeCloseTo(0.45);
+    expect(row!.max_share > 0.4).toBe(true);
+  });
+
+  it("an exam with 19 four-option questions is not counted for position", () => {
+    const labels = Array(19).fill(0).map((_, i) => "ABCD"[i % 4]!);
+    expect(positionShares([entry(keys(labels))])).toEqual([]);
+    expect(longestIsCorrectShare([entry(keys(labels))])).toEqual([]);
+  });
+});
+
+describe("longestIsCorrectShare", () => {
+  it("the longest option counts only when strictly longest", () => {
+    const items = Array.from({ length: 20 }, (_, i) => {
+      if (i < 4) return mc(i + 1, "A", ["a long correct answer here", "short", "short", "short"]); // strictly longest
+      if (i < 8) return mc(i + 1, "A", ["same words here", "same words here", "other", "other"]); // tied for longest
+      return mc(i + 1, "B", ["a long wrong answer here", "tiny", "tiny", "tiny"]); // longest is wrong
+    });
+    const [row] = longestIsCorrectShare([entry(items)]);
+    expect(row).toMatchObject({ exam: "p/deck/v1", counted: 20 });
+    expect(row!.share).toBeCloseTo(4 / 20);
+  });
+});
+
+describe("solveAll and optionFlags", () => {
+  it("the solver gets every chunk of the question's topic and never the key", async () => {
+    const llm = fakeLlm({ solved_question: { answer: "A", other_defensible: [], reasoning: "r" } });
+    const rows = await solveAll([entry([mc(1, "A")])], fakeDeps(llm));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.agree).toBe(true);
+    const seen = llm.textOf(llm.requests[0]!);
+    expect(llm.requests[0]!.role).toBe("solve");
+    expect(seen).toContain("text of c1");
+    expect(seen).toContain("text of c2");
+    expect(seen).not.toContain("text of c3");
+    expect(seen).not.toContain("SECRET-REFSOL");
+  });
+
+  it("a general-knowledge exam is solved with no material", async () => {
+    const llm = fakeLlm({ solved_question: { answer: "A", other_defensible: [], reasoning: "r" } });
+    await solveAll([entry([mc(1, "A")], { generalKnowledge: true })], fakeDeps(llm));
+    expect(llm.textOf(llm.requests[0]!)).not.toContain("Source material");
+  });
+
+  it("open questions are not solved", async () => {
+    const llm = fakeLlm({ solved_question: { answer: "A", other_defensible: [], reasoning: "r" } });
+    const open = mc(1, "A");
+    (open.q as { type: string; options: null }).type = "essay";
+    (open.q as { options: null }).options = null;
+    open.k.answer = { kind: "open" } as never;
+    expect(await solveAll([entry([open])], fakeDeps(llm))).toEqual([]);
+    expect(llm.requests).toHaveLength(0);
+  });
+
+  it("flags a question when the judge finds anything but the keyed option defensible", async () => {
+    const answers = [["A"], ["A", "C"], []];
+    let i = 0;
+    const llm = fakeLlm({ option_defensibility: () => ({ defensible: answers[i++] }) });
+    const rows = await optionFlags([entry([mc(1, "A"), mc(2, "A"), mc(3, "A")])], fakeDeps(llm));
+    expect(rows.map((r) => r.flagged)).toEqual([false, true, true]);
+    expect(llm.requests[0]!.role).toBe("judge");
+    expect(llm.textOf(llm.requests[0]!)).not.toContain("SECRET-REFSOL");
+  });
+
+  it("solver disagreement and a two-defensible-options judge answer both fail their measures", async () => {
+    const entries = [entry(Array.from({ length: 10 }, (_, i) => mc(i + 1, "A")))];
+    const llm = fakeLlm({
+      solved_question: { answer: "B", other_defensible: [], reasoning: "r" },
+      option_defensibility: (request) => ({ defensible: llm.textOf(request).includes("ALTERED") ? ["A", "B"] : ["A", "B"] }),
+    });
+    const outcome = await e06.run({ examSet: async () => entries, deps: fakeDeps(llm) } as never);
+    const by = (s: string) => outcome.measures.find((m) => m.name.includes(s));
+    // the judge flags everything, so it fails its own check (unaltered questions must not be flagged)
+    expect(by("judge check: unaltered")!.pass).toBe(false);
+    expect(outcome.failures.join("\n")).toContain("judge failed its own check");
+  });
+
+  it("with a sound judge, disagreement fails agreement and two defensible options fail flags", async () => {
+    const entries = [entry(Array.from({ length: 10 }, (_, i) => mc(i + 1, "A", ["one", "two", "three", "four"])))];
+    const llm = fakeLlm({
+      solved_question: { answer: "B", other_defensible: [], reasoning: "r" },
+      // altered copies repeat one option text four times; the judge flags those, and flags 1 real question in 10
+      option_defensibility: (request) => {
+        const text = llm.textOf(request);
+        const altered = /A\. one\nB\. one/.test(text);
+        if (altered) return { defensible: ["A", "B", "C", "D"] };
+        return { defensible: text.includes("Stem 1?") ? ["A", "B"] : ["A"] };
+      },
+    });
+    const outcome = await e06.run({ examSet: async () => entries, deps: fakeDeps(llm) } as never);
+    const by = (s: string) => outcome.measures.find((m) => m.name.includes(s))!;
+    expect(by("judge check: altered").pass).toBe(true);
+    expect(by("judge check: unaltered").pass).toBe(true);
+    expect(by("agreement").pass).toBe(false);
+    expect(by("multiple-choice questions where").pass).toBe(false);
+    expect(outcome.failures.join("\n")).toContain("question 1");
+  });
+
+  it("writeExam still rejects a solver disagreement", () => {
+    const { q, k } = mc(1, "A");
+    const written = toWritten(q, k);
+    expect(written.answer).toEqual({ kind: "option", label: "A" });
+    expect(checkAgreement(written, { answer: "B", other_defensible: [], reasoning: "r" })).toContain("key says A");
+    expect(checkAgreement(written, { answer: "A", other_defensible: [], reasoning: "r" })).toBeNull();
+  });
+});

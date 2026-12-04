@@ -3,7 +3,7 @@ import { firstNumber, matchOptionLabel, normalizeAnswer, withinTolerance } from 
 import { fillPrompt, loadPrompt } from "@/lib/prompts/load";
 import type { Prompt } from "@/lib/prompts/load";
 import { AnswerKeySchema, CorrectAnswerSchema, ExamQuestionSchema, ExamSchema, RubricSchema } from "@/lib/schemas";
-import type { AnswerKey, Blueprint, BlueprintSlot, Exam, ExamQuestion, MaterialChunk, MaterialSet, QuestionType, StyleProfile } from "@/lib/schemas";
+import type { AnswerKey, AnswerKeyEntry, Blueprint, BlueprintSlot, Exam, ExamQuestion, MaterialChunk, MaterialSet, QuestionType, StyleProfile } from "@/lib/schemas";
 import { mapLimit } from "@/lib/utils/concurrency";
 import { seededRandom, shortHash, shuffled } from "@/lib/utils/hash";
 import { Result, err, ok } from "@/lib/utils/result";
@@ -51,15 +51,15 @@ const WrittenQuestionSchema = z.object({
   rubric: RubricSchema.nullable(),
   common_mistakes: z.array(z.string()),
 });
-type WrittenQuestion = z.infer<typeof WrittenQuestionSchema>;
+export type WrittenQuestion = z.infer<typeof WrittenQuestionSchema>;
 
-const SolvedQuestionSchema = z.object({
+export const SolvedQuestionSchema = z.object({
   answer: z.string(),
   other_defensible: z.array(z.string()),
   reasoning: z.string(),
 });
 
-const SolvedMatchingSchema = z.object({ pairs: z.array(z.object({ left: z.string(), right: z.string() })) });
+export const SolvedMatchingSchema = z.object({ pairs: z.array(z.object({ left: z.string(), right: z.string() })) });
 
 const SolvedOpenSchema = z.object({ answer_md: z.string() });
 const OpenAgreementSchema = z.object({
@@ -248,7 +248,7 @@ function nearDuplicate(q: WrittenQuestion, compareWith: { label: string; text: s
 }
 
 /** Whether the solver's answer agrees with the key. Returns why not, or null. */
-function checkAgreement(q: WrittenQuestion, solved: z.infer<typeof SolvedQuestionSchema>): string | null {
+export function checkAgreement(q: WrittenQuestion, solved: z.infer<typeof SolvedQuestionSchema>): string | null {
   const answer = q.answer;
   if (answer.kind === "option") {
     const labels = (q.options ?? []).map((o) => o.label);
@@ -276,7 +276,7 @@ function checkAgreement(q: WrittenQuestion, solved: z.infer<typeof SolvedQuestio
 }
 
 /** Whether the solver's pairs are the key's pairs (labels compared as part labels are). Returns the pairs that differ, or null. */
-function checkMatching(q: WrittenQuestion, solved: z.infer<typeof SolvedMatchingSchema>): string | null {
+export function checkMatching(q: WrittenQuestion, solved: z.infer<typeof SolvedMatchingSchema>): string | null {
   if (q.answer.kind !== "matching") return null;
   const keyOf = (p: { left: string; right: string }) => `${labelKey(p.left)}→${labelKey(p.right)}`;
   const shown = (pairs: { left: string; right: string }[]) => pairs.map((p) => `${p.left} → ${p.right}`).join(", ");
@@ -349,7 +349,7 @@ function sourceTag(chunk: MaterialChunk): string {
   if (s.kind === "url") return `<source url="${s.url}">`;
   return "<source>";
 }
-const sourceBlock = (chunks: MaterialChunk[]) => chunks.map((c) => `${sourceTag(c)}\n${c.text}\n</source>`).join("\n\n");
+export const sourceBlock = (chunks: MaterialChunk[]) => chunks.map((c) => `${sourceTag(c)}\n${c.text}\n</source>`).join("\n\n");
 
 function writerUser(slot: BlueprintSlot, chunkIds: string[], round: number, context: WriteContext, general: boolean, rejection: { attempt: number; reason: string } | null): string {
   const chunks = CHUNKS_OF(context, chunkIds);
@@ -597,4 +597,18 @@ export async function writeExam(blueprint: Blueprint, context: WriteContext, dep
   if (!key.success) return err(`writeExam assembled an invalid answer key: ${z.prettifyError(key.error)}`, 500);
 
   return ok({ exam: exam.data, key: key.data, regenerated_questions: accepted.filter((a) => a.attempts > 1).length });
+}
+
+/** An exam-set question with its key entry, in the shape the writer checks a draft in. */
+export function toWritten(q: ExamQuestion, entry: AnswerKeyEntry): WrittenQuestion {
+  return {
+    prompt_md: q.prompt_md,
+    options: q.options,
+    matching: q.matching,
+    parts: q.parts?.map((p) => ({ label: p.label, prompt_md: p.prompt_md })) ?? null,
+    answer: entry.answer,
+    reference_solution_md: entry.reference_solution_md,
+    rubric: entry.rubric,
+    common_mistakes: entry.common_mistakes,
+  };
 }

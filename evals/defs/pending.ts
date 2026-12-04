@@ -48,17 +48,6 @@ export const pendingGates: EvalDef[] = [
   ),
   pending(
     {
-      id: "E6",
-      title: "Answer-key correctness",
-      kind: "gate",
-      milestone: "M3",
-      measure: "Independent solver against the key on objective questions; judge flags for more than one, or no, defensible option; key position and longest-option shares.",
-      bar: "Agreement at least 98%. Flags at most 2%. With 20 or more four-option questions, no position holds over 40% of keys and the longest option is correct under 40% of the time.",
-    },
-    needExamSet,
-  ),
-  pending(
-    {
       id: "E8",
       title: "Reading",
       kind: "gate",
