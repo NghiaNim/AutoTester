@@ -61,9 +61,16 @@ const asData = (text: string) => text.replace(/<\s*\/\s*student_answer\s*>/gi, "
 /** Clamps each criterion to its points and scales the rubric total to the question's points. Code owns every number. */
 function settleOpen(q: ExamQuestion, rubric: Rubric, grade: OpenGrade, reading: Reading): Pick<QuestionGrade, "points" | "criteria" | "feedback" | "confidence"> {
   const parts = rubric.kind === "criteria" ? rubric.criteria.map((c) => ({ name: c.name, points: c.points })) : rubric.steps.map((s) => ({ name: s.description, points: s.points }));
-  const byName = new Map(grade.criteria.map((c) => [c.criterion_name.trim().toLowerCase(), c]));
+  // The k-th rubric criterion with a name takes the k-th grader entry with that name, so repeats across parts keep their own scores.
+  const norm = (name: string) => name.trim().toLowerCase();
+  const byName = new Map<string, OpenGrade["criteria"]>();
+  for (const c of grade.criteria) byName.set(norm(c.criterion_name), [...(byName.get(norm(c.criterion_name)) ?? []), c]);
+  const seen = new Map<string, number>();
   const criteria: CriterionGrade[] = parts.map((part, i) => {
-    const given = byName.get(part.name.trim().toLowerCase()) ?? (grade.criteria.length === parts.length ? grade.criteria[i] : undefined);
+    const key = norm(part.name);
+    const k = seen.get(key) ?? 0;
+    seen.set(key, k + 1);
+    const given = byName.get(key)?.[k] ?? (grade.criteria.length === parts.length ? grade.criteria[i] : undefined);
     return {
       criterion_name: part.name,
       level: rubric.kind === "criteria" ? (given?.level ?? null) : null,

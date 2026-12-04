@@ -166,6 +166,30 @@ describe("gradeAttempt", () => {
     expect(none.requests).toHaveLength(0);
   });
 
+  it("gives same-named criteria in different parts their own scores, matched in order", async () => {
+    const lv = (["Excellent", "Good", "Developing", "Beginning"] as const).map((name, i) => ({ name, description: name, percentage: 100 - 25 * i }));
+    const twin = { kind: "criteria" as const, criteria: [
+      { name: "Correct value", description: "a", points: 3, part: "(a)", levels: lv },
+      { name: "Correct value", description: "b", points: 4, part: "(b)", levels: lv },
+    ] };
+    const twinKey: AnswerKey = { ...key, entries: [key.entries[0]!, key.entries[1]!, { ...key.entries[2]!, rubric: twin }] };
+    const run = async (earned: [number, number]) => {
+      const llm = fakeLlm({ open_grade: { criteria: [
+        { criterion_name: "Correct value", level: null, points_earned: earned[0], reasoning: "a" },
+        { criterion_name: " correct VALUE ", level: null, points_earned: earned[1], reasoning: "b" },
+      ], feedback: "", confidence: 0.9 } });
+      const result = await gradeAttempt({ ...input, key: twinKey }, fakeDeps(llm));
+      expect(result.error).toBeNull();
+      return result.data!.questions[2]!;
+    };
+    const first = await run([3, 0]);
+    expect(first.criteria.map((c) => c.points_earned)).toEqual([3, 0]);
+    expect(first.points).toBeCloseTo((3 / 7) * 3, 5);
+    const second = await run([0, 4]);
+    expect(second.criteria.map((c) => c.points_earned)).toEqual([0, 4]);
+    expect(second.points).toBeCloseTo((4 / 7) * 3, 5);
+  });
+
   it("the grader sees each part's label, points and prompt", async () => {
     const parts = [{ label: "(a)", prompt_md: "PART-A-PROMPT define ATP.", points: 1 }, { label: "(b)", prompt_md: "PART-B-PROMPT name the cycle.", points: 2 }];
     const parted = RenderedExamSchema.parse({ ...exam, questions: [exam.questions[0], exam.questions[1], { ...exam.questions[2], parts }] });
