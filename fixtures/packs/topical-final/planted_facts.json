@@ -1,0 +1,17 @@
+[
+  {"id": "f01", "fact": "Estuaries form where freshwater from rivers mixes with seawater.", "needles": [["estuar"], ["freshwater"], ["seawater"]], "deck_image_only": false},
+  {"id": "f02", "fact": "Mangroves take in oxygen through aerial roots called pneumatophores.", "needles": [["pneumatophore"], ["mangrove"]], "deck_image_only": false},
+  {"id": "f03", "fact": "Mangrove roots can reduce wave energy by up to 70%.", "needles": [["mangrove"], ["70%", "70 percent"]], "deck_image_only": false},
+  {"id": "f04", "fact": "Cordgrass (Spartina) is the dominant plant of Atlantic salt marshes.", "needles": [["spartina"], ["cordgrass"]], "deck_image_only": false},
+  {"id": "f05", "fact": "Salt marshes act as nurseries for juvenile fish and shellfish.", "needles": [["nurser"], ["juvenile"]], "deck_image_only": false},
+  {"id": "f06", "fact": "Seagrass meadows store carbon in their sediments, known as blue carbon.", "needles": [["blue carbon"], ["seagrass"]], "deck_image_only": false},
+  {"id": "f07", "fact": "Seagrasses are flowering plants, not algae.", "needles": [["flowering"], ["seagrass"]], "deck_image_only": false},
+  {"id": "f08", "fact": "Corals host zooxanthellae, algae that supply energy through photosynthesis.", "needles": [["zooxanthellae"], ["photosynthesis"]], "deck_image_only": false},
+  {"id": "f09", "fact": "Coral bleaching occurs when the water warms about 1 degree Celsius above the normal summer maximum.", "needles": [["bleaching"], ["1 degree"]], "deck_image_only": false},
+  {"id": "f10", "fact": "Nutrient runoff causes eutrophication and hypoxic dead zones.", "needles": [["eutrophication"], ["dead zone"]], "deck_image_only": false},
+  {"id": "f11", "fact": "Ocean acidification reduces the carbonate ions corals need to build skeletons.", "needles": [["acidification"], ["carbonate"]], "deck_image_only": false},
+  {"id": "f12", "fact": "The intertidal zone lies between the high tide mark and the low tide mark.", "needles": [["intertidal"], ["high tide"], ["low tide"]], "deck_image_only": false},
+  {"id": "f13", "fact": "The Ramsar Convention of 1971 is a treaty for the conservation of wetlands.", "needles": [["ramsar"], ["1971"]], "deck_image_only": false},
+  {"id": "f14", "fact": "The Great Barrier Reef is about 2,300 km long.", "needles": [["great barrier reef"], ["2,300", "2300", "2 300"]], "deck_image_only": true},
+  {"id": "f15", "fact": "About 25% of marine species live on coral reefs.", "needles": [["coral reef"], ["25%", "25 percent"]], "deck_image_only": true}
+]

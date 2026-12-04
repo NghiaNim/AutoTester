@@ -37,3 +37,8 @@ export function similarity(a: string, b: string): number {
   for (const t of x) if (y.has(t)) shared += 1;
   return shared / (x.size + y.size - shared);
 }
+
+/** How many distinct content words `similarity` sees in a text. */
+export function contentWordCount(text: string): number {
+  return terms(text).size;
+}

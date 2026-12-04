@@ -1,0 +1,54 @@
+[
+  {
+    "id": "t1",
+    "name": "Estuaries"
+  },
+  {
+    "id": "t2",
+    "name": "Salt marshes"
+  },
+  {
+    "id": "t3",
+    "name": "Mangrove forests"
+  },
+  {
+    "id": "t4",
+    "name": "Seagrass meadows"
+  },
+  {
+    "id": "t5",
+    "name": "Coral reefs and bleaching"
+  },
+  {
+    "id": "t6",
+    "name": "The intertidal zone"
+  },
+  {
+    "id": "t7",
+    "name": "Eutrophication and acidification"
+  },
+  {
+    "id": "t8",
+    "name": "Wetland protection and restoration"
+  },
+  {
+    "id": "t9",
+    "name": "Beaches and dunes"
+  },
+  {
+    "id": "t10",
+    "name": "Rocky shores and tidal flats"
+  },
+  {
+    "id": "t11",
+    "name": "Waves, longshore drift and deltas"
+  },
+  {
+    "id": "t12",
+    "name": "Salinity and coastal food webs"
+  },
+  {
+    "id": "t13",
+    "name": "Storms and sea-level rise"
+  }
+]

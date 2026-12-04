@@ -1,16 +1,22 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
+  "general_instructions": "",
   "name": "MATH 151 midterm",
   "time_limit": { "minutes": 50, "provenance": "stated" },
   "total_points": { "value": 50, "provenance": "stated" },
   "sections": [
     {
       "id": "s1",
-      "title": "",
+      "basis": "format",
+      "title_template": "",
       "instructions": "Show all work. Answers without justification receive no credit. No calculators. There are 5 problems worth a total of 50 points.",
-      "question_type": "worked_problem",
-      "count": 5,
-      "points_per_question": [10, 12, 10, 8, 10]
+      "questions": [
+        { "type": "worked_problem", "points": 10, "parts": null },
+        { "type": "worked_problem", "points": 12, "parts": null },
+        { "type": "worked_problem", "points": 10, "parts": null },
+        { "type": "worked_problem", "points": 8, "parts": null },
+        { "type": "worked_problem", "points": 10, "parts": null }
+      ]
     }
   ],
   "question_types": [
@@ -39,7 +45,8 @@
     "columns": 1,
     "numbering": "continuous",
     "number_format": "Problem 1.",
-    "points_placement": "before_stem"
+    "points_placement": "before_stem",
+    "part_points": "with_parts"
   },
   "not_reproduced": [],
   "disagreements": [],

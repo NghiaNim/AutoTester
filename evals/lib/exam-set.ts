@@ -14,7 +14,7 @@ import { startFixtureServer } from "./fixture-server";
 import { Pack, loadFile } from "./packs";
 import { need } from "./types";
 
-export const MATERIAL_FORMS = ["deck", "web", "topic_list"] as const;
+export const MATERIAL_FORMS = ["deck", "web", "topic_list", "pdf_deck"] as const;
 export type MaterialForm = (typeof MATERIAL_FORMS)[number];
 
 export const GENERATIONS_PER_FORM = 2;
@@ -32,22 +32,30 @@ export type ExamSetEntry = {
   regenerated_questions: number;
 };
 
-async function materialInput(pack: Pack, form: MaterialForm, snapshotUrl: string): Promise<MaterialInput> {
+/** Packs to run: those named by `pack` (all when unset) that have material for `form` (any form when unset). */
+export function filterPacks(packs: Pack[], filter: { pack?: string[]; form?: MaterialForm }): Pack[] {
+  return packs.filter(
+    (p) => (filter.pack === undefined || filter.pack.includes(p.manifest.id)) && (filter.form === undefined || p.manifest.materials[filter.form] !== null),
+  );
+}
+
+async function materialInputs(pack: Pack, form: MaterialForm, snapshotUrl: string): Promise<MaterialInput[]> {
   const materials = pack.manifest.materials;
-  if (form === "deck") return { kind: "file", file: await loadFile(path.join(pack.dir, materials.deck)) };
-  if (form === "web") return { kind: "url", url: snapshotUrl };
-  return { kind: "topic_list", text: await readFile(path.join(pack.dir, materials.topic_list), "utf8") };
+  if (form === "web") return [{ kind: "url", url: snapshotUrl }];
+  if (form === "topic_list") return [{ kind: "topic_list", text: await readFile(path.join(pack.dir, materials.topic_list!), "utf8") }];
+  const files = form === "deck" ? [materials.deck!] : materials.pdf_deck!;
+  return Promise.all(files.map(async (file) => ({ kind: "file" as const, file: await loadFile(path.join(pack.dir, file)) })));
 }
 
 /**
  * Two generations per pack per material form, from the profile the pipeline itself extracts
  * from the samples that are not held back. Shared by E3 to E7.
  */
-export async function buildExamSet(packs: Pack[], deps: PipelineDeps): Promise<ExamSetEntry[]> {
+export async function buildExamSet(packs: Pack[], deps: PipelineDeps, onlyForm?: MaterialForm): Promise<ExamSetEntry[]> {
   const routes = new Map(
     await Promise.all(
-      packs.map(async (pack) => {
-        const body = await readFile(path.join(pack.dir, pack.manifest.materials.web.snapshot), "utf8");
+      packs.filter((pack) => pack.manifest.materials.web !== null).map(async (pack) => {
+        const body = await readFile(path.join(pack.dir, pack.manifest.materials.web!.snapshot), "utf8");
         return [`/${pack.manifest.id}/page.html`, { status: 200, body, contentType: "text/html; charset=utf-8" }] as const;
       }),
     ),
@@ -60,9 +68,9 @@ export async function buildExamSet(packs: Pack[], deps: PipelineDeps): Promise<E
         pack.manifest.samples.filter((s) => !s.held_back).map((s) => loadFile(path.join(pack.dir, s.file))),
       );
       const style = need(await extractStyle(samples, deps), "extractStyle");
-      for (const form of MATERIAL_FORMS) {
-        const input = await materialInput(pack, form, server.url(`/${pack.manifest.id}/page.html`));
-        const materials = need(await ingestMaterials([input], deps), "ingestMaterials");
+      for (const form of MATERIAL_FORMS.filter((f) => pack.manifest.materials[f] !== null && (onlyForm === undefined || f === onlyForm))) {
+        const inputs = await materialInputs(pack, form, server.url(`/${pack.manifest.id}/page.html`));
+        const materials = need(await ingestMaterials(inputs, deps), "ingestMaterials");
         const earlier: string[] = [];
         for (let generation = 1; generation <= GENERATIONS_PER_FORM; generation++) {
           const seed = `${pack.manifest.id}/${form}/${generation}`;

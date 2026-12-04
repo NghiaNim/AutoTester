@@ -1,4 +1,4 @@
-import { StyleProfile, styleQuestionCount } from "@/lib/schemas";
+import { StyleProfile, styleQuestionCount, typeRuns } from "@/lib/schemas";
 
 export const STYLE_FIELDS = [
   "question_count",
@@ -34,15 +34,19 @@ function structural(field: StyleField, expected: string, actual: string): FieldC
 }
 
 function sectionOrder(profile: StyleProfile): string {
-  return profile.sections.map((s) => `${s.question_type}x${s.count}`).join(" > ");
+  return profile.sections.map((s) => typeRuns(s).map((r) => `${r.type}×${r.count}`).join(", ")).join(" > ");
+}
+
+function usedTypes(profile: StyleProfile): Set<string> {
+  return new Set(profile.sections.flatMap((s) => s.questions.map((q) => q.type)));
 }
 
 function questionTypes(profile: StyleProfile): string {
-  return [...new Set(profile.sections.map((s) => s.question_type))].sort().join(", ");
+  return [...usedTypes(profile)].sort().join(", ");
 }
 
 function optionCounts(profile: StyleProfile): Map<string, number> {
-  const used = new Set(profile.sections.map((s) => s.question_type));
+  const used = usedTypes(profile);
   return new Map(
     profile.question_types
       .filter((t) => used.has(t.question_type) && t.options !== null)

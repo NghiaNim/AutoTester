@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { QuestionType } from "./common.schema";
 import {
   AnswerSpaceSchema,
   PaperSizeSchema,
@@ -6,19 +7,26 @@ import {
   QuestionTypeSchema,
 } from "./common.schema";
 
-export const StyleSectionSchema = z
+export const PartPointsSchema = z.object({ label: z.string().min(1), points: z.number().positive() });
+
+export const StyleSlotSchema = z
   .object({
-    id: z.string().min(1),
-    title: z.string(),
-    instructions: z.string(),
-    question_type: QuestionTypeSchema,
-    count: z.number().int().positive(),
-    points_per_question: z.array(z.number().positive()).describe("One entry per question, in order"),
+    type: QuestionTypeSchema,
+    points: z.number().positive(),
+    parts: z.array(PartPointsSchema).min(2).nullable(),
   })
-  .refine((s) => s.points_per_question.length === s.count, {
-    message: "points_per_question must have one entry per question",
-    path: ["points_per_question"],
+  .refine((s) => s.parts === null || Math.abs(s.parts.reduce((t, p) => t + p.points, 0) - s.points) <= 1e-9, {
+    message: "a slot's parts must add up to its points",
+    path: ["parts"],
   });
+
+export const StyleSectionSchema = z.object({
+  id: z.string().min(1),
+  basis: z.enum(["topic", "format"]),
+  title_template: z.string().describe("May contain {topic} and {points}"),
+  instructions: z.string(),
+  questions: z.array(StyleSlotSchema).min(1),
+});
 
 export const QuestionTypeStyleSchema = z.object({
   question_type: QuestionTypeSchema,
@@ -61,6 +69,7 @@ export const StyleLayoutSchema = z.object({
   numbering: z.enum(["continuous", "per_section"]),
   number_format: z.string().describe("How a question number is written, such as '1.' or 'Problem 1'"),
   points_placement: z.enum(["before_stem", "after_stem", "section_header", "margin", "none"]),
+  part_points: z.enum(["with_question", "with_parts", "none"]),
 });
 
 export const StyleDisagreementSchema = z.object({
@@ -74,8 +83,9 @@ export const StyleDisagreementSchema = z.object({
  * then fixes what code owns (totals, sources) and parses the result with StyleProfileSchema.
  */
 export const StyleProfileDraftSchema = z.object({
-    schema_version: z.literal(1),
+    schema_version: z.literal(2),
     name: z.string().min(1),
+    general_instructions: z.string(),
     time_limit: z.object({ minutes: z.number().positive(), provenance: ProvenanceSchema }),
     total_points: z.object({ value: z.number().positive(), provenance: ProvenanceSchema }),
     sections: z.array(StyleSectionSchema).min(1),
@@ -95,22 +105,21 @@ export const StyleProfileSchema = StyleProfileDraftSchema.superRefine((profile, 
       ctx.addIssue({ code: "custom", message: "question_types lists a type twice", path: ["question_types"] });
     }
     for (const [i, section] of profile.sections.entries()) {
-      if (!described.has(section.question_type)) {
-        ctx.addIssue({
-          code: "custom",
-          message: `section uses ${section.question_type} but question_types does not describe it`,
-          path: ["sections", i, "question_type"],
-        });
+      for (const [j, slot] of section.questions.entries()) {
+        if (!described.has(slot.type)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `section uses ${slot.type} but question_types does not describe it`,
+            path: ["sections", i, "questions", j, "type"],
+          });
+        }
       }
     }
     const ids = new Set(profile.sections.map((s) => s.id));
     if (ids.size !== profile.sections.length) {
       ctx.addIssue({ code: "custom", message: "section ids must be unique", path: ["sections"] });
     }
-    const sum = profile.sections.reduce(
-      (total, s) => total + s.points_per_question.reduce((a, b) => a + b, 0),
-      0,
-    );
+    const sum = styleSectionPointsSum(profile);
     if (profile.total_points.provenance === "stated") return;
     if (Math.abs(sum - profile.total_points.value) > 1e-9) {
       ctx.addIssue({
@@ -121,17 +130,35 @@ export const StyleProfileSchema = StyleProfileDraftSchema.superRefine((profile, 
     }
   });
 
+export type StyleSlot = z.infer<typeof StyleSlotSchema>;
 export type StyleSection = z.infer<typeof StyleSectionSchema>;
 export type QuestionTypeStyle = z.infer<typeof QuestionTypeStyleSchema>;
 export type StyleProfile = z.infer<typeof StyleProfileSchema>;
 
 export function styleQuestionCount(profile: StyleProfile): number {
-  return profile.sections.reduce((n, s) => n + s.count, 0);
+  return profile.sections.reduce((n, s) => n + s.questions.length, 0);
+}
+
+export function sectionPoints(section: StyleSection): number {
+  return section.questions.reduce((total, q) => total + q.points, 0);
 }
 
 export function styleSectionPointsSum(profile: StyleProfile): number {
-  return profile.sections.reduce(
-    (total, s) => total + s.points_per_question.reduce((a, b) => a + b, 0),
-    0,
-  );
+  return profile.sections.reduce((total, s) => total + sectionPoints(s), 0);
+}
+
+/** Consecutive runs of one question type, in order. */
+export function typeRuns(section: StyleSection): { type: QuestionType; count: number }[] {
+  const runs: { type: QuestionType; count: number }[] = [];
+  for (const q of section.questions) {
+    const last = runs[runs.length - 1];
+    if (last && last.type === q.type) last.count += 1;
+    else runs.push({ type: q.type, count: 1 });
+  }
+  return runs;
+}
+
+/** 25 becomes "25" and 2.5 becomes "2.5". */
+export function formatPoints(n: number): string {
+  return String(Math.round(n * 1e6) / 1e6);
 }

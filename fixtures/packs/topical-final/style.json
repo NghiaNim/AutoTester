@@ -1,0 +1,256 @@
+{
+  "schema_version": 2,
+  "general_instructions": "This exam has two kinds of questions: multiple choice and short answer. For each multiple-choice question, choose the ONE best answer and circle its letter. Answer each part of a short-answer question in the box beneath it. There is no penalty for wrong answers, so answer every question. No calculators or notes.",
+  "name": "ECON 101 final exam",
+  "time_limit": {
+    "minutes": 60,
+    "provenance": "stated"
+  },
+  "total_points": {
+    "value": 39,
+    "provenance": "stated"
+  },
+  "sections": [
+    {
+      "id": "s1",
+      "basis": "topic",
+      "title_template": "Part <n>: {topic} ({points} points)",
+      "instructions": "",
+      "questions": [
+        {
+          "type": "multiple_choice",
+          "points": 1,
+          "parts": null
+        },
+        {
+          "type": "multiple_choice",
+          "points": 1,
+          "parts": null
+        },
+        {
+          "type": "multiple_choice",
+          "points": 1,
+          "parts": null
+        },
+        {
+          "type": "multiple_choice",
+          "points": 1,
+          "parts": null
+        },
+        {
+          "type": "multiple_choice",
+          "points": 2,
+          "parts": null
+        },
+        {
+          "type": "multiple_choice",
+          "points": 2,
+          "parts": null
+        },
+        {
+          "type": "short_answer",
+          "points": 5,
+          "parts": [
+            {
+              "label": "(a)",
+              "points": 2
+            },
+            {
+              "label": "(b)",
+              "points": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "basis": "topic",
+      "title_template": "Part <n>: {topic} ({points} points)",
+      "instructions": "",
+      "questions": [
+        {
+          "type": "multiple_choice",
+          "points": 1,
+          "parts": null
+        },
+        {
+          "type": "multiple_choice",
+          "points": 1,
+          "parts": null
+        },
+        {
+          "type": "multiple_choice",
+          "points": 1,
+          "parts": null
+        },
+        {
+          "type": "multiple_choice",
+          "points": 1,
+          "parts": null
+        },
+        {
+          "type": "multiple_choice",
+          "points": 2,
+          "parts": null
+        },
+        {
+          "type": "multiple_choice",
+          "points": 2,
+          "parts": null
+        },
+        {
+          "type": "short_answer",
+          "points": 5,
+          "parts": [
+            {
+              "label": "(a)",
+              "points": 2
+            },
+            {
+              "label": "(b)",
+              "points": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s3",
+      "basis": "topic",
+      "title_template": "Part <n>: {topic} ({points} points)",
+      "instructions": "",
+      "questions": [
+        {
+          "type": "multiple_choice",
+          "points": 1,
+          "parts": null
+        },
+        {
+          "type": "multiple_choice",
+          "points": 1,
+          "parts": null
+        },
+        {
+          "type": "multiple_choice",
+          "points": 1,
+          "parts": null
+        },
+        {
+          "type": "multiple_choice",
+          "points": 1,
+          "parts": null
+        },
+        {
+          "type": "multiple_choice",
+          "points": 2,
+          "parts": null
+        },
+        {
+          "type": "multiple_choice",
+          "points": 2,
+          "parts": null
+        },
+        {
+          "type": "short_answer",
+          "points": 5,
+          "parts": [
+            {
+              "label": "(a)",
+              "points": 2
+            },
+            {
+              "label": "(b)",
+              "points": 3
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "question_types": [
+    {
+      "question_type": "multiple_choice",
+      "stem_words": {
+        "min": 3,
+        "max": 38
+      },
+      "options": {
+        "count": 4,
+        "labels": [
+          "A",
+          "B",
+          "C",
+          "D"
+        ]
+      },
+      "sub_parts": null,
+      "answer_space": {
+        "kind": "mark_option",
+        "lines": 0
+      },
+      "show_work": false
+    },
+    {
+      "question_type": "short_answer",
+      "stem_words": {
+        "min": 8,
+        "max": 43
+      },
+      "options": null,
+      "sub_parts": {
+        "pattern": "(a), (b), each with its own points and its own ruled answer box",
+        "typical_count": 2
+      },
+      "answer_space": {
+        "kind": "box",
+        "lines": 3
+      },
+      "show_work": false
+    }
+  ],
+  "difficulty_mix": {
+    "recall": 0.4,
+    "apply": 0.45,
+    "analyze": 0.15
+  },
+  "voice_notes": [
+    "Each part of the exam is one topic: six multiple-choice questions, then one short-answer question in two parts.",
+    "Multiple-choice stems are direct questions or sentence completions ending in a colon; options are short noun phrases in sentence case with no closing period.",
+    "Each multiple-choice question prints its points in italics before the stem; the later questions of a part are worth 2 points and the earlier ones 1.",
+    "Short-answer questions open with a one-sentence scenario, then part (a) asks for a calculation or an explanation and part (b) asks for an interpretation, a diagram or a policy response.",
+    "Terse, formal wording with no hints; prices are in dollars."
+  ],
+  "exemplars": [
+    {
+      "question_type": "multiple_choice",
+      "text": "(1 point) According to the law of demand, when the price of a good rises, the quantity demanded:\nA. Rises\nB. Falls\nC. Stays the same\nD. Becomes unpredictable",
+      "never_copy": true
+    },
+    {
+      "question_type": "multiple_choice",
+      "text": "(2 points) A harvest failure reduces the supply of wheat while demand is unchanged. In the wheat market:\nA. Price rises and quantity falls\nB. Price falls and quantity rises\nC. Price and quantity both rise\nD. Price and quantity both fall",
+      "never_copy": true
+    },
+    {
+      "question_type": "short_answer",
+      "text": "A city raises the fare on its subway from $2.00 to $2.50 and ridership falls from 1,000 to 900 riders per day.\n(a) 2 points Calculate the price elasticity of demand using the simple percentage method. Show your work.\n(b) 3 points State whether demand is elastic or inelastic and explain what happened to the city's total fare revenue.",
+      "never_copy": true
+    }
+  ],
+  "layout": {
+    "paper_size": "letter",
+    "columns": 1,
+    "numbering": "per_section",
+    "number_format": "1.",
+    "points_placement": "before_stem",
+    "part_points": "with_parts"
+  },
+  "not_reproduced": [],
+  "disagreements": [],
+  "source_samples": [
+    "final-fall.pdf",
+    "final-spring.pdf",
+    "final-summer.pdf"
+  ]
+}

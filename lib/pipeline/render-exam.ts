@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { boxesPerPage, measureBlocks, printPdf, withChrome } from "@/lib/render/chrome";
 import { bodyHeight, examBlocks, examHtml } from "@/lib/render/exam-html";
+import { keyHtml } from "@/lib/render/key-html";
 import { paginate } from "@/lib/render/paginate";
 import { qrPayload, qrSvg } from "@/lib/render/qr";
 import { RenderedExamSchema } from "@/lib/schemas";
-import type { AnswerKey, Exam, RenderedExam, StyleProfile } from "@/lib/schemas";
+import type { AnswerKey, Exam, MaterialSet, RenderedExam, StyleProfile } from "@/lib/schemas";
 import { Result, err, ok } from "@/lib/utils/result";
-import { notImplemented } from "./types";
 
 export type RenderedPdf = { pdf: Uint8Array; exam: RenderedExam };
 
@@ -46,8 +46,14 @@ export async function renderExam(exam: Exam, layout: StyleProfile["layout"]): Pr
   return ok({ pdf, exam: parsed.data });
 }
 
-export async function renderAnswerKey(exam: Exam, key: AnswerKey): Promise<Result<{ pdf: Uint8Array }>> {
-  void exam;
-  void key;
-  return notImplemented("renderAnswerKey", "M4");
+/** The teacher's answer-key PDF: correct answers, solutions, rubrics, common mistakes and where each question came from. */
+export async function renderAnswerKey(
+  exam: Exam,
+  key: AnswerKey,
+  sources: MaterialSet["chunks"] | null,
+  layout: StyleProfile["layout"],
+): Promise<Result<{ pdf: Uint8Array }>> {
+  const printed = await withChrome((browser) => printPdf(keyHtml(exam, key, sources, layout), browser));
+  if (printed.error !== null) return printed;
+  return ok({ pdf: printed.data });
 }

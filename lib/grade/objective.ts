@@ -19,10 +19,11 @@ export function firstNumber(text: string): number | null {
  * null unless it names exactly one label that is on the paper.
  */
 export function matchOptionLabel(text: string, labels: string[]): string | null {
-  const byKey = new Map(labels.map((l) => [l.toLowerCase(), l]));
+  const strip = (s: string) => s.replace(/^[([]\s*/, "").replace(/\s*[)\].:]?\s*$/, "").toLowerCase();
+  // Labels may be printed with punctuation ("A.", "(B)"); "B" still means the option labelled "B.".
+  const byKey = new Map(labels.map((l) => [strip(l.trim()), l]));
   const core = text.trim().replace(/^option\s+/i, "");
-  const bare = core.replace(/^[([]\s*/, "").replace(/\s*[)\].:]?\s*$/, "");
-  const exact = byKey.get(bare.toLowerCase());
+  const exact = byKey.get(strip(core));
   if (exact) return exact;
   // A label followed by ")", "." or ":" and then the option's text, as in "B) Golgi apparatus".
   const lead = /^\(?([^\s().:,]+)[).:]\s+\S/.exec(core);

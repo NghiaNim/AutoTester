@@ -1,10 +1,14 @@
+import { styleSectionPointsSum } from "@/lib/schemas";
 import type { Exam, StyleProfile } from "@/lib/schemas";
 import { examWordCount } from "../lib/exam-text";
 import { EvalDef, every } from "../lib/types";
 
 const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
 
-/** Section order, per-section type and count, and every question's points, all against the profile. */
+const describeParts = (parts: { label: string; points: number }[] | null) =>
+  parts === null ? "" : parts.map((p) => `${p.label}:${p.points}`).join(",");
+
+/** Section order, then each slot's type, points and parts, then the total, all against the profile. */
 export function structureProblems(style: StyleProfile, exam: Pick<Exam, "sections" | "questions" | "total_points">): string[] {
   const problems: string[] = [];
   const wantOrder = style.sections.map((s) => s.id).join(" > ");
@@ -13,14 +17,19 @@ export function structureProblems(style: StyleProfile, exam: Pick<Exam, "section
 
   for (const section of style.sections) {
     const questions = exam.questions.filter((q) => q.section_id === section.id);
-    if (questions.length !== section.count) {
-      problems.push(`section ${section.id}: expected ${section.count} questions, got ${questions.length}`);
+    if (questions.length !== section.questions.length) {
+      problems.push(`section ${section.id}: expected ${section.questions.length} questions, got ${questions.length}`);
     }
-    const wrongType = questions.filter((q) => q.type !== section.question_type);
-    if (wrongType.length > 0) {
-      problems.push(`section ${section.id}: ${wrongType.length} questions are not ${section.question_type}`);
-    }
-    const wantPoints = section.points_per_question.join(",");
+    section.questions.forEach((slot, i) => {
+      const q = questions[i];
+      if (!q) return;
+      const where = `section ${section.id} question ${i + 1}`;
+      if (q.type !== slot.type) problems.push(`${where}: ${q.type} is not ${slot.type}`);
+      const wantParts = describeParts(slot.parts);
+      const gotParts = describeParts(q.parts);
+      if (wantParts !== gotParts) problems.push(`${where}: parts expected [${wantParts}], got [${gotParts}]`);
+    });
+    const wantPoints = section.questions.map((q) => q.points).join(",");
     const gotPoints = questions.map((q) => q.points).join(",");
     if (wantPoints !== gotPoints) problems.push(`section ${section.id}: points expected [${wantPoints}], got [${gotPoints}]`);
   }
@@ -29,7 +38,7 @@ export function structureProblems(style: StyleProfile, exam: Pick<Exam, "section
   const firstSeen = [...new Set(numbers)].join(" > ");
   if (firstSeen !== wantOrder) problems.push(`questions are not grouped in section order (${firstSeen})`);
 
-  const wantTotal = style.sections.reduce((t, s) => t + s.points_per_question.reduce((a, b) => a + b, 0), 0);
+  const wantTotal = styleSectionPointsSum(style);
   if (exam.total_points !== wantTotal) problems.push(`total points: expected ${wantTotal}, got ${exam.total_points}`);
   return problems;
 }

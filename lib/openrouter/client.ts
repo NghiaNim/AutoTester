@@ -6,7 +6,10 @@ import { LlmCache, hashRequest } from "./cache";
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 const MAX_ATTEMPTS = 3;
 
-export type ChatPart = { type: "text"; text: string } | { type: "image"; data_url: string };
+export type ChatPart =
+  | { type: "text"; text: string }
+  | { type: "image"; data_url: string }
+  | { type: "file"; filename: string; data_url: string };
 
 export type StructuredRequest<T> = {
   role: ModelRole;
@@ -54,7 +57,24 @@ type WireResponse = {
   error?: { message?: string };
 };
 
+function wirePart(part: ChatPart) {
+  if (part.type === "text") return { type: "text", text: part.text };
+  if (part.type === "file") return { type: "file", file: { filename: part.filename, file_data: part.data_url } };
+  return { type: "image_url", image_url: { url: part.data_url } };
+}
+
+/** Some providers reject `oneOf` in a response schema; `anyOf` means the same for our tagged unions. */
+function jsonSchemaOf<T>(schema: z.ZodType<T>): unknown {
+  const rename = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(rename);
+    if (node && typeof node === "object") return Object.fromEntries(Object.entries(node).map(([k, v]) => [k === "oneOf" ? "anyOf" : k, rename(v)]));
+    return node;
+  };
+  return rename(z.toJSONSchema(schema));
+}
+
 function buildBody<T>(request: StructuredRequest<T>) {
+  const hasFile = request.user.some((part) => part.type === "file");
   return {
     model: request.model,
     temperature: request.temperature,
@@ -63,17 +83,15 @@ function buildBody<T>(request: StructuredRequest<T>) {
       { role: "system", content: request.system },
       {
         role: "user",
-        content: request.user.map((part) =>
-          part.type === "text"
-            ? { type: "text", text: part.text }
-            : { type: "image_url", image_url: { url: part.data_url } },
-        ),
+        content: request.user.map(wirePart),
       },
     ],
     response_format: {
       type: "json_schema",
-      json_schema: { name: request.schema_name, strict: true, schema: z.toJSONSchema(request.schema) },
+      json_schema: { name: request.schema_name, strict: true, schema: jsonSchemaOf(request.schema) },
     },
+    // Gemini reads PDFs natively; without this OpenRouter would extract the text itself.
+    ...(hasFile ? { plugins: [{ id: "file-parser", pdf: { engine: "native" } }] } : {}),
     usage: { include: true },
   };
 }

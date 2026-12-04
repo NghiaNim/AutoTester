@@ -5,6 +5,7 @@ import { fetchPage } from "@/lib/extract/fetch-page";
 import { htmlToText } from "@/lib/extract/html";
 import { VISION_MIMES, transcribeImage } from "@/lib/extract/image-text";
 import { docxParagraphs, pptxSlides } from "@/lib/extract/office";
+import { readPdfPages } from "@/lib/extract/pdf-pages";
 import { loadPrompt } from "@/lib/prompts/load";
 import { MaterialSetSchema } from "@/lib/schemas";
 import type { MaterialChunk, MaterialSet, MaterialTopic, SourceLocation } from "@/lib/schemas";
@@ -21,11 +22,16 @@ const PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.
 const SUPPORTED = "a slide deck (.pptx), a Word document (.docx), a picture (PNG, JPEG, GIF or WebP), a web link or a topic list";
 
 const TopicMapSchema = z.object({
-  topics: z.array(
+  units: z.array(
     z.object({
-      name: z.string().describe("Short topic name in the materials' own terms"),
-      weight: z.number().describe("Relative share of the materials this topic takes up; positive"),
-      chunk_ids: z.array(z.string()).describe("IDs of the chunks that teach this topic, copied exactly"),
+      name: z.string().describe("Short unit name in the materials' own terms: a lecture, chapter or major part"),
+      topics: z.array(
+        z.object({
+          name: z.string().describe("Short topic name in the materials' own terms"),
+          weight: z.number().describe("Relative share of the materials this topic takes up; positive"),
+          chunk_ids: z.array(z.string()).describe("IDs of the chunks that teach this topic, copied exactly"),
+        }),
+      ),
     }),
   ),
 });
@@ -43,7 +49,7 @@ function fileKind(file: InputFile): FileKind {
   return "unknown";
 }
 
-const fileSource = (file: string, slide: number | null = null): SourceLocation => ({ kind: "file", file, page: null, slide });
+const fileSource = (file: string, slide: number | null = null, page: number | null = null): SourceLocation => ({ kind: "file", file, page, slide });
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 async function readDeck(file: InputFile, deps: PipelineDeps): Promise<Result<Piece[]>> {
@@ -72,7 +78,11 @@ async function readDeck(file: InputFile, deps: PipelineDeps): Promise<Result<Pie
 async function readFileInput(file: InputFile, deps: PipelineDeps): Promise<Result<Piece[]>> {
   switch (fileKind(file)) {
     case "pdf":
-      return err(`${file.name}: PDF materials are not supported yet (M2)`, 415);
+    {
+      const read = await readPdfPages(file, deps);
+      if (read.error !== null) return read;
+      return ok(read.data.filter((p) => p.text.length > 0).map((p) => ({ text: p.text, source: fileSource(file.name, null, p.page) })));
+    }
     case "pptx":
       return readDeck(file, deps);
     case "docx": {
@@ -125,7 +135,7 @@ function finish(set: MaterialSet): Result<MaterialSet> {
 }
 
 async function mapTopics(chunks: MaterialChunk[], hints: string[], deps: PipelineDeps): Promise<Result<MaterialTopic[]>> {
-  const prompt = await loadPrompt("topic-map");
+  const prompt = await loadPrompt("topic-map", 2);
   const listing = chunks.map((c) => `[${c.id}] ${c.text.split(/\s+/).filter(Boolean).slice(0, SUMMARY_WORDS).join(" ")}`).join("\n");
   const user = hints.length > 0 ? `${listing}\n\nTopic names the student typed:\n${hints.map((h) => `- ${h}`).join("\n")}` : listing;
   const { model, temperature } = deps.models.extract;
@@ -138,15 +148,41 @@ async function mapTopics(chunks: MaterialChunk[], hints: string[], deps: Pipelin
     schema: TopicMapSchema,
     schema_name: "topic_map",
     prompt_version: prompt.version,
+    max_tokens: 32000,
   });
   if (result.error !== null) return err(`Could not map the materials to topics: ${result.error}`, result.status);
 
-  // Code owns the structure: drop unknown chunk IDs and empty topics, then normalize the weights.
-  const known = new Set(chunks.map((c) => c.id));
-  const kept = result.data.value.topics
-    .map((t) => ({ name: t.name.replace(/\s+/g, " ").trim(), weight: Number.isFinite(t.weight) ? Math.max(0, t.weight) : 0, chunk_ids: [...new Set(t.chunk_ids.filter((id) => known.has(id)))] }))
-    .filter((t) => t.name.length > 0 && t.chunk_ids.length > 0);
+  // Code owns the structure: drop unknown chunk IDs, empty topics and empty units, order units by material, normalize weights.
+  const position = new Map(chunks.map((c, i) => [c.id, i]));
+  const units = result.data.value.units
+    .map((u) => ({
+      name: u.name.replace(/\s+/g, " ").trim() || "Materials",
+      topics: u.topics
+        .map((t) => ({
+          name: t.name.replace(/\s+/g, " ").trim(),
+          weight: Number.isFinite(t.weight) ? Math.max(0, t.weight) : 0,
+          chunk_ids: [...new Set(t.chunk_ids.filter((id) => position.has(id)))],
+        }))
+        .filter((t) => t.name.length > 0 && t.chunk_ids.length > 0),
+    }))
+    .filter((u) => u.topics.length > 0);
+  const first = (u: { topics: { chunk_ids: string[] }[] }) => Math.min(...u.topics.flatMap((t) => t.chunk_ids.map((id) => position.get(id)!)));
+  units.sort((a, b) => first(a) - first(b));
+  const kept = units.flatMap((u) => u.topics.map((t) => ({ ...t, unit: u.name })));
   if (kept.length === 0) return err("Could not map the materials to topics: the model named no topics that match the materials", 502);
+
+  // Every chunk belongs to a topic: one the model left out joins the topic of the nearest earlier assigned chunk, else the next one.
+  const owner = new Map<number, number>();
+  kept.forEach((t, k) => t.chunk_ids.forEach((id) => owner.set(position.get(id)!, owner.get(position.get(id)!) ?? k)));
+  const assigned = [...owner.keys()].sort((a, b) => a - b);
+  chunks.forEach((chunk, i) => {
+    if (owner.has(i)) return;
+    const before = assigned.filter((j) => j < i).at(-1);
+    const nearest = before ?? assigned.find((j) => j > i)!;
+    kept[owner.get(nearest)!]!.chunk_ids.push(chunk.id);
+  });
+  for (const t of kept) t.chunk_ids.sort((a, b) => position.get(a)! - position.get(b)!);
+
   const total = kept.reduce((sum, t) => sum + t.weight, 0);
   return ok(
     kept.map((t, i) => ({
@@ -155,6 +191,7 @@ async function mapTopics(chunks: MaterialChunk[], hints: string[], deps: Pipelin
       weight: total > 0 ? t.weight / total : 1 / kept.length,
       chunk_ids: t.chunk_ids,
       excluded: false,
+      unit: t.unit,
     })),
   );
 }
@@ -197,7 +234,7 @@ export async function ingestMaterials(inputs: MaterialInput[], deps: PipelineDep
   }
 
   if (chunks.length === 0) {
-    const topics = hints.map((name, i): MaterialTopic => ({ id: `t${i + 1}`, name, weight: 1, chunk_ids: [], excluded: false }));
+    const topics = hints.map((name, i): MaterialTopic => ({ id: `t${i + 1}`, name, weight: 1, chunk_ids: [], excluded: false, unit: name }));
     return finish({ schema_version: 1, id: setId([], topics), chunks: [], topics, topic_list_only: true });
   }
 

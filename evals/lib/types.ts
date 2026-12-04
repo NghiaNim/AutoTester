@@ -1,7 +1,7 @@
 import type { PipelineDeps } from "@/lib/pipeline";
 import type { Result } from "@/lib/utils/result";
 import { NOT_IMPLEMENTED_STATUS } from "@/lib/pipeline";
-import type { ExamSetEntry } from "./exam-set";
+import type { ExamSetEntry, MaterialForm } from "./exam-set";
 import type { Pack } from "./packs";
 
 export type Measure = { name: string; pass: boolean; value: string; bar: string };
@@ -14,6 +14,8 @@ export type EvalContext = {
   includeHoldout: boolean;
   deps: PipelineDeps;
   packs: Pack[];
+  /** Set by `--form`: measure only this material form. */
+  form?: MaterialForm;
   /** Generated once per run and shared by E3 to E7. */
   examSet(): Promise<ExamSetEntry[]>;
 };

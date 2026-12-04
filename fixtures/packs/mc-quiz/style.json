@@ -1,16 +1,37 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
+  "general_instructions": "",
   "name": "BIOL 101 unit quiz",
   "time_limit": { "minutes": 25, "provenance": "stated" },
   "total_points": { "value": 20, "provenance": "stated" },
   "sections": [
     {
       "id": "s1",
-      "title": "",
+      "basis": "format",
+      "title_template": "",
       "instructions": "Choose the ONE best answer for each question. Circle the letter of your choice. Each question is worth 1 point.",
-      "question_type": "multiple_choice",
-      "count": 20,
-      "points_per_question": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+      "questions": [
+        { "type": "multiple_choice", "points": 1, "parts": null },
+        { "type": "multiple_choice", "points": 1, "parts": null },
+        { "type": "multiple_choice", "points": 1, "parts": null },
+        { "type": "multiple_choice", "points": 1, "parts": null },
+        { "type": "multiple_choice", "points": 1, "parts": null },
+        { "type": "multiple_choice", "points": 1, "parts": null },
+        { "type": "multiple_choice", "points": 1, "parts": null },
+        { "type": "multiple_choice", "points": 1, "parts": null },
+        { "type": "multiple_choice", "points": 1, "parts": null },
+        { "type": "multiple_choice", "points": 1, "parts": null },
+        { "type": "multiple_choice", "points": 1, "parts": null },
+        { "type": "multiple_choice", "points": 1, "parts": null },
+        { "type": "multiple_choice", "points": 1, "parts": null },
+        { "type": "multiple_choice", "points": 1, "parts": null },
+        { "type": "multiple_choice", "points": 1, "parts": null },
+        { "type": "multiple_choice", "points": 1, "parts": null },
+        { "type": "multiple_choice", "points": 1, "parts": null },
+        { "type": "multiple_choice", "points": 1, "parts": null },
+        { "type": "multiple_choice", "points": 1, "parts": null },
+        { "type": "multiple_choice", "points": 1, "parts": null }
+      ]
     }
   ],
   "question_types": [
@@ -41,7 +62,8 @@
     "columns": 1,
     "numbering": "continuous",
     "number_format": "1.",
-    "points_placement": "section_header"
+    "points_placement": "section_header",
+    "part_points": "none"
   },
   "not_reproduced": [],
   "disagreements": [],

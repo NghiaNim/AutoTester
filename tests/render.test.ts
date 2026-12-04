@@ -4,7 +4,7 @@ import { examBlocks, examHtml, pagesFromManifest } from "@/lib/render/exam-html"
 import { paginate } from "@/lib/render/paginate";
 import { decodeQr, parseQrPayload, qrPayload, qrSvg } from "@/lib/render/qr";
 import { ExamSchema } from "@/lib/schemas";
-import type { AnswerKey, LayoutManifest } from "@/lib/schemas";
+import type { AnswerKey, Exam, LayoutManifest } from "@/lib/schemas";
 import { LETTER_LAYOUT, mcExam } from "./helpers/sample-exam";
 
 describe("QR codes", () => {
@@ -111,5 +111,131 @@ describe("examHtml", () => {
       ],
     } satisfies LayoutManifest;
     expect(pagesFromManifest(exam, manifest)).toEqual([[0, 1, 2], [3]]);
+  });
+});
+
+/** Multi-section v2 exam: `sizes[i]` questions in section i; every third question has two box parts (i) 3 + (ii) 4. */
+function sectionedExam(sizes: number[], opts: { parts?: boolean; general_instructions?: string } = {}): Exam {
+  const parts = opts.parts ?? true;
+  let n = 0;
+  const questions = sizes.flatMap((size, s) =>
+    Array.from({ length: size }, () => {
+      n += 1;
+      const withParts = parts && n % 3 === 0;
+      return {
+        number: n,
+        section_id: `s${s + 1}`,
+        type: withParts ? "worked_problem" : "multiple_choice",
+        prompt_md: `Stem ${n}: explain the idea behind item ${n} of the unit in a few sentences.`,
+        options: withParts ? null : ["A", "B", "C", "D"].map((label) => ({ label, text_md: `Option ${label} for ${n}` })),
+        matching: null,
+        parts: withParts
+          ? [
+              { label: "(i)", prompt_md: `PART-I-PROMPT-${n} state the definition`, points: 3 },
+              { label: "(ii)", prompt_md: `PART-II-PROMPT-${n} give an example`, points: 4 },
+            ]
+          : null,
+        points: withParts ? 7 : 1,
+        answer_space: withParts ? { kind: "box", lines: 8 } : { kind: "mark_option", lines: 0 },
+        topic_id: "t1",
+        source_chunk_ids: [],
+      };
+    }),
+  );
+  return ExamSchema.parse({
+    schema_version: 1,
+    id: "ex-parts1",
+    title: "Parts quiz",
+    version: 1,
+    general_knowledge: false,
+    time_limit_minutes: 60,
+    general_instructions: opts.general_instructions ?? "",
+    total_points: questions.reduce((t, q) => t + q.points, 0),
+    sections: sizes.map((_, s) => ({ id: `s${s + 1}`, title: `Section ${s + 1}`, instructions: "" })),
+    questions,
+  });
+}
+
+describe("examHtml with parts", () => {
+  // Questions 1 and 2 are multiple choice; question 3 is a box question with parts (i) 3 and (ii) 4 points.
+  const exam = sectionedExam([3]);
+  const partsQuestion = exam.questions[2]!;
+
+  it("a question with parts prints each part's label and prompt", () => {
+    const html = examHtml(exam, LETTER_LAYOUT, {});
+    expect(html.match(/class="part"/g)).toHaveLength(2);
+    const stem = html.indexOf("Stem 3");
+    const one = html.indexOf("PART-I-PROMPT-3");
+    const two = html.indexOf("PART-II-PROMPT-3");
+    expect(stem).toBeGreaterThan(-1);
+    expect(one).toBeGreaterThan(stem);
+    expect(one).toBeGreaterThan(-1);
+    expect(two).toBeGreaterThan(one);
+    expect(html).toMatch(/<(b|strong)[^>]*>\s*\(i\)\s*<\/(b|strong)>/);
+    expect(html).toMatch(/<(b|strong)[^>]*>\s*\(ii\)\s*<\/(b|strong)>/);
+    expect(partsQuestion.parts).toHaveLength(2);
+  });
+
+  it("part_points with_question prints (3+4 points)", () => {
+    const html = examHtml(exam, { ...LETTER_LAYOUT, part_points: "with_question" }, {});
+    expect(html).toContain("(3+4 points)");
+    expect(html).not.toContain("[3 points]");
+  });
+
+  it("part_points with_parts prints [3 points] beside part (i)", () => {
+    const html = examHtml(exam, { ...LETTER_LAYOUT, part_points: "with_parts" }, {});
+    const two = html.indexOf("PART-II-PROMPT-3");
+    const three = html.indexOf("[3 points]");
+    const four = html.indexOf("[4 points]");
+    expect(three).toBeGreaterThan(-1);
+    expect(four).toBeGreaterThan(-1);
+    // each tag sits inside its own part, before the next part starts
+    expect(three).toBeGreaterThan(html.indexOf('class="part"'));
+    expect(three).toBeLessThan(two);
+    expect(four).toBeGreaterThan(two);
+    expect(html).not.toContain("(3+4 points)");
+  });
+
+  it("part_points none prints no part points", () => {
+    const html = examHtml(exam, { ...LETTER_LAYOUT, part_points: "none" }, {});
+    expect(html).not.toContain("[3 points]");
+    expect(html).not.toContain("(3+4 points)");
+  });
+
+  it("general instructions appear under the header", () => {
+    const withText = sectionedExam([3], { general_instructions: "GENERAL-INSTRUCTIONS-MARKER: no calculators; show your work." });
+    for (const opts of [{}, { pages: [[0, 1, 2, 3]], qr: [""] }]) {
+      const html = examHtml(withText, LETTER_LAYOUT, opts);
+      const at = html.indexOf("GENERAL-INSTRUCTIONS-MARKER");
+      expect(at).toBeGreaterThan(html.indexOf("<h1>"));
+      expect(at).toBeLessThan(html.indexOf('data-block="0"'));
+    }
+    expect(examHtml(exam, LETTER_LAYOUT, {})).not.toContain("GENERAL-INSTRUCTIONS-MARKER");
+  });
+
+  it("per-section numbering restarts at 1 in the second section", () => {
+    const two = sectionedExam([2, 2], { parts: false });
+    const labels = (layout: typeof LETTER_LAYOUT) => [...examHtml(two, layout, {}).matchAll(/class="q-num">([^<]*)</g)].map((m) => m[1]);
+    expect(labels({ ...LETTER_LAYOUT, numbering: "per_section" })).toEqual(["1.", "2.", "1.", "2."]);
+    expect(labels(LETTER_LAYOUT)).toEqual(["1.", "2.", "3.", "4."]);
+  });
+
+  it("a two-part box question renders one answer area with both part labels", () => {
+    const html = examHtml(exam, LETTER_LAYOUT, {});
+    const start = html.indexOf('data-q="3"');
+    const block = html.slice(start);
+    expect(block.match(/class="answer-area/g)).toHaveLength(1);
+    const area = block.indexOf('class="answer-area');
+    const one = block.indexOf('data-part="(i)"');
+    const two = block.indexOf('data-part="(ii)"');
+    expect(one).toBeGreaterThan(area);
+    expect(two).toBeGreaterThan(one);
+    expect(block.match(/data-part="\(i\)"/g)).toHaveLength(1);
+    expect(block.match(/data-part="\(ii\)"/g)).toHaveLength(1);
+    // the part prompts sit above the answer area, not inside it
+    expect(block.indexOf("PART-II-PROMPT-3")).toBeLessThan(area);
+    // the row's own label text is printed inside the area
+    expect(block.slice(area)).toContain("(i)");
+    expect(block.slice(area)).toContain("(ii)");
   });
 });

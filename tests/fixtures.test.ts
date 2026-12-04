@@ -1,11 +1,15 @@
-import { readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile, copyFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import JSZip from "jszip";
+import { PDFDict, PDFDocument, PDFName } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import { styleQuestionCount, styleSectionPointsSum } from "@/lib/schemas";
+import { makePdf } from "./helpers/make-pdf";
+import { StyleProfileSchema, sectionPoints, styleQuestionCount, styleSectionPointsSum, typeRuns } from "@/lib/schemas";
 import { EVALS } from "../evals/defs";
 import { factSurvives } from "../evals/lib/facts";
-import { loadPacks } from "../evals/lib/packs";
+import { PackManifestSchema, loadPack, loadPacks } from "../evals/lib/packs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const packs = await loadPacks(root, true);
@@ -34,22 +38,22 @@ describe("style packs", () => {
       it("has a gold profile whose stated total matches its sections", () => {
         expect(styleSectionPointsSum(pack.style)).toBe(pack.style.total_points.value);
         expect(styleQuestionCount(pack.style)).toBeGreaterThan(0);
-        expect(pack.style.sections.map((s) => s.question_type)).toEqual(expect.arrayContaining(pack.manifest.covers));
+        expect(pack.style.sections.flatMap((s) => s.questions.map((q) => q.type))).toEqual(expect.arrayContaining(pack.manifest.covers));
       });
 
       it("has every listed file", async () => {
-        const files = [...pack.manifest.samples.map((s) => s.file), pack.manifest.materials.deck, pack.manifest.materials.web.snapshot, pack.manifest.materials.topic_list];
+        const files = [...pack.manifest.samples.map((s) => s.file), pack.manifest.materials.deck!, pack.manifest.materials.web!.snapshot, pack.manifest.materials.topic_list!];
         for (const file of files) expect((await readFile(path.join(pack.dir, file))).length).toBeGreaterThan(0);
       });
 
       it("plants every fact in the web snapshot", async () => {
-        const text = htmlText(await readFile(path.join(pack.dir, pack.manifest.materials.web.snapshot), "utf8"));
+        const text = htmlText(await readFile(path.join(pack.dir, pack.manifest.materials.web!.snapshot), "utf8"));
         const lost = pack.plantedFacts.filter((f) => !factSurvives(f, text)).map((f) => f.id);
         expect(lost).toEqual([]);
       });
 
       it("plants every text fact in the deck, and keeps image-only facts out of its text", async () => {
-        const text = await deckText(path.join(pack.dir, pack.manifest.materials.deck));
+        const text = await deckText(path.join(pack.dir, pack.manifest.materials.deck!));
         const textFacts = pack.plantedFacts.filter((f) => !f.deck_image_only);
         const imageFacts = pack.plantedFacts.filter((f) => f.deck_image_only);
         expect(textFacts.filter((f) => !factSurvives(f, text)).map((f) => f.id)).toEqual([]);
@@ -58,9 +62,56 @@ describe("style packs", () => {
       });
 
       it("lists one topic per line of the topic list", async () => {
-        const lines = (await readFile(path.join(pack.dir, pack.manifest.materials.topic_list), "utf8")).split("\n").filter((l) => l.trim());
+        const lines = (await readFile(path.join(pack.dir, pack.manifest.materials.topic_list!), "utf8")).split("\n").filter((l) => l.trim());
         expect(lines).toEqual(pack.topics.map((t) => t.name));
       });
+    });
+  }
+});
+
+describe("topical-final", () => {
+  it("topical-final has three samples, one held back, a valid v2 gold, 15 planted facts", () => {
+    const pack = packs.find((p) => p.manifest.id === "topical-final");
+    expect(pack).toBeDefined();
+    const { manifest, style } = pack!;
+    expect(manifest.split).toBe("dev");
+    expect(manifest.samples).toHaveLength(3);
+    expect(manifest.samples.filter((s) => s.held_back)).toHaveLength(1);
+    expect(manifest.samples.every((s) => s.file.endsWith(".pdf"))).toBe(true);
+    expect(StyleProfileSchema.safeParse(style).success).toBe(true);
+    expect(style.schema_version).toBe(2);
+    expect(style.sections).toHaveLength(3);
+    for (const section of style.sections) {
+      expect(section.basis).toBe("topic");
+      expect(section.title_template).toBe("Part <n>: {topic} ({points} points)");
+      expect(section.questions.map((q) => q.type)).toEqual([...Array(6).fill("multiple_choice"), "short_answer"]);
+      expect(section.questions[6]!.parts).toEqual([
+        { label: "(a)", points: 2 },
+        { label: "(b)", points: 3 },
+      ]);
+    }
+    expect(style.layout.numbering).toBe("per_section");
+    expect(pack!.plantedFacts).toHaveLength(15);
+    expect(pack!.plantedFacts.some((f) => f.deck_image_only)).toBe(true);
+    expect(pack!.plantedFacts.some((f) => !f.deck_image_only)).toBe(true);
+  });
+
+  it("the sample PDFs are in the pack folder with their LaTeX sources committed", async () => {
+    const pack = packs.find((p) => p.manifest.id === "topical-final")!;
+    for (const sample of pack.manifest.samples) {
+      const bytes = await readFile(path.join(pack.dir, sample.file));
+      expect(bytes.subarray(0, 4).toString()).toBe("%PDF");
+      const tex = path.join(root, "fixtures", "src", "topical-final", path.basename(sample.file, ".pdf") + ".tex");
+      expect((await readFile(tex, "utf8")).length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("deck size", () => {
+  for (const pack of packs.filter((p) => p.manifest.split === "dev" && p.manifest.materials.pdf_deck !== null)) {
+    it(`${pack.manifest.id}: every dev pack's PDF deck has at least half as many content pages as its exam has questions`, async () => {
+      const pages = (await PDFDocument.load(await readFile(path.join(pack.dir, pack.manifest.materials.pdf_deck![0]!)))).getPageCount();
+      expect(pages * 2).toBeGreaterThanOrEqual(styleQuestionCount(pack.style));
     });
   }
 });
@@ -71,5 +122,124 @@ describe("eval registry", () => {
     expect(gates).toEqual(Array.from({ length: 13 }, (_, i) => `E${i + 1}`));
     expect(EVALS.filter((e) => e.kind === "reported")).toHaveLength(5);
     expect(new Set(EVALS.map((e) => e.id)).size).toBe(EVALS.length);
+  });
+});
+
+async function slideCount(file: string): Promise<number> {
+  const zip = await JSZip.loadAsync(await readFile(file));
+  return Object.keys(zip.files).filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name)).length;
+}
+
+describe("PDF decks", () => {
+  for (const pack of packs.filter((p) => p.manifest.materials.deck !== null)) {
+    const materials = path.join(pack.dir, "materials");
+
+    it(`${pack.manifest.id}: every pack's deck.pdf has as many pages as its deck.pptx has slides`, async () => {
+      expect(existsSync(path.join(materials, "deck.pdf"))).toBe(true);
+      const pdf = await PDFDocument.load(await readFile(path.join(materials, "deck.pdf")));
+      const slides = await slideCount(path.join(pack.dir, pack.manifest.materials.deck!));
+      expect(slides).toBeGreaterThan(0);
+      expect(pdf.getPageCount()).toBe(slides);
+    });
+
+    it(`${pack.manifest.id}: deck-scanned.pdf has no extractable text layer`, async () => {
+      expect(existsSync(path.join(materials, "deck-scanned.pdf"))).toBe(true);
+      const pdf = await PDFDocument.load(await readFile(path.join(materials, "deck-scanned.pdf")));
+      expect(pdf.getPageCount()).toBeGreaterThan(0);
+      for (const page of pdf.getPages()) {
+        const resources = page.node.Resources();
+        const fonts = resources?.get(PDFName.of("Font"));
+        const fontDict = fonts ? pdf.context.lookupMaybe(fonts, PDFDict) : undefined;
+        expect(fontDict === undefined || fontDict.keys().length === 0).toBe(true);
+        const xobjects = resources?.get(PDFName.of("XObject"));
+        expect(xobjects).toBeDefined();
+      }
+    });
+  }
+});
+
+describe("owner packs", () => {
+  async function ownerRoot(): Promise<string> {
+    const tmp = await mkdtemp(path.join(os.tmpdir(), "owner-root-"));
+    const dir = path.join(tmp, "owner_inputs", "packs", "own-pack");
+    await mkdir(dir, { recursive: true });
+    for (const name of ["a.pdf", "b.pdf", "c.pdf", "lecture.pdf"]) await writeFile(path.join(dir, name), await makePdf(["hello"]));
+    await copyFile(path.join(root, "fixtures", "packs", "mc-quiz", "style.json"), path.join(dir, "style.json"));
+    await writeFile(
+      path.join(dir, "pack.json"),
+      JSON.stringify({
+        id: "own-pack",
+        split: "owner",
+        description: "temporary owner pack",
+        covers: ["multiple_choice"],
+        sample_subject: "Anything",
+        samples: [
+          { file: "a.pdf", held_back: false, authoring_tool: "test", pages: 1, words: 1 },
+          { file: "b.pdf", held_back: false, authoring_tool: "test", pages: 1, words: 1 },
+          { file: "c.pdf", held_back: true, authoring_tool: "test", pages: 1, words: 1 },
+        ],
+        materials: { subject: "Anything", deck: null, web: null, topic_list: null, pdf_deck: ["lecture.pdf"], scanned_pdf: null },
+      }),
+    );
+    return tmp;
+  }
+
+  it("the owner pack loads only with includeOwner", async () => {
+    const tmp = await ownerRoot();
+    try {
+      expect((await loadPacks(tmp, false, false)).map((p) => p.manifest.id)).not.toContain("own-pack");
+      expect((await loadPacks(tmp, true, false)).map((p) => p.manifest.id)).not.toContain("own-pack");
+      const withOwner = await loadPacks(tmp, false, true);
+      expect(withOwner.map((p) => p.manifest.id)).toContain("own-pack");
+      expect(withOwner.find((p) => p.manifest.id === "own-pack")!.manifest.split).toBe("owner");
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("an owner pack needs no planted facts or topics.json, but a dev pack still does", async () => {
+    const tmp = await ownerRoot();
+    try {
+      const dir = path.join(tmp, "owner_inputs", "packs", "own-pack");
+      const manifest = JSON.parse(await readFile(path.join(dir, "pack.json"), "utf8"));
+      expect(PackManifestSchema.safeParse(manifest).success).toBe(true);
+      const owner = await loadPack(dir);
+      expect(owner.plantedFacts).toEqual([]);
+      expect(owner.topics).toEqual([]);
+
+      await writeFile(path.join(dir, "pack.json"), JSON.stringify({ ...manifest, split: "dev" }));
+      await expect(loadPack(dir)).rejects.toThrow();
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("schema accepts null deck/web/topic_list and the new PDF forms, and rejects an empty pdf_deck", () => {
+    const base = {
+      id: "x", split: "dev", description: "d", covers: ["multiple_choice"], sample_subject: "s",
+      samples: [
+        { file: "a", held_back: false, authoring_tool: "t", pages: 1, words: 1 },
+        { file: "b", held_back: true, authoring_tool: "t", pages: 1, words: 1 },
+      ],
+    };
+    const ok = { ...base, materials: { subject: "s", deck: null, web: null, topic_list: null, pdf_deck: ["x.pdf"], scanned_pdf: "y.pdf" } };
+    expect(PackManifestSchema.safeParse(ok).success).toBe(true);
+    const empty = { ...base, materials: { ...ok.materials, pdf_deck: [] } };
+    expect(PackManifestSchema.safeParse(empty).success).toBe(false);
+  });
+
+  const cme = path.join(root, "owner_inputs", "packs", "cme295");
+  it.skipIf(!existsSync(cme))("cme295 gold: 4 sections of multiple_choice x8 then short_answer x2, 100 points, 90 minutes", async () => {
+    const style = StyleProfileSchema.parse(JSON.parse(await readFile(path.join(cme, "style.json"), "utf8")));
+    expect(style.sections).toHaveLength(4);
+    for (const section of style.sections) {
+      expect(typeRuns(section)).toEqual([
+        { type: "multiple_choice", count: 8 },
+        { type: "short_answer", count: 2 },
+      ]);
+    }
+    expect(style.sections.reduce((t, s) => t + sectionPoints(s), 0)).toBe(100);
+    expect(style.total_points.value).toBe(100);
+    expect(style.time_limit.minutes).toBe(90);
   });
 });

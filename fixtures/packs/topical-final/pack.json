@@ -1,0 +1,46 @@
+{
+  "id": "topical-final",
+  "split": "dev",
+  "description": "A 39-point introductory microeconomics final in three topic sections, each six multiple-choice questions then one two-part short-answer question with ruled answer boxes. Synthetic; samples typeset in LaTeX.",
+  "covers": [
+    "multiple_choice",
+    "short_answer"
+  ],
+  "sample_subject": "Introductory microeconomics",
+  "samples": [
+    {
+      "file": "samples/final-fall.pdf",
+      "held_back": false,
+      "authoring_tool": "pdfLaTeX (TeX Live), article class",
+      "pages": 6,
+      "words": 726
+    },
+    {
+      "file": "samples/final-spring.pdf",
+      "held_back": false,
+      "authoring_tool": "pdfLaTeX (TeX Live), article class",
+      "pages": 6,
+      "words": 736
+    },
+    {
+      "file": "samples/final-summer.pdf",
+      "held_back": true,
+      "authoring_tool": "pdfLaTeX (TeX Live), article class",
+      "pages": 6,
+      "words": 721
+    }
+  ],
+  "materials": {
+    "subject": "Coastal ecosystems",
+    "deck": "materials/deck.pptx",
+    "web": {
+      "live_url": null,
+      "snapshot": "materials/web/snapshot.html"
+    },
+    "topic_list": "materials/topic-list.txt",
+    "pdf_deck": [
+      "materials/deck.pdf"
+    ],
+    "scanned_pdf": "materials/deck-scanned.pdf"
+  }
+}

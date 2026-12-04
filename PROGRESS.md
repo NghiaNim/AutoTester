@@ -2,15 +2,59 @@
 
 Read this, `DECISIONS.md` and `evals/SCOREBOARD.md` at the start of every session.
 
-## Where things stand (2026-12-03)
+## Where things stand (2026-12-03, evening)
 
-**M1 is almost done on branch `m1-thin-slice`; next is the study MVP.** Plan: `docs/superpowers/plans/2026-11-27-m1-thin-slice.md` (9 tasks).
+**The study MVP works on the owner's course: `npm run study` made mock #1 for CME 295, ready to print.** Branch `mvp-study` (not pushed). Spec: `docs/superpowers/specs/2026-12-03-study-mvp-design.md`; plan: `docs/superpowers/plans/2026-12-03-study-mvp.md` (Tasks 0 to 8). How to use it: README, "Study with it".
 
-- Tasks 1 to 8 are committed (`af2d3b8`..`d18564f`): all seven stages run, at crude quality. `npm test`: 176 tests pass.
-- Task 9: the slice run is now `evals/lib/slice.ts` (`runSlice`) with `cli/slice.ts` as a thin wrapper, tested offline (`tests/slice.test.ts`, 178 tests pass). The key was replaced on 2026-12-03 and works; the live run is described below.
-- Slice live run 2026-12-03 FAILED at planExam (exit 1, 3 model calls, $0.0642, ~46s): "materials are too thin for a 20-question test (9 sections of content)". The mc-quiz deck ingests to 10 chunks, but the topic map left one (the 36-character title chunk) unassigned, so 9 distinct chunks x 2 < 20 slots. `evals/lib/slice.ts` and the offline test pass; the live slice needs a ruling on the planExam thin-materials guard or the fixture deck.
-- **Next: the study MVP**, so the owner can study for their CME 295 final with mock exams made from their own lecture slides and past exams. Design: `docs/superpowers/specs/2026-12-03-study-mvp-design.md` (proposed, awaiting the owner's approval). It finishes Task 9 first.
-- The plan ledger at `.superpowers/sdd/2026-11-27-m1-thin-slice/progress.md` (git-ignored, on this machine only) lists every ruling so far.
+- **M1 is done** (Task 0): the slice passed live, 14 of 20 points as expected, $0.37.
+- **Built and reviewed:**
+  - style profile v2 (mixed sections, multi-part questions, topic sections; `extract-style.v3`);
+  - PDF reading through Gemini file parts, byte-stable so reruns are free;
+  - units and unit-based planning;
+  - free-form answer verification (independent solver plus judge);
+  - per-part answer boxes and the answer-key PDF;
+  - `study prep | exam | key | grade`, with HEIC photos and a self-contained report;
+  - owner packs and filtered eval runs;
+  - the `topical-final` dev pack.
+- **Final whole-branch review** (opus) found no critical issues. Its six important findings were fixed in one wave:
+  - mocks now walk on through each topic's pages, version by version;
+  - files the course folder has but `course.json` lacks are named;
+  - the key shows each question with its options;
+  - a draft cannot drop parts;
+  - matching keys get a solver;
+  - photo exams of several pages are refused with a clear message.
+- **Checks:** `npm test` has 381 tests passing; typecheck and lint are clean.
+
+### Proven on which data
+
+- **E1 Ingestion PASS** on the 3 dev packs, `npm run eval -- E1 E2 --owner`. Planted facts were found 45/45 in each of four forms: slide deck, web page, PDF deck and scanned PDF. Topic lists 3/3, bad sources refused 11/11, empty materials blocked 1/1. $0.17 with the cache, 1m58s. The first try lost 8 formula facts that the reader had written in LaTeX; the matcher now folds LaTeX (see `DECISIONS.md`).
+- **E2 Style extraction PASS** in the same run. All six fields were exact on 12/12 samples: 9 dev samples plus the owner's 3 CME 295 exams.
+- **E3 Structure and length** (`npm run eval -- E3 --owner --pack topical-final,cme295 --form pdf_deck`, final code): sections, order, counts and points exact on 4/4 mocks (2 `topical-final`, 2 owner). `topical-final` passes everything. The owner's mocks miss the pages bar on both (19 and 17 pages against the samples' mean of 12.0) and the words bar on one (3562 against a mean of 2912, +22%). That is the bar question under Blocked. $1.72, 3m10s. Getting here took three general fixes:
+  - the writer's option length now comes from the teacher's own questions (wordy options had put `topical-final` 50% over);
+  - points labels are never printed twice;
+  - duplicate stems are rejected, with the duplicated text shown to the writer.
+- Logs of every acceptance run: `evals/runs/acceptance-2026-12-03/` (git-ignored).
+- **Owner's course,** live through `npm run study`:
+  - `prep`: style 95 s, 632 lecture pages 528 s, past questions 206 s; $2.97 in all, the first time only.
+  - `exam`: 40 questions in 149 s plus an 8 s render, $2.88 for mock #1; no question failed.
+  - `key`: free from saved answers.
+  - Style regenerated with v3 for $0.16.
+  - Mock #1 is 17 pages. It is `ex/cme_295/study/mock-1/exam.pdf`, with `key.pdf` beside it.
+
+### Not proven yet
+
+- `grade` on real handwriting. It is tested offline only (fake model) and has not been run live on photos.
+- E4 to E13: no scoring yet, apart from what the slice covers. The owner reading mock #1 is the light version of E13.
+- Full `npm run eval:all` streaks. Filtered and owner runs never count toward a streak.
+- The web form of E3 on the dev packs. Web pages are chunked by 250 words, so a ~700-word page gives about 3 chunks. The "too thin" rule (at most 2 questions per chunk) would refuse the 20- and 21-question dev exams from the web form.
+- **Known limits, recorded and not fixed:**
+  - A PDF range the reader keeps failing is cached, so only `--fresh` retries it.
+  - With two photos of one page, the first copy is graded (a `DECISIONS.md` row).
+  - A question taller than a page is clipped without warning.
+  - `key` and `grade` use the current `style.json` layout for old mocks.
+  - Each mock's writer calls include every earlier mock's stems, so mocks get slowly dearer.
+  - A question's sources list its whole 8-page window, not the pages it used.
+- Two corrections were made by hand in the owner's `study/style.json`. The extracted 7-line answer boxes became 13 lines, matching the real exam. The cover line ("Duration … Total number of points …") was taken out of `general_instructions`. A later prompt version should get both right; E2 does not measure them.
 
 The repo lives at **`~/dev/AutoTester`**, outside iCloud. It is the one place to develop, test and push from. `~/Documents/autotester/AutoTester` is a stale copy (see `DECISIONS.md`).
 
@@ -35,27 +79,32 @@ The repo lives at **`~/dev/AutoTester`**, outside iCloud. It is the one place to
 - Gemini 4 models think before answering, and thinking tokens count against `max_tokens`. When the budget runs out first, the client now says "The model used its whole token budget (max_tokens N) before answering".
 - With the key used until 2026-12-03, OpenRouter used the owner's Google key for Gemini (`is_byok: true`) until the free tier's per-minute limit, then silently fell back to OpenRouter credit.
 - The client retries a 429 after 1 s and 4 s, or as long as `Retry-After` asks (up to a minute).
+- The Read tool cannot render PDF pages here (no `pdftoppm`). To look at pages, copy them into a small PDF with `pdf-lib` and read that whole.
 - Never keep the working copy in `~/Documents` or `~/Desktop`: iCloud syncs them, and `tsc`, `eslint` and vitest stall for minutes on file reads after every `npm install`.
 
 ### Git
 
 - `m0-harness` (M0, plus the hydrogen switch and the M1 plan) is on GitHub with pull request #1 into `main`. GitHub's `main` still has just the initial commit.
 - `m1-thin-slice` branches from `m0-harness` and holds M1 work.
+- `mvp-study` branches from `m1-thin-slice` (`d18564f`) and holds the study MVP. Not pushed.
 - `wip/pre-wipe-snapshot` on GitHub (`52754a8`) holds the uncommitted files of the old Documents copy as of 2026-11-20. Everything in it is older than M0.
 
 ## Blocked
 
-- Nothing for the MVP. Supabase keys are needed from M6.
+- **Owner: E3's length bars on the owner's course.** Each mock must be within 1.8 pages and 20% of the words of the samples' mean (12.0 pages, 2912 words). Your three CME exams differ a lot: 16 pages and 3783 words for Fall 2026, the primary; 11 and 2995 for the Fall 2025 final; 9 and 1958 for the Fall 2025 midterm, which is held back. The mocks are 17 to 19 pages and 3562 words or fewer, which is close to the primary: words 6% under it, pages up to 3 over. The bars and the pack's numbers are unchanged, because the build spec says to show the evidence and ask. Choose one:
+  - keep the bar, which means mocks shorter than the exam you chose as the model;
+  - measure against the primary sample;
+  - measure against the range of the samples.
+- Supabase keys are needed from M6.
 
 ## Next
 
-1. **Owner:** approve the study MVP design (`docs/superpowers/specs/2026-12-03-study-mvp-design.md`), then confirm the drafted gold `style.json` for CME 295 when it is ready.
-2. Finish M1 Task 9 and run `npm run slice` once (about $1).
-3. Build the MVP in the design's order; mock #1 prints before grading is finished.
-4. Video ingestion is no longer needed for the first real use: the materials turned out to be slide PDFs.
+1. **Owner:** print mock #1 and sit it (90 minutes), then photograph the pages and run `npm run study -- grade ex/cme_295 1 <photos folder>`. Say whether it would pass as a CME 295 exam and whether any key is wrong.
+2. **Owner:** decide the E3 length bars for your course (above).
+3. More mocks: `npm run study -- exam ex/cme_295` makes mock 2, 3, … (each about $3 and 2.5 minutes), avoiding earlier mocks' and past exams' questions.
+4. Then M2 to M7 as in the build prompt; the web app (M6) reuses the same stages.
 
 ## Open questions for the owner
 
 - Where should the live copies of the web-page fixtures be hosted? (`live_url` is null.)
 - The DOCX samples are fixed at 3 pages by explicit page breaks; not checked in Word.
-- Everything so far is proven on synthetic data only; the owner's CME 295 files arrived on 2026-12-03.

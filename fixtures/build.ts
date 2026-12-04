@@ -9,11 +9,24 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { AlignmentType, Document, Packer, Paragraph, TextRun } from "docx";
+import { PDFDocument, PDFFont, StandardFonts, rgb } from "pdf-lib";
 import PptxGenJSImport from "pptxgenjs";
 import sharp from "sharp";
+import { screenshotPages } from "../lib/render/chrome";
 import { countWords } from "../evals/lib/exam-text";
 import { BUNDLES, Bundle, WebSection } from "./src/materials";
 import { MC_COURSE, MC_INSTRUCTIONS, MC_NAME_LINE, MC_QUIZZES, McQuiz } from "./src/mc-quiz";
+import {
+  TOPICAL_COURSE,
+  TOPICAL_EXAMS,
+  TOPICAL_INSTRUCTIONS,
+  TOPICAL_MC_POINTS,
+  TOPICAL_MINUTES,
+  TOPICAL_PART_POINTS,
+  TOPICAL_SECTION_POINTS,
+  TOPICAL_TOTAL_POINTS,
+  TopicalExam,
+} from "./src/topical-final";
 import { WORKED_COURSE, WORKED_EXAMS, WORKED_INSTRUCTIONS, WorkedExam } from "./src/worked-midterm";
 
 const PptxGenJS = ((PptxGenJSImport as unknown as { default?: typeof PptxGenJSImport }).default ?? PptxGenJSImport) as typeof PptxGenJSImport;
@@ -120,6 +133,68 @@ function buildMidterm(exam: WorkedExam) {
   stats[`worked-midterm/${exam.file}`] = { pages, words: countWords(text) };
 }
 
+/* ---------- topical-final samples: LaTeX, built only when asked (--samples-tex) ---------- */
+
+const texEscape = (text: string) => text.replace(/([$%&#_{}])/g, "\\$1");
+
+function topicalTexFor(exam: TopicalExam): string {
+  let number = 0;
+  const sections = exam.sections
+    .map((section, i) => {
+      number = 0;
+      const mc = section.mc
+        .map((q, j) => {
+          number += 1;
+          const options = q.options.map((option, k) => `\\item[${LABELS[k]}.] ${texEscape(option)}`).join("\n");
+          return `\\noindent\\textbf{${number}.} \\textit{(${TOPICAL_MC_POINTS[j]} point${TOPICAL_MC_POINTS[j] === 1 ? "" : "s"})} ${texEscape(q.stem)}\n\\begin{list}{}{\\setlength{\\leftmargin}{0.5in}\\setlength{\\itemsep}{0pt}\\setlength{\\topsep}{2pt}\\setlength{\\labelwidth}{0.3in}}\n${options}\n\\end{list}\n\\vspace{6pt}`;
+        })
+        .join("\n\n");
+      number += 1;
+      const boxes = section.short.parts
+        .map(
+          (text, j) =>
+            `\\noindent\\textbf{(${"ab"[j]})} \\textit{${TOPICAL_PART_POINTS[j]} points} ${texEscape(text)}\\\\[4pt]\n\\fbox{\\begin{minipage}[t][1.3in]{0.97\\textwidth}\\vspace{0.3in}\\rule{\\linewidth}{0.4pt}\\par\\vspace{0.3in}\\rule{\\linewidth}{0.4pt}\\par\\vspace{0.3in}\\rule{\\linewidth}{0.4pt}\\end{minipage}}\\\\[8pt]`,
+        )
+        .join("\n");
+      const head = `\\section*{Part ${i + 1}: ${texEscape(section.topic)} (${TOPICAL_SECTION_POINTS} points)}`;
+      return `${i > 0 ? "\\clearpage\n" : ""}${head}\n\n${mc}\n\n\\begin{minipage}{\\textwidth}\n\\noindent\\textbf{${number}.} ${texEscape(section.short.stem)}\\\\[4pt]\n${boxes}\n\\end{minipage}`;
+    })
+    .join("\n\n");
+  return `\\documentclass[11pt]{article}
+\\usepackage[letterpaper,margin=1in]{geometry}
+\\pagestyle{plain}
+\\setlength{\\parindent}{0pt}
+\\begin{document}
+\\begin{center}
+{\\Large\\textbf{${TOPICAL_COURSE}}}\\\\[4pt]
+{\\large\\textbf{${exam.exam}, ${exam.term}}}
+\\end{center}
+\\noindent Name: \\rule{2.6in}{0.4pt}\\hfill Student ID: \\rule{1.6in}{0.4pt}\\\\[6pt]
+\\noindent Duration: ${TOPICAL_MINUTES} minutes\\hfill Total: ${TOPICAL_TOTAL_POINTS} points
+
+\\medskip
+\\noindent\\textit{Instructions.} ${texEscape(TOPICAL_INSTRUCTIONS)}
+
+\\bigskip
+
+${sections}
+\\end{document}
+`;
+}
+
+function buildTopicalSamples() {
+  for (const exam of TOPICAL_EXAMS) {
+    const tex = topicalTexFor(exam);
+    write(path.join(ROOT, "fixtures", "src", "topical-final", exam.file.replace(/\.pdf$/, ".tex")), tex);
+    const pages = pdflatex(tex, packDir("topical-final", "samples", exam.file));
+    const text = [
+      TOPICAL_INSTRUCTIONS,
+      ...exam.sections.flatMap((s) => [s.topic, ...s.mc.flatMap((q) => [q.stem, ...q.options]), s.short.stem, ...s.short.parts]),
+    ].join(" ");
+    stats[`topical-final/${exam.file}`] = { pages, words: countWords(text) };
+  }
+}
+
 /* ---------- materials: PPTX, HTML snapshot, topic list ---------- */
 
 const escapeXml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -166,6 +241,104 @@ async function buildDeck(bundle: Bundle) {
   }
   const buffer = (await pptx.write({ outputType: "nodebuffer" })) as Buffer;
   write(packDir(bundle.pack, "materials", "deck.pptx"), buffer);
+}
+
+/* ---------- materials: the same deck as PDFs (text layer, and a scan of it) ---------- */
+
+const PDF_W = 720; // 10 x 7.5 in, the PPTX's 4:3 layout
+const PDF_H = 540;
+const SCAN_DPI = 150;
+
+/** The built-in PDF fonts are WinAnsi only; spell the few math symbols the slides use. */
+const winAnsi = (text: string) => text.replace(/\u2212/g, "-").replace(/\u03bc/g, "mu").replace(/\u03c3/g, "sigma");
+
+function wrapLines(raw: string, font: PDFFont, size: number, width: number): string[] {
+  const text = winAnsi(raw);
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(" ")) {
+    const next = line === "" ? word : `${line} ${word}`;
+    if (line !== "" && font.widthOfTextAtSize(next, size) > width) {
+      lines.push(line);
+      line = word;
+    } else line = next;
+  }
+  return line === "" ? lines : [...lines, line];
+}
+
+/** deck.pdf: one page per slide, real text, and the image-only facts embedded as pictures as in the PPTX. */
+async function buildDeckPdf(bundle: Bundle): Promise<Uint8Array> {
+  const pdf = await PDFDocument.create();
+  const regular = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const black = rgb(0.07, 0.07, 0.07);
+  const centered = (page: ReturnType<typeof pdf.addPage>, text: string, font: PDFFont, size: number, y: number, color = black) =>
+    page.drawText(text, { x: (PDF_W - font.widthOfTextAtSize(text, size)) / 2, y, size, font, color });
+
+  const title = pdf.addPage([PDF_W, PDF_H]);
+  centered(title, winAnsi(bundle.deckTitle), bold, 40, PDF_H / 2 + 30);
+  centered(title, winAnsi(bundle.deckSubtitle), regular, 20, PDF_H / 2 - 20, rgb(0.33, 0.33, 0.33));
+
+  for (const slide of bundle.slides) {
+    const page = pdf.addPage([PDF_W, PDF_H]);
+    page.drawText(winAnsi(slide.title), { x: 36, y: PDF_H - 62, size: 28, font: bold, color: black });
+    if ("bullets" in slide) {
+      let y = PDF_H - 120;
+      for (const bullet of slide.bullets) {
+        wrapLines(bullet, regular, 18, 640).forEach((line, i) => {
+          if (i === 0) page.drawText("\u2022", { x: 44, y, size: 18, font: regular, color: black });
+          page.drawText(line, { x: 66, y, size: 18, font: regular, color: black });
+          y -= 24;
+        });
+        y -= 10;
+      }
+    } else {
+      const image = await pdf.embedPng(await tableImage(slide.imageRows));
+      const width = 648;
+      const height = (width * image.height) / image.width;
+      page.drawImage(image, { x: 36, y: PDF_H - 130 - height, width, height });
+    }
+  }
+  return pdf.save();
+}
+
+const htmlEscape = escapeXml;
+
+/** The deck as HTML pages of the same size, to be photographed into the scan. */
+async function deckHtml(bundle: Bundle): Promise<string> {
+  const pages = [
+    `<section class="page"><h1 class="t">${htmlEscape(bundle.deckTitle)}</h1><p class="s">${htmlEscape(bundle.deckSubtitle)}</p></section>`,
+  ];
+  for (const slide of bundle.slides) {
+    const body =
+      "bullets" in slide
+        ? `<ul>${slide.bullets.map((b) => `<li>${htmlEscape(b)}</li>`).join("")}</ul>`
+        : `<img src="data:image/png;base64,${(await tableImage(slide.imageRows)).toString("base64")}">`;
+    pages.push(`<section class="page"><h2>${htmlEscape(slide.title)}</h2>${body}</section>`);
+  }
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;font-family:Helvetica,Arial,sans-serif;color:#111}
+.page{width:960px;height:720px;box-sizing:border-box;padding:48px;position:relative;background:#fff;overflow:hidden}
+h2{font-size:38px;margin:0 0 36px}ul{font-size:25px;line-height:1.35;padding-left:34px;margin:0}li{margin-bottom:14px}
+img{width:864px;display:block;margin-top:50px}.t{font-size:54px;text-align:center;margin:250px 0 16px}.s{font-size:27px;text-align:center;color:#555;margin:0}
+</style></head><body>${pages.join("")}</body></html>`;
+}
+
+/** deck-scanned.pdf: every page a picture at about 150 dpi, no text layer, as a phone scan of the deck would be. */
+async function buildScannedPdf(bundle: Bundle): Promise<Uint8Array> {
+  const shots = await screenshotPages(await deckHtml(bundle), SCAN_DPI);
+  const pdf = await PDFDocument.create();
+  for (const shot of shots) {
+    const image = await pdf.embedPng(shot);
+    const page = pdf.addPage([PDF_W, PDF_H]);
+    page.drawImage(image, { x: 0, y: 0, width: PDF_W, height: PDF_H });
+  }
+  return pdf.save();
+}
+
+async function buildDeckPdfs(bundle: Bundle) {
+  write(packDir(bundle.pack, "materials", "deck.pdf"), await buildDeckPdf(bundle));
+  write(packDir(bundle.pack, "materials", "deck-scanned.pdf"), await buildScannedPdf(bundle));
 }
 
 function sectionHtml(section: WebSection): string {
@@ -230,10 +403,33 @@ async function buildBadSources() {
 }
 
 async function main() {
+  // Needs pdflatex, so it runs only on request; the committed PDFs and .tex sources are the fixtures.
+  if (process.argv.includes("--samples-tex")) {
+    buildTopicalSamples();
+    console.log(JSON.stringify(stats, null, 2));
+    return;
+  }
+  // Builds the materials of the listed packs only, leaving every other pack's bytes alone.
+  const only = process.argv.indexOf("--only");
+  if (only !== -1) {
+    const wanted = new Set((process.argv[only + 1] ?? "").split(","));
+    for (const bundle of BUNDLES.filter((b) => wanted.has(b.pack))) {
+      await buildDeck(bundle);
+      await buildDeckPdfs(bundle);
+      buildWeb(bundle);
+    }
+    return;
+  }
+  // Rebuilding everything rewrites the DOCX/PPTX/LaTeX bytes (timestamps), so the PDF decks can be built alone.
+  if (process.argv.includes("--pdf-decks")) {
+    for (const bundle of BUNDLES) await buildDeckPdfs(bundle);
+    return;
+  }
   for (const quiz of MC_QUIZZES) await buildQuiz(quiz);
   for (const exam of WORKED_EXAMS) buildMidterm(exam);
   for (const bundle of BUNDLES) {
     await buildDeck(bundle);
+    await buildDeckPdfs(bundle);
     buildWeb(bundle);
   }
   await buildBadSources();
