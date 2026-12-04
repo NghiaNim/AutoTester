@@ -76,6 +76,15 @@ describe("key leaks", () => {
     expect(keyLeaks(restating, key, `1. ${stem}. ${longSentence}.`)).toHaveLength(1);
   });
 
+  it("a solution sentence printed in another question's stem is a leak; in its own stem it is not", () => {
+    const stem = "Explain in detail why the mitochondrion is often called the powerhouse of the cell";
+    const withStem = (n: number) => ({ ...exam, questions: exam.questions.map((q) => (q.number === n ? { ...q, prompt_md: `${stem}.` } : q)) }) as unknown as RenderedExam;
+    const own = withStem(1);
+    expect(keyLeaks(own, keyFor(own, `${stem}.`), `${stem}.`)).toEqual([]);
+    const other = withStem(3);
+    expect(keyLeaks(other, keyFor(other, `${stem}.`), `${stem}.`)).toHaveLength(1);
+  });
+
   it("a RenderedExam carrying an `answer` property is a leak", () => {
     const key = keyFor(exam, "Short.");
     expect(keyLeaks(exam, key, "")).toEqual([]);

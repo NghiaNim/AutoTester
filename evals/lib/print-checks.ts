@@ -137,16 +137,16 @@ function forbiddenPaths(value: unknown, path: string, out: string[]): void {
 export function keyLeaks(exam: RenderedExam, key: AnswerKey, studentText: string): string[] {
   const leaks: string[] = [];
   // A key sentence that the question itself prints (a solution restating its stem) is not key content.
-  const printed: string[] = [exam.general_instructions, ...exam.sections.flatMap((sec) => [sec.title, sec.instructions])];
-  for (const q of exam.questions) {
-    printed.push(q.prompt_md);
-    for (const o of q.options ?? []) printed.push(o.text_md);
-    for (const o of [...(q.matching?.left ?? []), ...(q.matching?.right ?? [])]) printed.push(o.text_md);
-    for (const part of q.parts ?? []) printed.push(part.prompt_md);
-  }
-  const ownText = ` ${printed.map((t) => words(t).join(" ")).join(" | ")} `;
+  // Only that question's own printed text excuses it: a hint in another question or the instructions is a leak.
+  const ownTextOf = (number: number): string => {
+    const q = exam.questions.find((o) => o.number === number);
+    if (!q) return "  ";
+    const printed = [q.prompt_md, ...(q.options ?? []).map((o) => o.text_md), ...[...(q.matching?.left ?? []), ...(q.matching?.right ?? [])].map((o) => o.text_md), ...(q.parts ?? []).map((part) => part.prompt_md)];
+    return ` ${printed.map((t) => words(t).join(" ")).join(" | ")} `;
+  };
   const haystack = ` ${words(studentText).join(" ")} `;
   for (const entry of key.entries) {
+    const ownText = ownTextOf(entry.number);
     const sources: [string, string][] = [["reference solution", entry.reference_solution_md]];
     for (const mistake of entry.common_mistakes) sources.push(["common mistake", mistake]);
     const rubric = entry.rubric;
