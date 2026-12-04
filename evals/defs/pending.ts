@@ -48,17 +48,6 @@ export const pendingGates: EvalDef[] = [
   ),
   pending(
     {
-      id: "E5",
-      title: "Grounding and coverage",
-      kind: "gate",
-      milestone: "M3",
-      measure: "(a) cited chunks support the keyed answer; (b) share of topics.json topics covered; (c) sample-only subjects or near-duplicates of sample questions; (d) near-duplicate share between two versions.",
-      bar: "(a) at least 95%. (b) at least 90% when the test has as many questions as topics. (c) zero. (d) at most 15%.",
-    },
-    needExamSet,
-  ),
-  pending(
-    {
       id: "E6",
       title: "Answer-key correctness",
       kind: "gate",
