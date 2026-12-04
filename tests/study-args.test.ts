@@ -1,6 +1,8 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { USAGE, UsageError, parseArgs, userPath } from "@/lib/study/args";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { USAGE, UsageError, parseArgs, readSpendCap, userPath } from "@/lib/study/args";
 
 const bad = (argv: string[], message: RegExp) => {
   expect(() => parseArgs(argv)).toThrow(UsageError);
@@ -45,5 +47,33 @@ describe("userPath", () => {
     expect(userPath("my-course", {}, repo)).toBe(path.join(repo, "my-course"));
     const absolute = path.join(path.sep, "data", "course");
     expect(userPath(absolute, { INIT_CWD: shell }, repo)).toBe(absolute);
+  });
+});
+
+describe("prep --fresh", () => {
+  it("is accepted by prep, parsed, and listed in the usage", () => {
+    expect(parseArgs(["prep", "course", "--fresh"])).toMatchObject({ command: "prep", fresh: true });
+    expect(parseArgs(["prep", "course"]).fresh).toBe(false);
+    expect(USAGE).toMatch(/prep <course folder> \[--redo\] \[--fresh\]/);
+  });
+});
+
+describe("readSpendCap", () => {
+  it("reads STUDY_SPEND_CAP_USD from .env.local before the default applies, and refuses a bad value", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "cap-"));
+    const saved = process.env.STUDY_SPEND_CAP_USD;
+    try {
+      delete process.env.STUDY_SPEND_CAP_USD;
+      expect(readSpendCap(root)).toEqual({ data: 10, error: null });
+      await writeFile(path.join(root, ".env.local"), "STUDY_SPEND_CAP_USD=3.5\n");
+      expect(readSpendCap(root)).toEqual({ data: 3.5, error: null });
+      delete process.env.STUDY_SPEND_CAP_USD;
+      await writeFile(path.join(root, ".env.local"), "STUDY_SPEND_CAP_USD=abc\n");
+      expect(readSpendCap(root).error).toMatch(/STUDY_SPEND_CAP_USD must be a positive number of dollars, got "abc"/);
+    } finally {
+      if (saved === undefined) delete process.env.STUDY_SPEND_CAP_USD;
+      else process.env.STUDY_SPEND_CAP_USD = saved;
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

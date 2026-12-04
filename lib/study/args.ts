@@ -1,4 +1,6 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
+import { Result, err, ok } from "@/lib/utils/result";
 
 export const USAGE = `Usage:
   npm run study -- prep <course folder> [--redo] [--fresh]
@@ -11,6 +13,15 @@ export const USAGE = `Usage:
   npm run study -- grade <course folder> <mock number> <photos... | folder> [--fresh]
       Read photos of your handwritten answers (JPEG, PNG or HEIC; one folder is read in name order),
       grade the mock, and write readings.json, grade.json, report.html and key.pdf in study/mock-<n>/.`;
+
+/** The spend cap in dollars: STUDY_SPEND_CAP_USD from the environment or `.env.local` in the package root (loaded first), else 10. */
+export function readSpendCap(root: string): Result<number> {
+  const envFile = path.join(root, ".env.local");
+  if (existsSync(envFile)) process.loadEnvFile(envFile);
+  const cap = Number(process.env.STUDY_SPEND_CAP_USD ?? 10);
+  if (!Number.isFinite(cap) || cap <= 0) return err(`STUDY_SPEND_CAP_USD must be a positive number of dollars, got "${process.env.STUDY_SPEND_CAP_USD}". Unset it to use $10.`, 400);
+  return ok(cap);
+}
 
 export class UsageError extends Error {}
 

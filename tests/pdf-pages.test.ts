@@ -105,6 +105,9 @@ describe("readPdfPages", () => {
     expect(result.data).toBeNull();
     expect(result).toMatchObject({ status: 502 });
     expect(result.error).toMatch(/deck\.pdf: pages 21–40 could not be read: missing page\(s\) 23/);
+    // The answers are cached, so a plain rerun replays them; the advice names the flag that reads again.
+    expect(result.error).toMatch(/npm run study -- prep <course folder> --fresh/);
+    expect(result.error).toMatch(/costs a new read/);
 
     // First range once; second range twice (the retry says what was missing).
     expect(fake.requests).toHaveLength(3);
