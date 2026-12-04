@@ -88,13 +88,16 @@ const pointsText = (points: number) => `(${points} point${points === 1 ? "" : "s
 
 /** The question's points tag: "(3+4 points)" when its parts are scored with the question, else the total. */
 function questionPoints(q: ExamQuestion, layout: Layout): string {
-  if (q.parts && layout.part_points === "with_question") return `(${q.parts.map((p) => p.points).join("+")} point${q.points === 1 ? "" : "s"})`;
+  if (q.parts && layout.part_points === "with_question") {
+    const total = q.parts.reduce((sum, p) => sum + p.points, 0);
+    return `(${q.parts.map((p) => p.points).join("+")} point${total === 1 ? "" : "s"})`;
+  }
   return pointsText(q.points);
 }
 
 const partRowAttr = (label: string) => `class="part-row" data-part="${escapeHtml(label)}"`;
 
-function questionLabel(q: ExamQuestion, exam: Exam, layout: Layout): string {
+export function questionLabel(q: ExamQuestion, exam: Exam, layout: Layout): string {
   const n = layout.numbering === "per_section" ? exam.questions.filter((o) => o.section_id === q.section_id && o.number <= q.number).length : q.number;
   return /\d+/.test(layout.number_format) ? layout.number_format.replace(/\d+/, String(n)) : `${n}.`;
 }
@@ -134,7 +137,8 @@ function answerArea(q: ExamQuestion, mark: Marks[number] | undefined): string {
     const n = q.parts.length;
     const kind = space.kind === "lines" ? "lines" : "box";
     const rowLines = Math.ceil(Math.max(1, lines) / n);
-    const rowHeight = space.kind === "full_page" ? 640 / n : space.kind === "box" ? (Math.max(3, lines) * LINE_HEIGHT) / n : rowLines * LINE_HEIGHT;
+    // at least two line-heights, so the label never clips with many parts and few lines
+    const rowHeight = Math.max(2 * LINE_HEIGHT, space.kind === "full_page" ? 640 / n : space.kind === "box" ? (Math.max(3, lines) * LINE_HEIGHT) / n : rowLines * LINE_HEIGHT);
     const rows = q.parts
       .map(
         (p, i) =>

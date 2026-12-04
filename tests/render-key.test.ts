@@ -217,3 +217,29 @@ describe.skipIf(chromePath() === null)("renderAnswerKey in Chrome", () => {
     120_000,
   );
 });
+
+describe("keyHtml labels and gaps", () => {
+  const perSection = { ...LETTER_LAYOUT, numbering: "per_section" as const };
+
+  it("the key labels questions as the printed exam does", async () => {
+    const { keyHtml } = await import("@/lib/render/key-html");
+    const html = keyHtml(exam, key, sources, perSection);
+    const plain = text(html);
+    const printed = [...examHtml(exam, perSection, {}).matchAll(/class="q-num">([^<]*)</g)].map((m) => m[1]!);
+    expect(printed).toEqual(["1.", "2.", "1.", "2.", "3."]);
+    // section 2 starts with its title, then its first question labelled "1."
+    const second = plain.indexOf("Longer questions");
+    expect(second).toBeGreaterThan(-1);
+    expect(plain.slice(second)).toMatch(/^Longer questions\s+1\.\s/);
+    expect(plain.indexOf("Short questions")).toBeLessThan(second);
+    expect(plain).not.toMatch(/Question \d/);
+  });
+
+  it("a question missing from the key is shown as having no key entry", async () => {
+    const { keyHtml } = await import("@/lib/render/key-html");
+    const partial = { ...key, entries: key.entries.filter((e) => e.number !== 2) };
+    const plain = text(keyHtml(exam, partial, sources, LETTER_LAYOUT));
+    expect(plain).toMatch(/2\.\s*\(2 points\)\s*No key entry/);
+    expect(plain).toContain("REFSOL-ONE");
+  });
+});

@@ -1,5 +1,5 @@
 import type { AnswerKey, AnswerKeyEntry, Exam, ExamQuestion, MaterialSet, StyleProfile } from "@/lib/schemas";
-import { escapeHtml, katexCss, renderMarkdown, styles } from "./exam-html";
+import { escapeHtml, katexCss, questionLabel, renderMarkdown, styles } from "./exam-html";
 
 type Layout = StyleProfile["layout"];
 type Chunks = MaterialSet["chunks"];
@@ -55,30 +55,40 @@ function rubricHtml(entry: AnswerKeyEntry): string {
     .join("");
 }
 
-function entryHtml(q: ExamQuestion, entry: AnswerKeyEntry, chunks: Chunks | null): string {
+function entryHtml(q: ExamQuestion, label: string, entry: AnswerKeyEntry, chunks: Chunks | null): string {
   const answer = answerLine(q, entry);
   const sources = sourceLines(q, chunks);
   const mistakes = entry.common_mistakes;
-  return `<section class="key-entry"><h2>Question ${q.number} <span class="pts">(${plural(q.points)})</span></h2>${
+  return `<section class="key-entry"><h2>${escapeHtml(label)} <span class="pts">(${plural(q.points)})</span></h2>${
     answer ? `<p class="key-answer">${answer}</p>` : ""
   }<div class="key-solution">${renderMarkdown(entry.reference_solution_md)}</div>${rubricHtml(entry)}${
     mistakes.length > 0 ? `<div class="mistakes"><b>Common mistakes</b><ul>${mistakes.map((m) => `<li>${renderMarkdown(m, true)}</li>`).join("")}</ul></div>` : ""
   }${sources.length > 0 ? `<div class="sources"><b>Sources</b>: ${sources.map(escapeHtml).join("; ")}</div>` : ""}</section>`;
 }
 
+function sectionHead(exam: Exam, sectionId: string): string {
+  const title = exam.sections.find((s) => s.id === sectionId)?.title;
+  return title ? `<h3 class="key-section">${escapeHtml(title)}</h3>` : "";
+}
+
 /** The answer key as one flowing HTML document, for the teacher only; the student exam never sees it. */
 export function keyHtml(exam: Exam, key: AnswerKey, sources: Chunks | null, layout: Layout): string {
   const title = `${exam.title} — Answer key`;
+  let section: string | null = null;
   const body = exam.questions
     .map((q) => {
+      const head = q.section_id !== section ? sectionHead(exam, q.section_id) : "";
+      section = q.section_id;
+      const label = questionLabel(q, exam, layout);
       const entry = key.entries.find((e) => e.number === q.number);
-      return entry ? entryHtml(q, entry, sources) : "";
+      return head + (entry ? entryHtml(q, label, entry, sources) : `<section class="key-entry"><h2>${escapeHtml(label)} <span class="pts">(${plural(q.points)})</span></h2><p class="no-entry"><b>No key entry</b> for this question.</p></section>`);
     })
     .join("");
   const css = `${styles(layout.paper_size)}
 @page { margin: 54px; }
 .key-body h1 { font-size: 20px; margin: 0 0 12px; }
 .key-entry { break-inside: avoid-page; margin-bottom: 14px; }
+.key-section { font-size: 17px; margin: 14px 0 6px; }
 .key-entry h2 { font-size: 16px; margin: 0 0 4px; }
 .key-entry p { margin: 0 0 4px; }
 .key-entry ul { margin: 2px 0 4px; padding-left: 20px; }
