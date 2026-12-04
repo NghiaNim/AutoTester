@@ -418,7 +418,6 @@ export async function writeExam(blueprint: Blueprint, context: WriteContext, dep
     ...context.avoid.map((a, i) => ({ label: `text to avoid ${i + 1}`, text: a.text, stem: a.stem })),
     ...context.style.exemplars.map((e, i) => ({ label: `style reference ${i + 1}`, text: e.text })),
   ];
-  const acceptedTexts: { label: string; text: string; stem: string }[] = [];
   let failed = false;
   const finishAll = context.finishAllSlots === true;
   const fail = <T,>(slot: BlueprintSlot, reason: string, status: number, legacy: string): Result<T> => {
@@ -427,12 +426,13 @@ export async function writeExam(blueprint: Blueprint, context: WriteContext, dep
     return err(finishAll ? `question ${slot.number}: ${reason}` : legacy, status);
   };
 
-  const results = await mapLimit(blueprint.slots, CONCURRENCY, async (slot): Promise<Result<Accepted>> => {
-    let rejection: { attempt: number; reason: string } | null = null;
+  /** Drafts and verifies the slot from attempt `first` up to the retry cap. Near-duplicates are looked for in `compareWith` only. */
+  const attempts = async (slot: BlueprintSlot, first: number, rejected: { attempt: number; reason: string } | null, compareWith: { label: string; text: string; stem?: string }[]): Promise<Result<Accepted>> => {
+    let rejection = rejected;
     const round = context.rounds?.[slot.number] ?? 1;
     const chunkIds = slotChunkIds(slot, context, round);
     const section = blueprint.sections.find((x) => x.id === slot.section_id)?.title ?? slot.section_id;
-    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    for (let attempt = first; attempt <= MAX_ATTEMPTS; attempt++) {
       if (failed) return err("stopped because another question failed", STOPPED);
       const written = await deps.llm.structured({
         role: "write",
@@ -451,7 +451,7 @@ export async function writeExam(blueprint: Blueprint, context: WriteContext, dep
       const draft = written.data.value;
       const q: WrittenQuestion = { ...draft, prompt_md: stripPointsLabel(draft.prompt_md), parts: draft.parts?.map((p) => ({ ...p, prompt_md: stripPointsLabel(p.prompt_md) })) ?? null };
 
-      let reason = checkDraft(slot, q, context.style, [...fixed, ...acceptedTexts]);
+      let reason = checkDraft(slot, q, context.style, compareWith);
       if (reason === null && SOLVED_TYPES.has(slot.type)) {
         const solved = await deps.llm.structured({
           role: "solve",
@@ -517,16 +517,32 @@ export async function writeExam(blueprint: Blueprint, context: WriteContext, dep
         }
         if (judged.data.value.conflicts.length > 0) reason = conflictReason(judged.data.value.conflicts);
       }
-      // Accepted questions of this exam are compared at acceptance time, so a near-duplicate written in parallel is still caught.
-      if (reason === null) reason = nearDuplicate(q, acceptedTexts);
-      if (reason === null) {
-        acceptedTexts.push({ label: `question ${slot.number} of this test`, text: duplicateText(q), stem: stemText(q) });
-        return ok({ slot, question: q, attempts: attempt, chunkIds });
-      }
+      if (reason === null) return ok({ slot, question: q, attempts: attempt, chunkIds });
       rejection = { attempt: attempt + 1, reason };
     }
     return fail(slot, rejection!.reason, 422, `question ${slot.number} failed verification ${MAX_ATTEMPTS} times: ${rejection!.reason}`);
-  });
+  };
+
+  // Which of two near-duplicates is rewritten, and so every retry prompt, must not depend on which reply came back first,
+  // or a rerun sends requests the call cache has never seen. So every slot first drafts and verifies in parallel against
+  // the fixed texts only; then, in slot order, each question is compared with the accepted lower-numbered ones and a
+  // near-duplicate is rewritten right there. The lower-numbered question always stays.
+  const drafted = await mapLimit(blueprint.slots, CONCURRENCY, (slot) => attempts(slot, 1, null, fixed));
+  const acceptedTexts: { label: string; text: string; stem: string }[] = [];
+  const results: Result<Accepted>[] = [];
+  for (const draft of drafted) {
+    let result = draft;
+    if (result.error === null && !failed) {
+      const { slot, question, attempts: used } = result.data;
+      const reason = nearDuplicate(question, acceptedTexts);
+      if (reason !== null) result = await attempts(slot, used + 1, { attempt: used + 1, reason }, [...fixed, ...acceptedTexts]);
+    }
+    if (result.error === null) {
+      const { slot, question } = result.data;
+      acceptedTexts.push({ label: `question ${slot.number} of this test`, text: duplicateText(question), stem: stemText(question) });
+    }
+    results.push(result);
+  }
 
   const failures = results.filter((r) => r.error !== null);
   if (failures.length > 0 && finishAll) {
