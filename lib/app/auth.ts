@@ -23,7 +23,7 @@ export type AuthApi = {
   signInWithOAuth(credentials: { provider: "google"; options: { redirectTo: string } }): Promise<{ data: { url: string | null }; error: AuthError | null }>;
   exchangeCodeForSession(code: string): Promise<Res>;
   verifyOtp(params: { type: "magiclink" | "email" | "signup"; token_hash: string }): Promise<Res>;
-  signOut(): Promise<Res>;
+  signOut(options?: { scope?: "global" | "local" | "others" }): Promise<Res>;
 };
 
 export type CookieToSet = { name: string; value: string; options: CookieOptions };
@@ -62,6 +62,22 @@ export function supabaseAuth(env: Env = process.env): MakeAuth {
 /** "Continue with Google" is offered only when NEXT_PUBLIC_AUTH_GOOGLE=1 (the provider must be set up in Supabase first). */
 export function googleEnabled(env: Env): boolean {
   return env.NEXT_PUBLIC_AUTH_GOOGLE?.trim() === "1";
+}
+
+/** SIGNUPS: `open` lets anyone sign in; anything else (the default, `invite`) only the addresses on ALLOWED_EMAILS. */
+export function inviteOnly(env: Env): boolean {
+  return env.SIGNUPS?.trim().toLowerCase() !== "open";
+}
+
+/** May this address sign in? Always when SIGNUPS=open; otherwise only when ALLOWED_EMAILS (comma-separated) lists it, in any case. */
+export function emailAllowed(env: Env, email: string | null | undefined): boolean {
+  if (!inviteOnly(env)) return true;
+  const wanted = email?.trim().toLowerCase();
+  if (!wanted) return false;
+  return (env.ALLOWED_EMAILS ?? "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .some((e) => e !== "" && e === wanted);
 }
 
 const BASE = "http://next.invalid";
@@ -179,6 +195,7 @@ export async function sendLinkRoute(request: Request, deps: AuthDeps = {}): Prom
   const next = safeNext(fields.get("next"));
   const email = (fields.get("email") ?? "").trim();
   if (email.length > 254 || !EMAIL.test(email)) return redirect(loginPath(next, { error: "email" }));
+  if (!emailAllowed(env, email)) return redirect(loginPath(next, { error: "invite" }));
   const emailRedirectTo = callbackUrl(env, next);
   if (!emailRedirectTo) return redirect(loginPath(next, { error: "config" }));
   const jar = requestJar(request);
@@ -227,6 +244,14 @@ export async function callbackRoute(request: Request, deps: AuthDeps = {}): Prom
     ? await auth.exchangeCodeForSession(code)
     : await auth.verifyOtp({ type: type as "magiclink" | "email" | "signup", token_hash: tokenHash! });
   if (error) return redirect(loginPath(next, { error: "link" }), jar);
+  // Invite-only: Google, or a link sent before the list changed, can still make a session; end it here for an unlisted address.
+  if (inviteOnly(env)) {
+    const { data } = await auth.getUser();
+    if (!emailAllowed(env, data.user?.email)) {
+      await auth.signOut({ scope: "local" });
+      return redirect(loginPath(next, { error: "invite" }), jar);
+    }
+  }
   return redirect(next, jar);
 }
 

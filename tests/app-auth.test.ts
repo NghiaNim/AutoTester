@@ -15,6 +15,7 @@ const HOSTED = {
   NEXT_PUBLIC_SUPABASE_URL: "https://proj.supabase.test",
   NEXT_PUBLIC_SUPABASE_ANON_KEY: "anon",
   NEXT_PUBLIC_SITE_URL: SITE,
+  SIGNUPS: "open",
 };
 const NO_STORE = { "Cache-Control": "private, no-cache, no-store, must-revalidate, max-age=0" };
 
@@ -25,8 +26,13 @@ const NO_STORE = { "Cache-Control": "private, no-cache, no-store, must-revalidat
 type Call = [string, ...unknown[]];
 function fakeAuth(calls: Call[], opts: { otpError?: AuthError; oauthUrl?: string } = {}): MakeAuth {
   return (jar: CookieJar): AuthApi => {
-    const token = () => jar.getAll().find((c) => c.name === TOKEN)?.value;
-    const write = (value: string, maxAge?: number) => jar.setAll([{ name: TOKEN, value, options: { path: "/", maxAge, httpOnly: false, sameSite: "lax" } }], NO_STORE);
+    // Like the real client, a session it has just written (code exchange, refresh) is the one it uses next.
+    let current: string | undefined;
+    const token = () => current ?? jar.getAll().find((c) => c.name === TOKEN)?.value;
+    const write = (value: string, maxAge?: number) => {
+      current = value;
+      jar.setAll([{ name: TOKEN, value, options: { path: "/", maxAge, httpOnly: false, sameSite: "lax" } }], NO_STORE);
+    };
     const session = async () => {
       const t = token();
       if (t === "live") return { claims: { sub: A, email: "ann@example.com" } };
@@ -74,8 +80,8 @@ function fakeAuth(calls: Call[], opts: { otpError?: AuthError; oauthUrl?: string
         write("live");
         return { data: { user: null, session: null }, error: null };
       },
-      async signOut() {
-        calls.push(["signOut"]);
+      async signOut(options) {
+        calls.push(options ? ["signOut", options] : ["signOut"]);
         write("", 0);
         return { error: null };
       },
@@ -206,6 +212,46 @@ describe("/auth/login: send a magic link", () => {
     const crossSite = await sendLinkRoute(form(`${SITE}/auth/login`, { email: "ann@example.com" }, { "sec-fetch-site": "cross-site" }), { env: HOSTED, makeAuth: fakeAuth(calls) });
     expect(crossSite.status).toBe(403);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("invite-only sign-up (SIGNUPS, ALLOWED_EMAILS)", () => {
+  const { SIGNUPS: _open, ...INVITE } = HOSTED;
+  void _open;
+  const listed = { ...INVITE, ALLOWED_EMAILS: " Bob@Example.com , ANN@example.COM ,," };
+
+  it("is invite-only by default: an address not on ALLOWED_EMAILS gets no link and sees the invite-only message", async () => {
+    for (const env of [INVITE, { ...INVITE, ALLOWED_EMAILS: "bob@example.com" }, { ...INVITE, SIGNUPS: "invite" }, { ...INVITE, SIGNUPS: "whatever" }]) {
+      const res = await sendLinkRoute(form(`${SITE}/auth/login`, { email: "ann@example.com", next: "/c/1" }), { env, makeAuth: fakeAuth(calls) });
+      const to = new URL(location(res)!, SITE);
+      expect(to.pathname).toBe("/login");
+      expect(to.searchParams.get("error")).toBe("invite");
+      expect(to.searchParams.get("next")).toBe("/c/1");
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("a listed address (any case, spaces around it) gets its link; SIGNUPS=open lets anyone in", async () => {
+    const res = await sendLinkRoute(form(`${SITE}/auth/login`, { email: "Ann@Example.com" }), { env: listed, makeAuth: fakeAuth(calls) });
+    expect(new URL(location(res)!, SITE).searchParams.get("sent")).toBe("1");
+    const open = await sendLinkRoute(form(`${SITE}/auth/login`, { email: "zed@example.com" }), { env: { ...INVITE, SIGNUPS: " OPEN " }, makeAuth: fakeAuth(calls) });
+    expect(new URL(location(open)!, SITE).searchParams.get("sent")).toBe("1");
+    expect(calls.map((c) => c[0])).toEqual(["signInWithOtp", "signInWithOtp"]);
+  });
+
+  it("the callback signs an unlisted user straight back out (Google, or a link sent before the list changed)", async () => {
+    const res = await callbackRoute(get(`${SITE}/auth/callback?code=good-code&next=%2Fc%2F1`), { env: { ...INVITE, ALLOWED_EMAILS: "bob@example.com" }, makeAuth: fakeAuth(calls) });
+    expect(calls).toEqual([["exchangeCodeForSession", "good-code"], ["getUser"], ["signOut", { scope: "local" }]]);
+    const to = new URL(location(res)!, SITE);
+    expect(to.pathname).toBe("/login");
+    expect(to.searchParams.get("error")).toBe("invite");
+    expect(setCookies(res).some((c) => c.startsWith(`${TOKEN}=;`))).toBe(true);
+  });
+
+  it("the callback lets a listed user in", async () => {
+    const res = await callbackRoute(get(`${SITE}/auth/callback?code=good-code&next=%2Fc%2F1`), { env: listed, makeAuth: fakeAuth(calls) });
+    expect(location(res)).toBe("/c/1");
+    expect(calls.map((c) => c[0])).toEqual(["exchangeCodeForSession", "getUser"]);
   });
 });
 
