@@ -48,7 +48,14 @@ async function Courses() {
   const store = pageStore();
   const courses = await store.listCourses();
   if (courses === null) {
-    return <p className="mt-6 leading-7">Sign in to see your courses.</p>;
+    return (
+      <p className="mt-6 leading-7">
+        <Link href="/login" className="text-blue-700 hover:underline dark:text-blue-400">
+          Sign in
+        </Link>{" "}
+        to see your courses.
+      </p>
+    );
   }
   if (courses.length === 0 && store.mode === "hosted") {
     return <p className="mt-6 leading-7">No courses yet.</p>;

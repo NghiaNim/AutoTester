@@ -4,6 +4,8 @@ import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { appEnv } from "@/lib/app/actions";
+import { signedOutError, supabasePublicEnv } from "@/lib/app/auth";
+import type { CookieJar, CookieToSet } from "@/lib/app/auth";
 import { folderStore } from "@/lib/app/store/folder";
 import { supabaseStore } from "@/lib/app/store/supabase";
 import type { HostedContext } from "@/lib/app/store/supabase";
@@ -20,18 +22,43 @@ function positive(env: Env, name: string, fallback: number): number {
   return value;
 }
 
+type CookieWriter = (cookies: CookieToSet[]) => void | Promise<void>;
+type HostedDeps = {
+  /** The user client over a cookie jar (tests pass a fake). Default: @supabase/ssr's server client. */
+  userClient?: (jar: CookieJar) => SupabaseClient;
+  /** Where refreshed session cookies go. Default: next/headers cookies(), which can write only in a route handler. */
+  writeCookies?: CookieWriter;
+};
+
+/** Writes refreshed session cookies in a route handler. A server component cannot set cookies; there proxy.ts has already refreshed them. */
+async function nextCookieWriter(list: CookieToSet[]): Promise<void> {
+  try {
+    const jar = await cookies();
+    for (const c of list) jar.set(c.name, c.value, c.options);
+  } catch {
+    // Rendering a page: cookies are read-only here, and proxy.ts wrote the refreshed ones on this request's response.
+  }
+}
+
 /**
  * The real hosted context for one request, from its cookies. The user client carries the session (anon key + the
- * user's JWT), so RLS applies; the service client is made only when a server-written row is needed. Refreshed session
- * cookies are not written back here: login and session refresh come with H3.
+ * user's JWT), so RLS applies; the service client is made only when a server-written row is needed. A session refreshed
+ * here (proxy.ts normally refreshes it first) is written back through `writeCookies`.
  */
-function hostedContext(readCookies: () => Cookie[] | Promise<Cookie[]>, env: Env = process.env): HostedContext {
-  const url = env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const anon = env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
-  if (!url || !anon) throw new Error("STUDY_MODE=hosted needs NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.");
+export function hostedContext(readCookies: () => Cookie[] | Promise<Cookie[]>, env: Env = process.env, deps: HostedDeps = {}): HostedContext {
+  const { url, anon } = supabasePublicEnv(env);
+  const write = deps.writeCookies ?? nextCookieWriter;
   let user: SupabaseClient | null = null;
   let service: SupabaseClient | null = null;
-  const userDb = () => (user ??= createServerClient(url, anon, { cookies: { getAll: async () => readCookies(), setAll: () => undefined } }) as unknown as SupabaseClient);
+  const pending: Promise<void>[] = [];
+  const jar = {
+    getAll: readCookies,
+    setAll: (list: CookieToSet[]) => {
+      pending.push(Promise.resolve(write(list)));
+    },
+  } as unknown as CookieJar;
+  const makeUser = deps.userClient ?? ((j: CookieJar) => createServerClient(url, anon, { cookies: j }) as unknown as SupabaseClient);
+  const userDb = () => (user ??= makeUser(jar));
   return {
     userDb,
     serviceDb: () => {
@@ -39,11 +66,13 @@ function hostedContext(readCookies: () => Cookie[] | Promise<Cookie[]>, env: Env
       if (!key) throw new Error("STUDY_MODE=hosted needs SUPABASE_KEY (the service key, server only) to save jobs and attempts.");
       return (service ??= createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }));
     },
-    // No session, or a token Supabase rejects, is "not signed in" (401); any other failure means the session could not be checked (503).
+    // No session, or a token Supabase rejects (400/401/403: missing, expired, revoked), is "not signed in" (401); any other
+    // failure means the session could not be checked (503).
     getUser: async () => {
       const { data, error } = await userDb().auth.getUser();
+      await Promise.all(pending.splice(0));
       if (error) {
-        if (error.name === "AuthSessionMissingError" || error.status === 401 || error.status === 403) return null;
+        if (signedOutError(error)) return null;
         throw new Error(`Supabase auth: ${error.message}`);
       }
       return data.user?.id ?? null;

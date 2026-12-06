@@ -1,5 +1,6 @@
 /**
  * The study app: `npm run app`. Serves the course screens on this computer and the local network.
+ * Local mode only: the hosted app (STUDY_MODE=hosted) runs on plain `next start` / Vercel with sign-in instead of this gate (docs/hosting.md).
  *
  * Every request passes the gate first. It must name this computer (localhost or the printed LAN address), so a web page
  * re-pointed here by DNS cannot use the app. Then, by the socket's own address (headers can be forged on the network):
