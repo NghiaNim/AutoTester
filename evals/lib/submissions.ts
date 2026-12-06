@@ -7,7 +7,7 @@ import type { AnswerKey, RenderedExam } from "@/lib/schemas";
 /**
  * The filled-in submissions behind E8 (reading) and E9/E10 (grading): which student wrote what on which exam,
  * which pages each upload shows, and the points a careful human marker gives each answer.
- * Built by `npm run fixtures:submissions` from fixtures/src/submissions; the images are built from it by Task 10.
+ * Built by `npm run fixtures:submissions` from fixtures/src/submissions, together with the page images (git-ignored).
  */
 
 export const MANIFEST_FILE = "fixtures/submissions/manifest.json";
@@ -105,6 +105,8 @@ export type SubmissionExam = z.infer<typeof SubmissionExamSchema>;
 export type SubmissionManifest = z.infer<typeof SubmissionManifestSchema>;
 
 export type LoadedSubmissions = {
+  /** The repo root the manifest's paths (exams, keys and images) are relative to. */
+  root: string;
   manifest: SubmissionManifest;
   /** Each listed exam and its key, by `exam_file`. */
   exams: Map<string, { exam: RenderedExam; key: AnswerKey; layout: SubmissionExam["layout"] }>;
@@ -172,5 +174,5 @@ export async function loadSubmissions(root: string): Promise<LoadedSubmissions> 
       if (!exams.has(upload.exam_file)) throw new Error(`${attempt.id}: an upload shows ${upload.exam_file}, which is not listed in the manifest's exams`);
     }
   }
-  return { manifest, exams };
+  return { root, manifest, exams };
 }

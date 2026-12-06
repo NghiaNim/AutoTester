@@ -138,6 +138,15 @@ async function place(exam: RenderedExam, pages: InputFile[]): Promise<Result<Pla
   return ok({ images, ...pageReport(decoded, exam) });
 }
 
+/**
+ * Which page of `exam` each upload shows (null for a duplicate copy or a page that is not this exam's), and the
+ * missing, duplicate and foreign pages: readSubmission's own page identification, without reading anything.
+ */
+export async function identifyPages(exam: RenderedExam, uploads: InputFile[]): Promise<Result<{ pageForUpload: (number | null)[]; report: PageReport }>> {
+  const placed = await place(exam, uploads);
+  return placed.error === null ? ok({ pageForUpload: placed.data.pageForUpload, report: placed.data.report }) : placed;
+}
+
 const asPageImages = (exam: RenderedExam, placed: Placed): (InputFile | undefined)[] => {
   const out: (InputFile | undefined)[] = Array.from({ length: exam.layout_manifest.page_count }, () => undefined);
   placed.pageForUpload.forEach((page, upload) => {

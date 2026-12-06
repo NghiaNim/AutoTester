@@ -44,6 +44,8 @@ next-env.d.ts
 /.cache/
 /evals/runs/
 /.claude/
+# submission page images, rebuilt by npm run fixtures:submissions
+/fixtures/submissions/build/
 
 # owner course files and everything generated from them stay on this machine
 /ex/
