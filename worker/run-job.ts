@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { z } from "zod";
@@ -106,6 +106,12 @@ function guarded(inner: LlmClient, signal: AbortSignal, limit: number): LlmClien
 /** The photos folder of a mock in the mirrored course, as readMock and gradeMock take it. */
 const uploadsDir = (dir: string, mock: number) => path.join(dir, "study", `mock-${mock}`, "uploads");
 
+/** `uploads/read-set.json`: the photo names a successful read used, sorted (the local app writes the same file). */
+async function writeReadSet(photos: string): Promise<void> {
+  const files = (await readdir(photos)).filter((name) => !name.startsWith(".") && /\.(jpe?g|png|heic)$/i.test(name)).sort();
+  await writeFile(path.join(photos, "read-set.json"), JSON.stringify({ files }, null, 2) + "\n");
+}
+
 function dispatch(job: JobRow, input: unknown, dir: string, io: StudyIo, commands: Commands): Promise<Result<unknown>> {
   switch (job.kind) {
     case "prep":
@@ -118,7 +124,11 @@ function dispatch(job: JobRow, input: unknown, dir: string, io: StudyIo, command
       const { n: mock } = input as z.infer<typeof INPUTS.read>;
       const photos = uploadsDir(dir, mock);
       if (!existsSync(photos)) return Promise.resolve(err(`mock ${mock} has no uploaded photos yet. Upload the answer pages first.`, 422));
-      return commands.readMock(dir, mock, [photos], io);
+      // Only a read that finished records which photos it read; the app compares it with the photos uploaded now.
+      return commands.readMock(dir, mock, [photos], io).then(async (result) => {
+        if (result.error === null) await writeReadSet(photos);
+        return result;
+      });
     }
     case "grade": {
       const { n: mock, timing } = input as z.infer<typeof INPUTS.grade>;

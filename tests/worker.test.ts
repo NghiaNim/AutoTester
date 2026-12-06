@@ -651,3 +651,18 @@ describe("runJob settles before finishing", () => {
     expect(q.of("settleSpend")).toHaveLength(0);
   });
 });
+
+describe("read job records its photos", () => {
+  it("a read that finishes writes uploads/read-set.json with the photo names it read; a failed read does not", async () => {
+    const photos = { [`${PREFIX}study/mock-1/uploads/1700000000000-1.png`]: "p2", [`${PREFIX}study/mock-1/uploads/1700000000000-0.jpg`]: "p1", [`${PREFIX}study/mock-1/exam.json`]: "{}" };
+    const good = fakeFiles(photos);
+    const done = await runJob(job("read", { n: 1 }), env(fakeQueue().queue, good.files, fakeLlm({}), { commands: { readMock: async () => ok(null) } }));
+    expect(done.status).toBe("done");
+    const set = good.store.get(`${PREFIX}study/mock-1/uploads/read-set.json`);
+    expect(set && JSON.parse(new TextDecoder().decode(set))).toEqual({ files: ["1700000000000-0.jpg", "1700000000000-1.png"] });
+
+    const bad = fakeFiles(photos);
+    await runJob(job("read", { n: 1 }), env(fakeQueue().queue, bad.files, fakeLlm({}), { commands: { readMock: async () => err("could not read", 422) } }));
+    expect(bad.uploads).not.toContain(`${PREFIX}study/mock-1/uploads/read-set.json`);
+  });
+});

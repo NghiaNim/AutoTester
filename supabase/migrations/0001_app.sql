@@ -4,13 +4,15 @@ create table public.courses (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users (id) on delete cascade,
   name text not null,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  -- Lets jobs and attempts reference (course, owner) together, so a row can never name another user's course.
+  unique (id, user_id)
 );
 
 create table public.jobs (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users (id) on delete cascade,
-  course_id uuid not null references public.courses (id) on delete cascade,
+  course_id uuid not null,
   kind text not null check (kind in ('prep', 'exam', 'read', 'grade')),
   status text not null default 'queued' check (status in ('queued', 'running', 'done', 'failed', 'stopped')),
   attempts integer not null default 0,
@@ -24,18 +26,22 @@ create table public.jobs (
   claimed_by text,
   heartbeat_at timestamptz,
   created_at timestamptz not null default now(),
-  finished_at timestamptz
+  finished_at timestamptz,
+  foreign key (course_id, user_id) references public.courses (id, user_id) on delete cascade
 );
 
 create table public.attempts (
-  course_id uuid not null references public.courses (id) on delete cascade,
+  course_id uuid not null,
   mock_n integer not null,
   user_id uuid not null references auth.users (id) on delete cascade,
+  exam_id text not null,
+  minutes integer not null,
+  extra_time_factor numeric not null default 1 check (extra_time_factor in (1, 1.25, 1.5, 2)),
   started_at timestamptz not null default now(),
   deadline timestamptz not null,
-  extra_time boolean not null default false,
   time_up_at timestamptz,
-  primary key (course_id, mock_n)
+  primary key (course_id, mock_n),
+  foreign key (course_id, user_id) references public.courses (id, user_id) on delete cascade
 );
 
 create table public.spend (
@@ -52,6 +58,8 @@ create table public.llm_cache (
 
 create index jobs_status_created_idx on public.jobs (status, created_at);
 create index jobs_user_course_idx on public.jobs (user_id, course_id);
+-- One queued or running job per course: two simultaneous starts cannot both queue.
+create unique index jobs_one_active_per_course on public.jobs (course_id) where status in ('queued', 'running');
 create index courses_user_idx on public.courses (user_id);
 
 alter table public.courses enable row level security;

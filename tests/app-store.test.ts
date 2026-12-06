@@ -65,9 +65,13 @@ const HOST = "study.example.com";
 const post = (body: unknown, headers: Record<string, string> = {}) =>
   new Request(`https://${HOST}/api/x`, { method: "POST", headers: { host: HOST, "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
 
-function store(uid: string | null) {
+const J1 = "33333333-3333-4333-8333-333333333333";
+const JB = "44444444-4444-4444-8444-444444444444";
+const R1 = "55555555-5555-4555-8555-555555555555";
+
+function store(uid: string | null, getUser: () => Promise<string | null> = async () => uid) {
   const ctx: HostedContext = {
-    getUser: async () => uid,
+    getUser,
     userDb: () => fake.client(uid ? { kind: "user", uid } : { kind: "anon" }),
     serviceDb: () => fake.client({ kind: "service" }),
     userCapUsd: 5,
@@ -159,7 +163,22 @@ describe("hosted store: who may see what", () => {
     expect((await s.start(post({}), CA, "1")).status).toBe(401);
     expect((await s.file(CA, "1", "exam.pdf")).status).toBe(401);
     expect((await s.job(CA, "x")).status).toBe(401);
+    // The session is checked before anything else: a bad file name, a cross-site post, an upload or a removal all get 401.
+    expect((await s.file(CA, "1", "../secret")).status).toBe(401);
+    expect((await s.file("nope", "x", "grade.json")).status).toBe(401);
+    expect((await s.prep(post({}, { "sec-fetch-site": "cross-site" }), CA)).status).toBe(401);
+    expect((await s.upload(await uploadRequest(await pagePhoto(EXAM_ID, 1), { "x-study-upload": "0" }), CA, "1")).status).toBe(401);
+    expect((await s.removeUpload(post({ file: "x" }), CA, "1")).status).toBe(401);
     expect(fake.tables.jobs).toHaveLength(0);
+  });
+
+  it("when the session cannot be checked, routes answer 503 (not 401)", async () => {
+    const s = store(null, async () => {
+      throw new Error("auth server unreachable");
+    });
+    expect((await s.prep(post({}), CA)).status).toBe(503);
+    expect((await s.file(CA, "1", "exam.pdf")).status).toBe(503);
+    await expect(s.listCourses()).rejects.toThrow();
   });
 
   it("lists only the signed-in user's courses, by name, with their state from Storage", async () => {
@@ -177,9 +196,10 @@ describe("hosted store: who may see what", () => {
     expect((await s.file(CB, "1", "exam.pdf")).status).toBe(404);
     expect((await s.prep(post({}), CB)).status).toBe(404);
     expect((await s.start(post({}), CB, "1")).status).toBe(404);
-    fake.tables.jobs.push({ ...fake.defaults("jobs"), id: "j-b", user_id: B, course_id: CB, kind: "prep" });
-    expect((await s.job(CB, "j-b")).status).toBe(404);
-    expect((await s.job(CA, "j-b")).status).toBe(404);
+    fake.tables.jobs.push({ ...fake.defaults("jobs"), id: JB, user_id: B, course_id: CB, kind: "prep" });
+    expect((await s.job(CB, JB)).status).toBe(404);
+    expect((await s.job(CA, JB)).status).toBe(404);
+    expect((await s.job(CA, "not-a-uuid")).status).toBe(404);
     expect(fake.tables.jobs).toHaveLength(1);
     expect(fake.tables.attempts).toHaveLength(0);
   });
@@ -188,14 +208,14 @@ describe("hosted store: who may see what", () => {
 describe("hosted store: course screen and paid jobs", () => {
   it("shows the overview, the make-mock action, the cap left and the latest job (queued shows as running)", async () => {
     fake.tables.spend.push({ user_id: A, total_usd: 4.25 });
-    fake.tables.jobs.push({ ...fake.defaults("jobs"), id: "j1", user_id: A, course_id: CA, kind: "exam", input: {} });
+    fake.tables.jobs.push({ ...fake.defaults("jobs"), id: J1, user_id: A, course_id: CA, kind: "exam", input: {} });
     const page = await store(A).coursePage(CA);
     expect(page?.name).toBe("Physics");
     expect(page?.actions).toEqual(["make_mock"]);
     expect(page?.overview?.mocks.map((m) => [m.n, m.status])).toEqual([[1, "ready"]]);
     expect(page?.overview?.topics).toEqual([{ id: "t1", title: "Alpha", weight: 1 }]);
     expect(page?.cap).toEqual({ usd: 0.75 });
-    expect(page?.job).toMatchObject({ id: "j1", kind: "exam", status: "running" });
+    expect(page?.job).toMatchObject({ id: J1, kind: "exam", status: "running" });
     expect(page?.being_made).toBe(true);
   });
 
@@ -239,6 +259,14 @@ describe("hosted store: course screen and paid jobs", () => {
     expect(fake.tables.jobs).toHaveLength(1);
   });
 
+  it("two starts at the same moment queue one job: the database's one-active-job index turns the second into 409", async () => {
+    const results = await Promise.all([store(A).prep(post({}), CA), store(A).prep(post({}), CA)]);
+    expect(results.map((r) => r.status).sort()).toEqual([202, 409]);
+    const refused = results.find((r) => r.status === 409)!;
+    expect(((await refused.json()) as { error: string }).error).toMatch(/already running/);
+    expect(fake.tables.jobs).toHaveLength(1);
+  });
+
   it("refuses a post from another site or that is not JSON", async () => {
     expect((await store(A).prep(post({}, { "sec-fetch-site": "cross-site" }), CA)).status).toBe(403);
     expect((await store(A).prep(post({}, { origin: "https://evil.example" }), CA)).status).toBe(403);
@@ -255,15 +283,19 @@ describe("hosted store: sitting a mock", () => {
     expect(first.status).toBe(200);
     const { attempt } = (await first.json()) as { attempt: { started_at: string; deadline: string; minutes: number; extra_time_factor: number; exam_id: string } };
     expect(attempt).toMatchObject({ exam_id: EXAM_ID, minutes: 30, extra_time_factor: 1.5, started_at: T0.toISOString(), deadline: new Date(T0.getTime() + 45 * MIN).toISOString() });
-    expect(fake.tables.attempts).toEqual([expect.objectContaining({ course_id: CA, mock_n: 1, user_id: A, extra_time: true, time_up_at: null })]);
+    expect(fake.tables.attempts).toEqual([expect.objectContaining({ course_id: CA, mock_n: 1, user_id: A, exam_id: EXAM_ID, minutes: 30, extra_time_factor: 1.5, time_up_at: null })]);
     expect(fake.writes.filter((w) => w.table === "attempts").every((w) => w.role === "service")).toBe(true);
 
     clock.now = new Date(T0.getTime() + 5 * MIN);
     const second = await s.start(post({}), CA, "1");
     expect(((await second.json()) as { attempt: { started_at: string } }).attempt.started_at).toBe(T0.toISOString());
 
+    // The attempt keeps its own timing: a later change to exam.json does not move the clock.
+    fake.put(at(A, CA, "study/mock-1/exam.json"), JSON.stringify({ ...exam, time_limit_minutes: 99 }));
     const page = await s.mockPage(CA, "1");
-    expect(page).toMatchObject({ n: 1, title: "Hosted mock", key: false, report: false, summary: { status: "sitting", minutes: 30, total_points: 6 } });
+    fake.put(at(A, CA, "study/mock-1/exam.json"), JSON.stringify(exam));
+    expect(page?.attempt).toMatchObject({ minutes: 30, extra_time_factor: 1.5, exam_id: EXAM_ID });
+    expect(page).toMatchObject({ n: 1, title: "Hosted mock", key: false, report: false, summary: { status: "sitting", minutes: 99, total_points: 6 } });
     expect(page?.attempt?.deadline).toBe(attempt.deadline);
 
     const early = await s.timeUp(post({}), CA, "1");
@@ -297,7 +329,8 @@ describe("hosted store: uploads, read, confirm and grade", () => {
     expect(res.status).toBe(200);
     expect(res.upload?.file).toMatch(/^\d{13}-0\.png$/);
     expect(fake.objects.has(at(A, CA, `study/mock-1/uploads/${res.upload!.file}`))).toBe(true);
-    expect(JSON.parse(fake.text(at(A, CA, "study/mock-1/uploads/index.json"))!).uploads).toHaveLength(1);
+    // Hosted keeps no index: the photos are listed from Storage, as the worker reads them.
+    expect(fake.objects.has(at(A, CA, "study/mock-1/uploads/index.json"))).toBe(false);
     expect(res.checklist).toMatchObject({ expected_pages: 2, found: [1], missing: [2], error: null });
 
     const photo = await store(A).file(CA, "1", `upload-${res.upload!.file}`);
@@ -312,6 +345,30 @@ describe("hosted store: uploads, read, confirm and grade", () => {
     const removed = await store(A).removeUpload(post({ file: res.upload!.file }), CA, "1");
     expect(removed.status).toBe(200);
     expect(fake.objects.has(at(A, CA, `study/mock-1/uploads/${res.upload!.file}`))).toBe(false);
+    expect((await store(A).removeUpload(post({ file: res.upload!.file }), CA, "1")).status).toBe(404);
+  });
+
+  it("lists photos from Storage with time and lateness from the server-made name", async () => {
+    await store(A).start(post({}), CA, "1");
+    clock.now = new Date(T0.getTime() + 35 * MIN);
+    const late = await upload(A, await pagePhoto(EXAM_ID, 1));
+    expect(late.upload?.minutes_late).toBe(5);
+    const page = await store(A).submitPage(CA, "1");
+    expect(page?.checklist.photos).toEqual([expect.objectContaining({ file: late.upload!.file, type: "png", minutes_late: 5, page: 1 })]);
+  });
+
+  it("with the worker's read-set.json, readings are stale exactly when the photos differ from the ones read", async () => {
+    const first = await upload(A, await pagePhoto(EXAM_ID, 1));
+    fake.put(at(A, CA, "study/mock-1/readings.json"), JSON.stringify(readingSet([reading(1, 1, { selected_option: "A", transcription: null }), reading(2, 2)])));
+    fake.put(at(A, CA, "study/mock-1/uploads/read-set.json"), JSON.stringify({ files: [first.upload!.file] }));
+    expect((await store(A).submitPage(CA, "1"))?.stale).toBe(false);
+    clock.now = new Date(T0.getTime() + MIN);
+    const second = await upload(A, await pagePhoto(EXAM_ID, 2));
+    expect((await store(A).submitPage(CA, "1"))?.stale).toBe(true);
+    await store(A).removeUpload(post({ file: second.upload!.file }), CA, "1");
+    expect((await store(A).submitPage(CA, "1"))?.stale).toBe(false);
+    await store(A).removeUpload(post({ file: first.upload!.file }), CA, "1");
+    expect((await store(A).submitPage(CA, "1"))?.stale).toBe(true);
   });
 
   it("refuses PDFs, non-photos and uploads not from the app's page", async () => {
@@ -337,7 +394,7 @@ describe("hosted store: uploads, read, confirm and grade", () => {
     clock.now = new Date(T0.getTime() + 21 * MIN);
     expect((await store(A).grade(post({}), CA, "1")).status).toBe(409); // not read yet
     // The worker ran a read job and wrote readings.json.
-    fake.tables.jobs.push({ ...fake.defaults("jobs"), id: "r1", user_id: A, course_id: CA, kind: "read", input: { n: 1 }, status: "done", finished_at: clock.now.toISOString() });
+    fake.tables.jobs.push({ ...fake.defaults("jobs"), id: R1, user_id: A, course_id: CA, kind: "read", input: { n: 1 }, status: "done", finished_at: clock.now.toISOString() });
     clock.now = new Date(T0.getTime() + 22 * MIN);
     fake.put(at(A, CA, "study/mock-1/readings.json"), JSON.stringify(readingSet([reading(1, 1, { state: "answered", selected_option: "A", transcription: null }), reading(2, 2)])));
     expect((await store(A).submitPage(CA, "1"))?.stale).toBe(false);
@@ -357,7 +414,7 @@ describe("hosted store: uploads, read, confirm and grade", () => {
 
   it("confirm saves the owner's readings as their own edit, then queues the grade job", async () => {
     await upload(A, await pagePhoto(EXAM_ID, 1));
-    fake.tables.jobs.push({ ...fake.defaults("jobs"), id: "r1", user_id: A, course_id: CA, kind: "read", input: { n: 1 }, status: "done" });
+    fake.tables.jobs.push({ ...fake.defaults("jobs"), id: R1, user_id: A, course_id: CA, kind: "read", input: { n: 1 }, status: "done" });
     clock.now = new Date(T0.getTime() + MIN);
     fake.put(at(A, CA, "study/mock-1/readings.json"), JSON.stringify(readingSet([reading(1, 1, { selected_option: "A", transcription: null }), reading(2, 2, { confidence: 0.2 })])));
     fake.put(at(A, CA, "study/.generated.json"), JSON.stringify({ "mock-1/readings.json": "abc", "style.json": "def" }));

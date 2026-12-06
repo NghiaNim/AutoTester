@@ -45,7 +45,7 @@ export class FakeSupabase {
     const now = this.now();
     if (table === "courses") return { id: randomUUID(), created_at: now };
     if (table === "jobs") return { id: randomUUID(), status: "queued", attempts: 0, lines: [], error: null, spent_usd: 0, cap_usd: null, input: {}, claimed_by: null, heartbeat_at: null, created_at: now, finished_at: null };
-    if (table === "attempts") return { started_at: now, extra_time: false, time_up_at: null };
+    if (table === "attempts") return { started_at: now, extra_time_factor: 1, time_up_at: null };
     return {};
   }
 }
@@ -90,7 +90,10 @@ class Query implements PromiseLike<Result> {
     return this;
   }
   eq(column: string, value: unknown): this {
-    this.filters.push((r) => r[column] === value);
+    // `col->>key`: a JSON field as text, as PostgREST filters it.
+    const [col, key] = column.split("->>");
+    if (key !== undefined) this.filters.push((r) => (r[col] as Record<string, unknown> | null)?.[key] !== undefined && String((r[col] as Record<string, unknown>)[key]) === value);
+    else this.filters.push((r) => r[column] === value);
     return this;
   }
   in(column: string, values: unknown[]): this {
@@ -163,6 +166,11 @@ class Query implements PromiseLike<Result> {
         }
         return { data: null, error: { message: "duplicate key value violates unique constraint", code: "23505" } };
       }
+      // jobs_one_active_per_course: a partial unique index on (course_id) where status is queued or running.
+      const active = (r: Row) => r.status === "queued" || r.status === "running";
+      if (this.table === "jobs" && active(row) && rows.some((r) => r.course_id === row.course_id && active(r))) {
+        return { data: null, error: { message: 'duplicate key value violates unique constraint "jobs_one_active_per_course"', code: "23505" } };
+      }
       rows.push(row);
       return this.returning ? this.shape([row]) : { data: null, error: null };
     }
@@ -207,13 +215,13 @@ class Bucket {
   async list(folder: string, opts: { limit?: number; offset?: number } = {}): Promise<Result> {
     const prefix = folder.replace(/\/+$/, "") + "/";
     if (!this.allowed(prefix)) return { data: [], error: null };
-    const items = new Map<string, { name: string; id: string | null; updated_at: string | null }>();
+    const items = new Map<string, { name: string; id: string | null; updated_at: string | null; metadata: { size: number } | null }>();
     for (const [name, o] of this.db.objects) {
       if (!name.startsWith(prefix)) continue;
       const rest = name.slice(prefix.length);
       const [head, ...more] = rest.split("/");
-      if (more.length === 0) items.set(head, { name: head, id: `id-${name}`, updated_at: o.updated_at });
-      else if (!items.has(head)) items.set(head, { name: head, id: null, updated_at: null });
+      if (more.length === 0) items.set(head, { name: head, id: `id-${name}`, updated_at: o.updated_at, metadata: { size: o.bytes.length } });
+      else if (!items.has(head)) items.set(head, { name: head, id: null, updated_at: null, metadata: null });
     }
     const sorted = [...items.values()].sort((a, b) => a.name.localeCompare(b.name));
     const offset = opts.offset ?? 0;

@@ -116,4 +116,23 @@ describe("hosted schema (static SQL checks)", () => {
     expect(sql).toMatch(/create index [^;]*on public\.jobs \(status, created_at\)/);
     expect(sql).toMatch(/create index [^;]*on public\.jobs \(user_id, course_id\)/);
   });
+  it("allows one queued or running job per course", () => {
+    expect(sql).toMatch(/create unique index jobs_one_active_per_course on public\.jobs \(course_id\) where status in \('queued', 'running'\)/);
+  });
+
+  it("ties jobs and attempts to (course, owner), so a row cannot name another user's course", () => {
+    expect(sql).toMatch(/create table public\.courses \([^;]*unique \(id, user_id\)/);
+    for (const t of ["jobs", "attempts"]) {
+      const table = sql.match(new RegExp(`create table public\\.${t} \\(([\\s\\S]*?)\\n\\);`))?.[1] ?? "";
+      expect(table, t).toMatch(/foreign key \(course_id, user_id\) references public\.courses \(id, user_id\) on delete cascade/);
+    }
+  });
+
+  it("keeps each attempt's timing on its row", () => {
+    const table = sql.match(/create table public\.attempts \(([\s\S]*?)\n\);/)?.[1] ?? "";
+    expect(table).toMatch(/exam_id text not null/);
+    expect(table).toMatch(/minutes integer not null/);
+    expect(table).toMatch(/extra_time_factor numeric not null default 1 check \(extra_time_factor in \(1, 1\.25, 1\.5, 2\)\)/);
+    expect(table).not.toMatch(/extra_time boolean/);
+  });
 });

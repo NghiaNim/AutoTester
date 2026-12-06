@@ -1,3 +1,4 @@
+import "server-only";
 import { createServerClient, parseCookieHeader } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -38,9 +39,14 @@ function hostedContext(readCookies: () => Cookie[] | Promise<Cookie[]>, env: Env
       if (!key) throw new Error("STUDY_MODE=hosted needs SUPABASE_KEY (the service key, server only) to save jobs and attempts.");
       return (service ??= createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }));
     },
+    // No session, or a token Supabase rejects, is "not signed in" (401); any other failure means the session could not be checked (503).
     getUser: async () => {
       const { data, error } = await userDb().auth.getUser();
-      return error || !data.user ? null : data.user.id;
+      if (error) {
+        if (error.name === "AuthSessionMissingError" || error.status === 401 || error.status === 403) return null;
+        throw new Error(`Supabase auth: ${error.message}`);
+      }
+      return data.user?.id ?? null;
     },
     userCapUsd: positive(env, "USER_SPEND_CAP_USD", 5),
     jobCapUsd: positive(env, "JOB_SPEND_CAP_USD", 2),

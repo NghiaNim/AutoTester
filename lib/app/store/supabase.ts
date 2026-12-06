@@ -1,3 +1,4 @@
+import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { UPLOAD_HEADER } from "@/lib/app/actions";
@@ -16,18 +17,18 @@ import {
   SERVER_NAME,
   STALE,
   UPLOAD_LIMIT_BYTES,
-  UploadIndexSchema,
   applyEdits,
   checklistFrom,
   decodeProblem,
   isImage,
   readJsonBody,
   reviewItemsFrom,
+  setOf,
   sniffType,
   timingFrom,
   unsure,
 } from "@/lib/app/submit";
-import type { Checklist, ReportPage, ReviewPage, SubmitPage, UploadEntry } from "@/lib/app/submit";
+import type { Checklist, Ext, ReportPage, ReviewPage, SubmitPage, UploadEntry } from "@/lib/app/submit";
 import type { CourseStore, SpendCap } from "@/lib/app/store/types";
 import { identifyPages } from "@/lib/pipeline/read-submission";
 import type { InputFile } from "@/lib/pipeline";
@@ -43,7 +44,7 @@ import { Result, err, ok } from "@/lib/utils/result";
  * attempts), and only after the course is checked to belong to the signed-in user.
  */
 export type HostedContext = {
-  /** The signed-in user's id from the request's session; null without one (every route then answers 401). */
+  /** The signed-in user's id from the request's session; null without one (401). Throws when the session cannot be checked (503). */
   getUser(): Promise<string | null>;
   /** A client acting as the signed-in user. */
   userDb(): SupabaseClient;
@@ -61,20 +62,21 @@ const PAGE = 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Smallest budget the worker starts a job with (worker/run-job.ts). */
 const MIN_JOB_USD = 0.05;
-const MIN = 60_000;
 
 const NO_COURSE = "No such course.";
 const NO_MOCK = "No such mock.";
 const BUSY = "A job is already running on this course. Wait for it to finish.";
+const AUTH_DOWN = "Your sign-in could not be checked just now. Try again in a moment.";
 
 const json = (body: unknown, status: number) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 const failure = (error: string, status: number) => json({ error }, status);
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const cents = (usd: number) => Math.floor(usd * 100 + 1e-9) / 100;
 const usd = (v: number) => `$${v.toFixed(2)}`;
+const encode = (v: unknown) => new TextEncoder().encode(JSON.stringify(v, null, 2) + "\n");
 
 type Row = Record<string, unknown>;
-type Item = { folder: boolean; updated_at: string | null };
+type Item = { folder: boolean; updated_at: string | null; size: number | null };
 
 /** One user's course folder in the `courses` bucket (`<user>/<course>/`), read and written with the user's own client. */
 class CourseFiles {
@@ -91,7 +93,10 @@ class CourseFiles {
     for (let offset = 0; ; offset += PAGE) {
       const { data, error } = await this.bucket().list(folder, { limit: PAGE, offset, sortBy: { column: "name", order: "asc" } });
       if (error) throw new Error(`Could not list ${rel || "the course"}: ${error.message}`);
-      for (const item of data ?? []) out.set(item.name, { folder: item.id === null, updated_at: item.updated_at ?? null });
+      for (const item of data ?? []) {
+        const size = Number((item.metadata as { size?: unknown } | null)?.size);
+        out.set(item.name, { folder: item.id === null, updated_at: item.updated_at ?? null, size: Number.isFinite(size) ? size : null });
+      }
       if (!data || data.length < PAGE) return out;
     }
   }
@@ -130,15 +135,20 @@ class CourseFiles {
 type Course = { id: string; name: string; files: CourseFiles };
 /** A mock folder that exists: `dir` is `study/mock-<n>/`, `items` its listing. */
 type Mock = { n: number; dir: string; items: Map<string, Item> };
+/** The photos in `uploads/`, listed from Storage, and the folder listing itself. */
+type Uploads = { entries: UploadEntry[]; items: Map<string, Item> };
 
 const SummaryFacts = z.object({ time_limit_minutes: z.number(), total_points: z.number() });
 const ExamFacts = z.object({ id: z.string().min(1), title: z.string().optional(), time_limit_minutes: z.number().positive() });
 const GradeFacts = z.object({ total_points: z.number(), max_points: z.number() });
 const PageCount = z.object({ layout_manifest: z.object({ page_count: z.number().int().positive() }) });
+const ReadSetSchema = z.object({ files: z.array(z.string()) });
 const StartOptions = z.object({ factor: z.union([z.literal(1), z.literal(1.25), z.literal(1.5), z.literal(2)]).optional() }).strict();
 const PrepOptions = z.object({}).strict();
 /** The worker's limits for an exam job (worker/run-job.ts), checked here so a bad request never becomes a failed job. */
 const MockOptions = z.object({ questions: z.number().int().min(1).max(200).optional(), minutes: z.number().int().positive().max(600).optional() }).strict();
+/** A server-made upload name: `<ms timestamp>-<index>.<type>` (SERVER_NAME), with its parts. */
+const NAME_PARTS = /^(\d{13})-(\d{1,4})\.(jpg|png|heic|pdf)$/;
 
 const isFile = (items: Map<string, Item>, name: string) => items.has(name) && !items.get(name)!.folder;
 const inputN = (row: Row) => {
@@ -146,6 +156,7 @@ const inputN = (row: Row) => {
   return typeof n === "number" ? n : undefined;
 };
 const time = (v: unknown) => (typeof v === "string" ? Date.parse(v) : NaN);
+const iso = (v: unknown) => new Date(time(v)).toISOString();
 
 /** A jobs row as the screens' Job. A queued job shows as running: the worker picks it up shortly. */
 function toJob(row: Row): Job {
@@ -165,20 +176,16 @@ function toJob(row: Row): Job {
   };
 }
 
-/** An attempts row as the timer's Attempt. The row keeps the deadline; minutes come from exam.json (else the span itself). */
-function toAttempt(row: Row, n: number, exam: { id: string; minutes: number } | null): Attempt {
-  const started = String(row.started_at);
-  const deadline = String(row.deadline);
-  const span = (time(deadline) - time(started)) / MIN;
-  const minutes = exam?.minutes ?? span;
+/** An attempts row as the timer's Attempt: the row keeps its own exam id, minutes and extra-time factor. */
+function toAttempt(row: Row, n: number): Attempt {
   return {
     id: `mock-${n}`,
-    exam_id: exam?.id ?? "",
-    minutes,
-    extra_time_factor: minutes > 0 ? Math.round((span / minutes) * 1e6) / 1e6 : 1,
-    started_at: new Date(time(started)).toISOString(),
-    deadline: new Date(time(deadline)).toISOString(),
-    time_up_at: typeof row.time_up_at === "string" ? new Date(time(row.time_up_at)).toISOString() : null,
+    exam_id: String(row.exam_id),
+    minutes: Number(row.minutes),
+    extra_time_factor: Number(row.extra_time_factor),
+    started_at: iso(row.started_at),
+    deadline: iso(row.deadline),
+    time_up_at: typeof row.time_up_at === "string" ? iso(row.time_up_at) : null,
   };
 }
 
@@ -193,7 +200,6 @@ class SupabaseAttemptStore implements AttemptStore {
     private readonly read: SupabaseClient,
     private readonly write: () => SupabaseClient,
     private readonly key: { user_id: string; course_id: string; mock_n: number },
-    private readonly exam: { id: string; minutes: number } | null,
   ) {
     this.id = `mock-${key.mock_n}`;
   }
@@ -208,17 +214,20 @@ class SupabaseAttemptStore implements AttemptStore {
     const db = this.write();
     const { error } = await db
       .from("attempts")
-      .upsert({ ...this.key, started_at: input.started_at, deadline: input.deadline, extra_time: input.extra_time_factor !== 1 }, { onConflict: "course_id,mock_n", ignoreDuplicates: true });
+      .upsert(
+        { ...this.key, exam_id: input.exam_id, minutes: input.minutes, extra_time_factor: input.extra_time_factor, started_at: input.started_at, deadline: input.deadline },
+        { onConflict: "course_id,mock_n", ignoreDuplicates: true },
+      );
     if (error) throw new Error(`Could not save the attempt: ${error.message}`);
     const row = await this.row(db);
     if (!row) throw new Error("The attempt was not saved.");
-    return toAttempt(row, this.key.mock_n, this.exam ?? { id: input.exam_id, minutes: input.minutes });
+    return toAttempt(row, this.key.mock_n);
   }
 
   async get(id: string): Promise<Attempt | null> {
     if (id !== this.id) return null;
     const row = await this.row(this.read);
-    return row ? toAttempt(row, this.key.mock_n, this.exam) : null;
+    return row ? toAttempt(row, this.key.mock_n) : null;
   }
 
   async setTimeUpOnce(id: string, at: string): Promise<boolean> {
@@ -234,18 +243,6 @@ class SupabaseAttemptStore implements AttemptStore {
     if (error) throw new Error(`Could not mark time up: ${error.message}`);
     return Array.isArray(data) && data.length === 1;
   }
-}
-
-const locks = new Map<string, Promise<unknown>>();
-/** One change to a mock's uploads at a time in this server process (a promise-chain mutex). */
-function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  const run = (locks.get(key) ?? Promise.resolve()).then(fn, fn);
-  const tail = run.catch(() => undefined);
-  locks.set(key, tail);
-  void tail.then(() => {
-    if (locks.get(key) === tail) locks.delete(key);
-  });
-  return run;
 }
 
 /** A post another site could have made from the user's browser: a cross-site fetch, or an Origin that is not this host. */
@@ -280,7 +277,7 @@ function untrustedUpload(request: Request): Response | null {
 
 class HostedStore implements CourseStore {
   readonly mode = "hosted" as const;
-  private user: Promise<string | null> | null = null;
+  private checked: Promise<{ uid: string | null } | { down: string }> | null = null;
 
   constructor(private readonly ctx: HostedContext) {}
 
@@ -288,8 +285,27 @@ class HostedStore implements CourseStore {
     return this.ctx.now ? this.ctx.now() : new Date();
   }
 
-  private uid(): Promise<string | null> {
-    return (this.user ??= this.ctx.getUser().catch(() => null));
+  // ---------- the session: checked first, once per request ----------
+
+  private session(): Promise<{ uid: string | null } | { down: string }> {
+    return (this.checked ??= this.ctx.getUser().then(
+      (uid) => ({ uid }),
+      (e: unknown) => ({ down: message(e) }),
+    ));
+  }
+
+  /** For a route: the user id, or 401 without a session, or 503 when the session could not be checked. */
+  private async routeUser(): Promise<string | Response> {
+    const s = await this.session();
+    if ("down" in s) return failure(AUTH_DOWN, 503);
+    return s.uid ?? failure("Sign in first.", 401);
+  }
+
+  /** For a screen: the user id or null; a session that could not be checked is an error the screen shows. */
+  private async pageUser(): Promise<string | null> {
+    const s = await this.session();
+    if ("down" in s) throw new Error(`${AUTH_DOWN} (${s.down})`);
+    return s.uid;
   }
 
   // ---------- lookups (always as the user) ----------
@@ -312,19 +328,12 @@ class HostedStore implements CourseStore {
     return items.size === 0 ? null : { n, dir, items };
   }
 
-  /** The user and their course (and mock), or the response to send: 401 without a session, 404 when it is not theirs. */
-  private async owned(course: string): Promise<{ uid: string; c: Course } | Response> {
-    const uid = await this.uid();
-    if (!uid) return failure("Sign in first.", 401);
+  private async pageMock(course: string, rawN: string): Promise<{ uid: string; c: Course; m: Mock } | null> {
+    const uid = await this.pageUser();
+    if (!uid) return null;
     const c = await this.course(uid, course);
-    return c ? { uid, c } : failure(NO_COURSE, 404);
-  }
-
-  private async ownedMock(course: string, rawN: string): Promise<{ uid: string; c: Course; m: Mock } | Response> {
-    const found = await this.owned(course);
-    if (found instanceof Response) return found;
-    const m = await this.mock(found.c, rawN);
-    return m ? { ...found, m } : failure(NO_MOCK, 404);
+    const m = c ? await this.mock(c, rawN) : null;
+    return c && m ? { uid, c, m } : null;
   }
 
   /** The mocks in `study/` that have an exam.json, in order. */
@@ -366,8 +375,8 @@ class HostedStore implements CourseStore {
     return parsed.success ? parsed.data : null;
   }
 
-  private attempts(uid: string, c: Course, m: Mock, exam: { id: string; minutes: number } | null): SupabaseAttemptStore {
-    return new SupabaseAttemptStore(this.ctx.userDb(), () => this.ctx.serviceDb(), { user_id: uid, course_id: c.id, mock_n: m.n }, exam);
+  private attempts(uid: string, c: Course, m: Mock): SupabaseAttemptStore {
+    return new SupabaseAttemptStore(this.ctx.userDb(), () => this.ctx.serviceDb(), { user_id: uid, course_id: c.id, mock_n: m.n });
   }
 
   private async attemptRows(uid: string, c: Course): Promise<Map<number, Row>> {
@@ -376,38 +385,62 @@ class HostedStore implements CourseStore {
   }
 
   private async attempt(uid: string, c: Course, m: Mock): Promise<Attempt | null> {
-    const facts = await this.examFacts(c, m);
     try {
-      return await this.attempts(uid, c, m, facts ? { id: facts.id, minutes: facts.time_limit_minutes } : null).get(`mock-${m.n}`);
+      return await this.attempts(uid, c, m).get(`mock-${m.n}`);
     } catch {
       return null;
     }
   }
 
-  /** The course's jobs, newest first (as the user: the select policy shows only theirs). */
-  private async jobs(uid: string, c: Course): Promise<Row[]> {
-    const { data } = await this.ctx.userDb().from("jobs").select("*").eq("course_id", c.id).eq("user_id", uid).order("created_at", { ascending: false }).limit(50);
-    return (data as Row[] | null) ?? [];
+  /** The course's newest job (as the user: the select policy shows only theirs). */
+  private async latestJob(uid: string, c: Course): Promise<Job | null> {
+    const { data } = await this.ctx.userDb().from("jobs").select("*").eq("course_id", c.id).eq("user_id", uid).order("created_at", { ascending: false }).limit(1);
+    const row = ((data as Row[] | null) ?? [])[0];
+    return row ? toJob(row) : null;
   }
 
-  private lastDone(jobs: Row[], n: number, kinds: JobKind[]): Row | undefined {
-    return jobs.find((j) => j.status === "done" && kinds.includes(j.kind as JobKind) && inputN(j) === n);
+  /** The newest finished job of these kinds for mock `n`. */
+  private async lastDone(uid: string, c: Course, n: number, kinds: JobKind[]): Promise<Row | null> {
+    const { data } = await this.ctx
+      .userDb()
+      .from("jobs")
+      .select("*")
+      .eq("course_id", c.id)
+      .eq("user_id", uid)
+      .eq("status", "done")
+      .in("kind", kinds)
+      .eq("input->>n", String(n))
+      .order("created_at", { ascending: false })
+      .limit(1);
+    return ((data as Row[] | null) ?? [])[0] ?? null;
   }
 
-  /** The uploads in index.json whose photo is still there, and the uploads folder listing. Throws when index.json is unreadable. */
-  private async uploads(c: Course, m: Mock): Promise<{ entries: UploadEntry[]; items: Map<string, Item> }> {
+  /** A queued or running job on the course, if any. */
+  private async activeJob(db: SupabaseClient, uid: string, c: Course): Promise<boolean> {
+    const { data, error } = await db.from("jobs").select("id").eq("user_id", uid).eq("course_id", c.id).in("status", ["queued", "running"]).limit(1);
+    if (error) throw new Error(`Could not check the course's jobs: ${error.message}`);
+    return ((data as Row[] | null) ?? []).length > 0;
+  }
+
+  /**
+   * The photos in `uploads/`, listed from Storage (the folder the worker reads; there is no index). Time and type come
+   * from the server-made name, the size from Storage, and the lateness from the attempt's deadline.
+   */
+  private async uploads(uid: string, c: Course, m: Mock): Promise<Uploads> {
     const items = await c.files.list(m.dir + "uploads/");
-    if (!isFile(items, "index.json")) return { entries: [], items };
-    const bytes = await c.files.bytes(m.dir + "uploads/index.json");
-    if (!bytes) return { entries: [], items };
-    let parsed;
-    try {
-      parsed = UploadIndexSchema.safeParse(JSON.parse(new TextDecoder().decode(bytes)));
-    } catch {
-      parsed = null;
-    }
-    if (!parsed?.success) throw new Error("uploads/index.json is unreadable. Delete it and upload the photos again.");
-    return { entries: parsed.data.uploads.filter((u) => isFile(items, u.file)), items };
+    const named = [...items]
+      .filter(([name, item]) => !item.folder && SERVER_NAME.test(name))
+      .map(([name, item]) => {
+        const [, ms, i, type] = NAME_PARTS.exec(name)!;
+        return { name, ms: Number(ms), i: Number(i), type: type as Ext, size: item.size ?? 0 };
+      })
+      .sort((a, b) => a.ms - b.ms || a.i - b.i);
+    const attempt = named.length > 0 ? await this.attempt(uid, c, m) : null;
+    const entries = named.map((u): UploadEntry => {
+      const at = new Date(u.ms);
+      return { file: u.name, type: u.type, size: u.size, uploaded_at: at.toISOString(), minutes_late: attempt ? stampUpload(attempt, at).minutes_late : null };
+    });
+    return { entries, items };
   }
 
   private async photos(c: Course, m: Mock, uploads: UploadEntry[]): Promise<InputFile[]> {
@@ -440,17 +473,22 @@ class HostedStore implements CourseStore {
   }
 
   /**
-   * True when readings.json exists but the photos changed after the read or grade job that read them started
-   * (uploads/index.json is rewritten on every upload and removal). The worker cannot record which photos it read, so
-   * the job's start time stands in for that; readings with no such job are stale.
+   * True when readings.json exists but was not read from exactly the photos uploaded now. The worker records the photos
+   * a successful read used in uploads/read-set.json, compared as the local app does. Without that file, the readings
+   * are stale when a photo was uploaded after the last finished read or grade of this mock started (or there is none).
    */
-  private stale(m: Mock, uploadItems: Map<string, Item>, jobs: Row[]): boolean {
+  private async stale(uid: string, c: Course, m: Mock, uploads: Uploads): Promise<boolean> {
     if (!isFile(m.items, "readings.json")) return false;
-    const index = uploadItems.get("index.json");
-    if (!index) return false;
-    const read = this.lastDone(jobs, m.n, ["read", "grade"]);
-    if (!read) return true;
-    return time(index.updated_at) > time(read.created_at);
+    if (isFile(uploads.items, "read-set.json")) {
+      const parsed = ReadSetSchema.safeParse(await c.files.json(m.dir + "uploads/read-set.json"));
+      if (!parsed.success) return true;
+      const now = setOf(uploads.entries);
+      const read = [...parsed.data.files].sort();
+      return now.length !== read.length || now.some((f, i) => f !== read[i]);
+    }
+    const ref = await this.lastDone(uid, c, m.n, ["read", "grade"]);
+    if (!ref) return true;
+    return uploads.entries.some((u) => time(u.uploaded_at) > time(ref.created_at));
   }
 
   private async summary(c: Course, m: Mock, attempt: Row | null): Promise<MockSummary> {
@@ -468,7 +506,7 @@ class HostedStore implements CourseStore {
     if (attempt) status = attempt.time_up_at ? "time_up" : "sitting";
     if (m.items.get("uploads")?.folder) {
       const names = [...(await c.files.list(m.dir + "uploads/")).keys()];
-      if (names.some((name) => !name.startsWith(".") && !name.endsWith(".json") && !name.endsWith(".tmp"))) status = "submitted";
+      if (names.some((name) => SERVER_NAME.test(name))) status = "submitted";
     }
     if (isFile(m.items, "readings.json")) status = "read";
     if (result) status = "graded";
@@ -487,12 +525,12 @@ class HostedStore implements CourseStore {
   }
 
   /** prep has finished: course.json, the past questions, style and materials are all there and readable. */
-  private async readyForMocks(uid: string, c: Course): Promise<{ ready: boolean; study: Map<string, Item>; mocks: Mock[]; overview: CourseOverview | null }> {
+  private async readyForMocks(uid: string, c: Course): Promise<{ ready: boolean; overview: CourseOverview | null }> {
     const study = await c.files.list("study/");
     const top = await c.files.list("");
     const mocks = await this.mocks(c, study);
     const overview = await this.overview(uid, c, study, mocks);
-    return { ready: overview !== null && isFile(top, "course.json") && isFile(study, "past-questions.json"), study, mocks, overview };
+    return { ready: overview !== null && isFile(top, "course.json") && isFile(study, "past-questions.json"), overview };
   }
 
   private async spent(db: SupabaseClient, uid: string): Promise<number> {
@@ -504,17 +542,16 @@ class HostedStore implements CourseStore {
   // ---------- paid jobs: a jobs row the worker runs ----------
 
   /**
-   * Queues a job: one at a time per course, with a budget of the job cap or what is left of the user's cap, whichever
-   * is less (the worker reserves it against the cap atomically before spending). Written with the service client;
-   * callers have checked that the course is the user's.
+   * Queues a job: one at a time per course (checked here, and enforced by the jobs_one_active_per_course index when two
+   * starts race), with a budget of the job cap or what is left of the user's cap, whichever is less (the worker reserves
+   * it against the cap atomically before spending). Written with the service client; callers have checked that the
+   * course is the user's.
    */
   private async startJob(uid: string, c: Course, kind: JobKind, input: Record<string, unknown>): Promise<Response> {
     const service = this.ctx.serviceDb();
-    const busy = await service.from("jobs").select("id").eq("user_id", uid).eq("course_id", c.id).in("status", ["queued", "running"]).limit(1);
-    if (busy.error) return failure(`Could not check the course's jobs: ${busy.error.message}`, 500);
-    if (((busy.data as Row[] | null) ?? []).length > 0) return failure(BUSY, 409);
     let spent: number;
     try {
+      if (await this.activeJob(service, uid, c)) return failure(BUSY, 409);
       spent = await this.spent(service, uid);
     } catch (e) {
       return failure(message(e), 500);
@@ -522,6 +559,7 @@ class HostedStore implements CourseStore {
     const budget = cents(Math.min(this.ctx.jobCapUsd, this.ctx.userCapUsd - spent));
     if (budget < MIN_JOB_USD) return failure(`Spend cap reached: ${usd(spent)} of your ${usd(this.ctx.userCapUsd)} spend cap is used, so no paid step can start.`, 409);
     const { data, error } = await service.from("jobs").insert({ user_id: uid, course_id: c.id, kind, input, cap_usd: budget, status: "queued" }).select("id").single();
+    if (error?.code === "23505") return failure(BUSY, 409);
     if (error || !data) return failure(`Could not start the job: ${error?.message ?? "no row came back"}`, 500);
     return json({ id: String((data as Row).id) }, 202);
   }
@@ -534,7 +572,7 @@ class HostedStore implements CourseStore {
   // ---------- screens ----------
 
   async listCourses(): Promise<CourseSummary[] | null> {
-    const uid = await this.uid();
+    const uid = await this.pageUser();
     if (!uid) return null;
     const db = this.ctx.userDb();
     const { data, error } = await db.from("courses").select("id, name, user_id").eq("user_id", uid).order("name", { ascending: true });
@@ -560,13 +598,12 @@ class HostedStore implements CourseStore {
   }
 
   async coursePage(course: string): Promise<CoursePage | null> {
-    const uid = await this.uid();
+    const uid = await this.pageUser();
     if (!uid) return null;
     const c = await this.course(uid, course);
     if (!c) return null;
     const { ready, overview } = await this.readyForMocks(uid, c);
-    const jobs = await this.jobs(uid, c);
-    const job = jobs[0] ? toJob(jobs[0]) : null;
+    const job = await this.latestJob(uid, c);
     return {
       id: c.id,
       name: c.name,
@@ -579,13 +616,12 @@ class HostedStore implements CourseStore {
   }
 
   async mockPage(course: string, rawN: string): Promise<MockPage | null> {
-    const uid = await this.uid();
-    if (!uid) return null;
-    const c = await this.course(uid, course);
-    const m = c ? await this.mock(c, rawN) : null;
-    if (!c || !m) return null;
+    const found = await this.pageMock(course, rawN);
+    if (!found) return null;
+    const { uid, c, m } = found;
     const rows = await this.attemptRows(uid, c);
-    const summary = await this.summary(c, m, rows.get(m.n) ?? null);
+    const row = rows.get(m.n) ?? null;
+    const summary = await this.summary(c, m, row);
     const graded = isFile(m.items, "grade.json");
     return {
       course: c.id,
@@ -593,35 +629,31 @@ class HostedStore implements CourseStore {
       n: m.n,
       title: (await this.examFacts(c, m))?.title ?? null,
       summary,
-      attempt: await this.attempt(uid, c, m),
+      attempt: row ? toAttempt(row, m.n) : null,
       key: graded && isFile(m.items, "key.pdf"),
       report: graded && isFile(m.items, "report.html"),
     };
   }
 
   async submitPage(course: string, rawN: string): Promise<SubmitPage | null> {
-    const uid = await this.uid();
-    if (!uid) return null;
-    const c = await this.course(uid, course);
-    const m = c ? await this.mock(c, rawN) : null;
-    if (!c || !m) return null;
+    const found = await this.pageMock(course, rawN);
+    if (!found) return null;
+    const { uid, c, m } = found;
     const exam = await this.exam(c, m);
     let checklist: Checklist;
-    let uploadItems = new Map<string, Item>();
+    let uploads: Uploads = { entries: [], items: new Map() };
     try {
-      const found = await this.uploads(c, m);
-      uploadItems = found.items;
-      checklist = await this.checklist(c, m, found.entries);
+      uploads = await this.uploads(uid, c, m);
+      checklist = await this.checklist(c, m, uploads.entries);
     } catch (e) {
       checklist = { expected_pages: exam?.layout_manifest.page_count ?? null, found: [], missing: [], duplicate: [], foreign: [], photos: [], error: message(e) };
     }
     const readings = await this.readings(c, m);
-    const jobs = await this.jobs(uid, c);
     const graded = (await this.gradeFacts(c, m)) !== null;
     // Graded from the current readings: readings.json was last written no later than the grade job that finished
     // (that job writes it too); without such a job, compare the files' times as the local app does.
     const readingsAt = time(m.items.get("readings.json")?.updated_at);
-    const doneGrade = this.lastDone(jobs, m.n, ["grade"]);
+    const doneGrade = graded && !Number.isNaN(readingsAt) ? await this.lastDone(uid, c, m.n, ["grade"]) : null;
     const current = Number.isNaN(readingsAt) || (doneGrade ? readingsAt <= time(doneGrade.finished_at) : time(m.items.get("grade.json")?.updated_at) >= readingsAt);
     return {
       course: c.id,
@@ -629,40 +661,35 @@ class HostedStore implements CourseStore {
       title: exam?.title ?? null,
       checklist,
       read: readings ? { unsure: readings.readings.filter(unsure).length } : null,
-      stale: this.stale(m, uploadItems, jobs),
+      stale: await this.stale(uid, c, m, uploads),
       graded,
       graded_current: graded && current,
-      job: ReadOrGrade(jobs[0] ? toJob(jobs[0]) : null, m.n),
+      job: ReadOrGrade(await this.latestJob(uid, c), m.n),
     };
   }
 
   async reviewPage(course: string, rawN: string): Promise<ReviewPage | null> {
-    const uid = await this.uid();
-    if (!uid) return null;
-    const c = await this.course(uid, course);
-    const m = c ? await this.mock(c, rawN) : null;
-    if (!c || !m) return null;
+    const found = await this.pageMock(course, rawN);
+    if (!found) return null;
+    const { uid, c, m } = found;
     const exam = await this.exam(c, m);
     const readings = await this.readings(c, m);
-    let found: { entries: UploadEntry[]; items: Map<string, Item> } = { entries: [], items: new Map() };
+    let uploads: Uploads = { entries: [], items: new Map() };
     try {
-      found = await this.uploads(c, m);
+      uploads = await this.uploads(uid, c, m);
     } catch {
-      // an unreadable index shows no photos, as locally
+      // the photos could not be listed: none are shown
     }
-    const jobs = await this.jobs(uid, c);
-    const stale = this.stale(m, found.items, jobs);
-    const base = { course: c.id, n: m.n, title: exam?.title ?? null, stale, graded: (await this.gradeFacts(c, m)) !== null, job: ReadOrGrade(jobs[0] ? toJob(jobs[0]) : null, m.n) };
+    const stale = await this.stale(uid, c, m, uploads);
+    const base = { course: c.id, n: m.n, title: exam?.title ?? null, stale, graded: (await this.gradeFacts(c, m)) !== null, job: ReadOrGrade(await this.latestJob(uid, c), m.n) };
     if (!exam || !readings || stale) return { ...base, items: [] };
-    return { ...base, items: await reviewItemsFrom(exam, readings, () => this.photos(c, m, found.entries)) };
+    return { ...base, items: await reviewItemsFrom(exam, readings, () => this.photos(c, m, uploads.entries)) };
   }
 
   async reportPage(course: string, rawN: string): Promise<ReportPage | null> {
-    const uid = await this.uid();
-    if (!uid) return null;
-    const c = await this.course(uid, course);
-    const m = c ? await this.mock(c, rawN) : null;
-    if (!c || !m) return null;
+    const found = await this.pageMock(course, rawN);
+    if (!found) return null;
+    const { c, m } = found;
     const grade = await this.gradeFacts(c, m);
     const graded = grade !== null;
     return {
@@ -679,7 +706,7 @@ class HostedStore implements CourseStore {
 
   /** What one paid job may spend now: the job cap, or what is left of the user's cap if less. */
   async spendCap(): Promise<SpendCap> {
-    const uid = await this.uid();
+    const uid = await this.pageUser();
     if (!uid) return { error: "Sign in to use the paid steps." };
     let spent: number;
     try {
@@ -692,12 +719,26 @@ class HostedStore implements CourseStore {
     return { usd: left };
   }
 
-  // ---------- routes: paid ----------
+  // ---------- routes: each checks the session first, then the request, then the course ----------
+
+  /** The session, then (for a post) the request checks, then the user's course: the response to send, or what was found. */
+  private async routeCourse(course: string, check: Response | null = null): Promise<{ uid: string; c: Course } | Response> {
+    const uid = await this.routeUser();
+    if (uid instanceof Response) return uid;
+    if (check) return check;
+    const c = await this.course(uid, course);
+    return c ? { uid, c } : failure(NO_COURSE, 404);
+  }
+
+  private async routeMock(course: string, rawN: string, check: Response | null = null): Promise<{ uid: string; c: Course; m: Mock } | Response> {
+    const found = await this.routeCourse(course, check);
+    if (found instanceof Response) return found;
+    const m = await this.mock(found.c, rawN);
+    return m ? { ...found, m } : failure(NO_MOCK, 404);
+  }
 
   async prep(request: Request, course: string): Promise<Response> {
-    const refused = untrustedPost(request);
-    if (refused) return refused;
-    const found = await this.owned(course);
+    const found = await this.routeCourse(course, untrustedPost(request));
     if (found instanceof Response) return found;
     const options = await readJsonBody(request, PrepOptions);
     if ("error" in options) return failure(options.error, 400);
@@ -705,9 +746,7 @@ class HostedStore implements CourseStore {
   }
 
   async makeMock(request: Request, course: string): Promise<Response> {
-    const refused = untrustedPost(request);
-    if (refused) return refused;
-    const found = await this.owned(course);
+    const found = await this.routeCourse(course, untrustedPost(request));
     if (found instanceof Response) return found;
     const options = await readJsonBody(request, MockOptions);
     if ("error" in options) return failure(options.error, 400);
@@ -716,68 +755,67 @@ class HostedStore implements CourseStore {
   }
 
   async job(course: string, id: string): Promise<Response> {
-    const found = await this.owned(course);
+    const found = await this.routeCourse(course);
     if (found instanceof Response) return found;
+    if (!UUID.test(id)) return failure("No such job.", 404);
     const { data, error } = await this.ctx.userDb().from("jobs").select("*").eq("id", id).eq("course_id", found.c.id).eq("user_id", found.uid).maybeSingle();
     if (error || !data) return failure("No such job.", 404);
     return json(toJob(data as Row), 200);
   }
 
   async read(request: Request, course: string, rawN: string): Promise<Response> {
-    const refused = untrustedPost(request);
-    if (refused) return refused;
-    const found = await this.ownedMock(course, rawN);
+    const found = await this.routeMock(course, rawN, untrustedPost(request));
     if (found instanceof Response) return found;
+    const { uid, c, m } = found;
     const body = await readJsonBody(request, NoOptions);
     if ("error" in body) return failure(body.error, 400);
-    let uploads: UploadEntry[];
+    let uploads: Uploads;
     try {
-      uploads = (await this.uploads(found.c, found.m)).entries;
+      uploads = await this.uploads(uid, c, m);
     } catch (e) {
       return failure(message(e), 409);
     }
-    if (!uploads.some(isImage)) return failure("Upload photos of your pages first.", 409);
-    return this.startJob(found.uid, found.c, "read", { n: found.m.n });
+    if (!uploads.entries.some(isImage)) return failure("Upload photos of your pages first.", 409);
+    return this.startJob(uid, c, "read", { n: m.n });
   }
 
   async grade(request: Request, course: string, rawN: string): Promise<Response> {
-    const refused = untrustedPost(request);
-    if (refused) return refused;
-    const found = await this.ownedMock(course, rawN);
+    const found = await this.routeMock(course, rawN, untrustedPost(request));
     if (found instanceof Response) return found;
     const { uid, c, m } = found;
     const body = await readJsonBody(request, NoOptions);
     if ("error" in body) return failure(body.error, 400);
     if (!(await this.readings(c, m))) return failure("Read your answers first.", 409);
-    let uploads: { entries: UploadEntry[]; items: Map<string, Item> };
+    let uploads: Uploads;
     try {
-      uploads = await this.uploads(c, m);
+      uploads = await this.uploads(uid, c, m);
     } catch (e) {
       return failure(message(e), 409);
     }
-    if (this.stale(m, uploads.items, await this.jobs(uid, c))) return failure(STALE, 409);
+    if (await this.stale(uid, c, m, uploads)) return failure(STALE, 409);
     return this.startGrade(uid, c, m, uploads.entries);
   }
 
   async confirm(request: Request, course: string, rawN: string): Promise<Response> {
-    const refused = untrustedPost(request);
-    if (refused) return refused;
-    const found = await this.ownedMock(course, rawN);
+    const found = await this.routeMock(course, rawN, untrustedPost(request));
     if (found instanceof Response) return found;
     const { uid, c, m } = found;
     const body = await readJsonBody(request, ConfirmOptions);
     if ("error" in body) return failure(body.error, 400);
-    const jobs = await this.jobs(uid, c);
-    if (jobs.some((j) => j.status === "queued" || j.status === "running")) return failure(BUSY, 409);
+    try {
+      if (await this.activeJob(this.ctx.userDb(), uid, c)) return failure(BUSY, 409);
+    } catch (e) {
+      return failure(message(e), 500);
+    }
     const readings = await this.readings(c, m);
     if (!readings) return failure("Read your answers first.", 409);
-    let uploads: { entries: UploadEntry[]; items: Map<string, Item> };
+    let uploads: Uploads;
     try {
-      uploads = await this.uploads(c, m);
+      uploads = await this.uploads(uid, c, m);
     } catch (e) {
       return failure(message(e), 409);
     }
-    if (this.stale(m, uploads.items, jobs)) return failure(STALE, 409);
+    if (await this.stale(uid, c, m, uploads)) return failure(STALE, 409);
     const exam = await this.exam(c, m);
     if (!exam) return failure("This mock's exam.json is unreadable.", 409);
     const applied = applyEdits(readings, exam, body.data.readings);
@@ -798,7 +836,6 @@ class HostedStore implements CourseStore {
       return err(`The readings are not valid: ${issue ? `${issue.path.join(".") || "(top level)"}: ${issue.message}` : "unreadable"}`, 422);
     }
     if (parsed.data.exam_id !== examId) return err(`These readings are for exam ${parsed.data.exam_id}, not mock ${m.n} (${examId}).`, 422);
-    const encode = (v: unknown) => new TextEncoder().encode(JSON.stringify(v, null, 2) + "\n");
     try {
       await c.files.put(m.dir + "readings.json", encode(parsed.data), "application/json", true);
       const record = await c.files.json("study/.generated.json");
@@ -814,12 +851,8 @@ class HostedStore implements CourseStore {
     return ok(null);
   }
 
-  // ---------- routes: the attempt ----------
-
   async start(request: Request, course: string, rawN: string): Promise<Response> {
-    const refused = untrustedPost(request);
-    if (refused) return refused;
-    const found = await this.ownedMock(course, rawN);
+    const found = await this.routeMock(course, rawN, untrustedPost(request));
     if (found instanceof Response) return found;
     const options = await readJsonBody(request, StartOptions);
     if ("error" in options) return failure(options.error, 400);
@@ -827,8 +860,7 @@ class HostedStore implements CourseStore {
     if (!exam) return failure("This mock's exam.json is unreadable, so its time limit is unknown.", 409);
     const now = this.now();
     try {
-      const store = this.attempts(found.uid, found.c, found.m, { id: exam.id, minutes: exam.time_limit_minutes });
-      const attempt = await startAttempt(store, now, exam.id, exam.time_limit_minutes, options.data.factor ?? 1);
+      const attempt = await startAttempt(this.attempts(found.uid, found.c, found.m), now, exam.id, exam.time_limit_minutes, options.data.factor ?? 1);
       return json({ attempt, server_time: now.toISOString() }, 200);
     } catch (e) {
       return failure(message(e), 409);
@@ -836,14 +868,11 @@ class HostedStore implements CourseStore {
   }
 
   async timeUp(request: Request, course: string, rawN: string): Promise<Response> {
-    const refused = untrustedPost(request);
-    if (refused) return refused;
-    const found = await this.ownedMock(course, rawN);
+    const found = await this.routeMock(course, rawN, untrustedPost(request));
     if (found instanceof Response) return found;
     const options = await readJsonBody(request, NoOptions);
     if ("error" in options) return failure(options.error, 400);
-    const exam = await this.examFacts(found.c, found.m);
-    const store = this.attempts(found.uid, found.c, found.m, exam ? { id: exam.id, minutes: exam.time_limit_minutes } : null);
+    const store = this.attempts(found.uid, found.c, found.m);
     const id = `mock-${found.m.n}`;
     const now = this.now();
     try {
@@ -859,22 +888,17 @@ class HostedStore implements CourseStore {
     }
   }
 
-  // ---------- routes: files and uploads ----------
-
   async file(course: string, rawN: string, name: string): Promise<Response> {
+    const uid = await this.routeUser();
+    if (uid instanceof Response) return uid;
     const upload = name.startsWith("upload-") ? name.slice("upload-".length) : null;
     const rule = upload === null && Object.hasOwn(MOCK_FILES, name) ? MOCK_FILES[name] : undefined;
     if (upload === null ? !rule : !SERVER_NAME.test(upload)) return failure("No such file.", 404);
-    const found = await this.ownedMock(course, rawN);
+    const found = await this.routeMock(course, rawN);
     if (found instanceof Response) return found;
     const { c, m } = found;
     if (upload !== null) {
-      let entry: UploadEntry | undefined;
-      try {
-        entry = (await this.uploads(c, m)).entries.find((u) => u.file === upload);
-      } catch {
-        entry = undefined;
-      }
+      const entry = (await this.uploads(uid, c, m)).entries.find((u) => u.file === upload);
       const bytes = entry ? await c.files.bytes(m.dir + "uploads/" + entry.file) : null;
       if (!entry || !bytes) return failure("No such file.", 404);
       return new Response(new Uint8Array(bytes), {
@@ -888,10 +912,9 @@ class HostedStore implements CourseStore {
     return mockFileResponse(bytes, name, m.n);
   }
 
+  /** One photo: a single Storage write under a server-made name that never replaces an existing object. */
   async upload(request: Request, course: string, rawN: string): Promise<Response> {
-    const refused = untrustedUpload(request);
-    if (refused) return refused;
-    const found = await this.ownedMock(course, rawN);
+    const found = await this.routeMock(course, rawN, untrustedUpload(request));
     if (found instanceof Response) return found;
     const { uid, c, m } = found;
     const declared = request.headers.get("content-length");
@@ -915,49 +938,35 @@ class HostedStore implements CourseStore {
     if (problem) return failure(problem, 415);
 
     const now = this.now();
-    const attempt = await this.attempt(uid, c, m);
-    const minutes_late = attempt ? stampUpload(attempt, now).minutes_late : null;
     try {
-      const saved = await withLock(c.files.prefix + m.dir, async () => {
-        const { entries } = await this.uploads(c, m);
-        // The name is made here, never from the browser's file name; an existing object is never replaced.
-        for (let i = 0; i < 10_000; i++) {
-          const name = `${now.getTime()}-${i}.${type}`;
-          if ((await c.files.put(m.dir + "uploads/" + name, bytes, MIME[type], false)) === "exists") continue;
-          const entry: UploadEntry = { file: name, type, size: bytes.length, uploaded_at: now.toISOString(), minutes_late };
-          const all = [...entries, entry];
-          await c.files.put(m.dir + "uploads/index.json", new TextEncoder().encode(JSON.stringify({ uploads: all }, null, 2) + "\n"), "application/json", true);
-          return { entry, all };
-        }
-        throw new Error("Too many uploads at once. Try again.");
-      });
-      return json({ upload: { file: saved.entry.file, minutes_late }, checklist: await this.checklist(c, m, saved.all) }, 200);
+      let saved: string | null = null;
+      for (let i = 0; i < 10_000 && saved === null; i++) {
+        const name = `${now.getTime()}-${i}.${type}`;
+        if ((await c.files.put(m.dir + "uploads/" + name, bytes, MIME[type], false)) === "saved") saved = name;
+      }
+      if (saved === null) throw new Error("Too many uploads at once. Try again.");
+      const uploads = await this.uploads(uid, c, m);
+      const entry = uploads.entries.find((u) => u.file === saved);
+      return json({ upload: { file: saved, minutes_late: entry?.minutes_late ?? null }, checklist: await this.checklist(c, m, uploads.entries) }, 200);
     } catch (e) {
       return failure(`The photo could not be saved: ${message(e)}`, 500);
     }
   }
 
+  /** Removes one photo: a single Storage delete of a listed, server-named object. */
   async removeUpload(request: Request, course: string, rawN: string): Promise<Response> {
-    const refused = untrustedPost(request);
-    if (refused) return refused;
-    const found = await this.ownedMock(course, rawN);
+    const found = await this.routeMock(course, rawN, untrustedPost(request));
     if (found instanceof Response) return found;
-    const { c, m } = found;
+    const { uid, c, m } = found;
     const body = await readJsonBody(request, RemoveOptions);
     if ("error" in body) return failure(body.error, 400);
     const name = body.data.file;
     if (!SERVER_NAME.test(name)) return failure("No such photo.", 400);
     try {
-      const left = await withLock(c.files.prefix + m.dir, async () => {
-        const { entries } = await this.uploads(c, m);
-        if (!entries.some((u) => u.file === name)) return null;
-        const rest = entries.filter((u) => u.file !== name);
-        await c.files.put(m.dir + "uploads/index.json", new TextEncoder().encode(JSON.stringify({ uploads: rest }, null, 2) + "\n"), "application/json", true);
-        await c.files.remove(m.dir + "uploads/" + name);
-        return rest;
-      });
-      if (left === null) return failure("No such photo.", 404);
-      return json({ checklist: await this.checklist(c, m, left) }, 200);
+      const before = await this.uploads(uid, c, m);
+      if (!before.entries.some((u) => u.file === name)) return failure("No such photo.", 404);
+      await c.files.remove(m.dir + "uploads/" + name);
+      return json({ checklist: await this.checklist(c, m, before.entries.filter((u) => u.file !== name)) }, 200);
     } catch (e) {
       return failure(`The photo could not be removed: ${message(e)}`, 500);
     }
