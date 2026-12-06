@@ -56,7 +56,7 @@ function fakeAuth(calls: Call[], opts: { otpError?: AuthError; oauthUrl?: string
       async getUser() {
         calls.push(["getUser"]);
         const s = await session();
-        if (s.claims) return { data: { user: { id: s.claims.sub, email: s.claims.email } }, error: null };
+        if (s.claims) return { data: { user: { id: s.claims.sub, email: s.claims.email, email_confirmed_at: "2026-12-01T00:00:00Z" } }, error: null };
         return { data: { user: null }, error: s.error ?? { name: "AuthSessionMissingError", status: 400, message: "Auth session missing!" } };
       },
       async signInWithOtp(credentials) {

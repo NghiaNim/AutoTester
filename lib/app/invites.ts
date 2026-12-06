@@ -11,6 +11,23 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 type Env = Record<string, string | undefined>;
 
+/** Largest per-user cap override an invite may set, in USD (also a check in 0002_invites.sql). */
+export const MAX_CAP_USD = 500;
+/** A refused sign-in's account is deleted only when it is this new (and holds no courses or jobs). */
+const FRESH_ACCOUNT_MS = 10 * 60 * 1000;
+
+/** The part of a Supabase Auth user these checks read. */
+export type AuthUser = { id?: string; email?: string | null; email_confirmed_at?: string | null };
+
+/**
+ * The user's email when Supabase has confirmed it, else null. Admin, invite and cap decisions all key off the email, so
+ * an unconfirmed address (one nobody has proved they own) never counts.
+ */
+export function verifiedEmail(user: AuthUser | null | undefined): string | null {
+  if (!user?.email || !user.email_confirmed_at) return null;
+  return user.email;
+}
+
 export type Invite = { email: string; note: string | null; capUsd: number | null; invitedBy: string | null; createdAt: string };
 export type SignedUpUser = { id: string; email: string; createdAt: string; lastSignInAt: string | null; spentUsd: number };
 
@@ -58,6 +75,14 @@ export function inviteOnly(env: Env): boolean {
   return env.SIGNUPS?.trim().toLowerCase() !== "open";
 }
 
+/** Which env list lets this address in regardless of the invites table: "admin", "allowed" (ALLOWED_EMAILS) or null. */
+export function grantedBy(env: Env, email: string | null | undefined): "admin" | "allowed" | null {
+  const wanted = email?.trim().toLowerCase();
+  if (!wanted) return null;
+  if (isAdmin(env, wanted)) return "admin";
+  return list(env.ALLOWED_EMAILS).includes(wanted) ? "allowed" : null;
+}
+
 /** Allowed by the env alone: SIGNUPS=open, an admin, or ALLOWED_EMAILS. */
 export function envAllowed(env: Env, email: string | null | undefined): boolean {
   if (!inviteOnly(env)) return true;
@@ -85,7 +110,8 @@ const fail = (what: string, error: { message: string } | null) => {
 type Row = Record<string, unknown>;
 const USERS_PAGE = 1000;
 
-export function supabaseInviteBook(db: SupabaseClient): InviteBook {
+export function supabaseInviteBook(db: SupabaseClient, opts: { now?: () => Date } = {}): InviteBook {
+  const now = opts.now ?? (() => new Date());
   return {
     async invited(email) {
       const { data, error } = await db.from("invites").select("email_lower").eq("email_lower", email).maybeSingle();
@@ -134,6 +160,11 @@ export function supabaseInviteBook(db: SupabaseClient): InviteBook {
       return out.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     },
     async dropIfUnused(uid) {
+      // Only an account made moments ago (by the refused sign-in itself); never an older one, even if it is empty.
+      const found = await db.auth.admin.getUserById(uid);
+      fail("Could not read the account", found.error);
+      const created = Date.parse(found.data?.user?.created_at ?? "");
+      if (!Number.isFinite(created) || now().getTime() - created > FRESH_ACCOUNT_MS) return false;
       for (const table of ["courses", "jobs"]) {
         const { data, error } = await db.from(table).select("id").eq("user_id", uid).limit(1);
         fail(`Could not check ${table}`, error);
@@ -149,12 +180,17 @@ export function supabaseInviteBook(db: SupabaseClient): InviteBook {
   };
 }
 
+/** PostgREST's "function not found" (PGRST202) and Postgres's undefined_function (42883). */
+const MISSING_FUNCTION = new Set(["PGRST202", "42883"]);
+
 /** A user's invite cap override (invite_cap_for_user, service role): a positive number, or null when none is set. */
 export async function inviteCap(db: Pick<SupabaseClient, "rpc">, uid: string): Promise<number | null> {
   const { data, error } = await db.rpc("invite_cap_for_user", { u: uid });
+  // 0002 not applied yet: no override, so paid steps keep the default cap instead of failing.
+  if (error && MISSING_FUNCTION.has((error as { code?: string }).code ?? "")) return null;
   fail("Could not read the invite's spend cap", error);
   const n = data === null || data === undefined ? NaN : Number(data);
-  return Number.isFinite(n) && n > 0 ? n : null;
+  return Number.isFinite(n) && n > 0 ? Math.min(n, MAX_CAP_USD) : null;
 }
 
 /** The service client from the env; null when SUPABASE_KEY is not set. */

@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { LOGIN_PATH, isHosted, loginPath, safeNext, sessionClaims, supabaseAuth } from "@/lib/app/auth";
+import { LOGIN_PATH, isHosted, loginPath, safeNext, sessionClaims, signedOutError, supabaseAuth } from "@/lib/app/auth";
 import type { CookieToSet, MakeAuth } from "@/lib/app/auth";
-import { envInviteBook, inviteOnly, isAdmin, mayUse } from "@/lib/app/invites";
+import { envInviteBook, inviteOnly, isAdmin, mayUse, verifiedEmail } from "@/lib/app/invites";
 import type { OpenBook } from "@/lib/app/invites";
 
 type Env = Record<string, string | undefined>;
@@ -49,13 +49,29 @@ export async function authProxy(request: NextRequest, deps: { env?: Env; makeAut
       Object.assign(headers, extra);
     },
   });
-  const { state, email } = await sessionClaims(auth);
+  let { state } = await sessionClaims(auth);
 
   const { pathname, search } = request.nextUrl;
   const api = pathname.startsWith("/api/") || pathname === "/api";
+  const checkAccess = inviteOnly(env) && !(pathname === "/auth" || pathname.startsWith("/auth/"));
   let response: NextResponse;
   let may: "yes" | "no" | "check" = "yes";
-  if (state === "in" && inviteOnly(env) && !(pathname === "/auth" || pathname.startsWith("/auth/"))) {
+  // Admin and invite decisions use getUser (Auth's own record), so only a confirmed email counts.
+  let email: string | null = null;
+  if (state === "in" && (checkAccess || adminPath(pathname))) {
+    try {
+      const { data, error } = await auth.getUser();
+      if (error) {
+        if (signedOutError(error)) state = "out";
+        else may = "check";
+      } else {
+        email = verifiedEmail(data.user);
+      }
+    } catch {
+      may = "check";
+    }
+  }
+  if (state === "in" && checkAccess && may === "yes") {
     try {
       may = (await mayUse(env, email, deps.invites ?? envInviteBook(env))) ? "yes" : "no";
     } catch {

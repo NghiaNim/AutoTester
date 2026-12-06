@@ -1,6 +1,6 @@
 import { foreignPost, isHosted, redirect, requestJar, signedOutError, supabaseAuth } from "@/lib/app/auth";
 import type { MakeAuth } from "@/lib/app/auth";
-import { envInviteBook, isAdmin, normalEmail } from "@/lib/app/invites";
+import { MAX_CAP_USD, envInviteBook, grantedBy, isAdmin, normalEmail, verifiedEmail } from "@/lib/app/invites";
 import type { Invite, InviteBook, OpenBook, SignedUpUser } from "@/lib/app/invites";
 
 /**
@@ -11,8 +11,7 @@ import type { Invite, InviteBook, OpenBook, SignedUpUser } from "@/lib/app/invit
 type Env = Record<string, string | undefined>;
 
 export const ADMIN_PATH = "/admin";
-/** Largest per-user cap override an invite may set, in USD. */
-export const MAX_CAP_USD = 1000;
+export { MAX_CAP_USD };
 const MAX_NOTE = 200;
 
 export type AdminDeps = { env?: Env; makeAuth?: MakeAuth; invites?: OpenBook };
@@ -52,7 +51,8 @@ async function adminPost(request: Request, deps: AdminDeps): Promise<Response | 
   try {
     const { data, error } = await auth.getUser();
     if (error && !signedOutError(error)) return text("Your sign-in could not be checked just now. Try again in a moment.\n", 503);
-    email = data.user?.email;
+    // Only a confirmed email can be an admin.
+    email = verifiedEmail(data.user) ?? undefined;
   } catch {
     return text("Your sign-in could not be checked just now. Try again in a moment.\n", 503);
   }
@@ -94,12 +94,14 @@ export async function adminRemoveRoute(request: Request, deps: AdminDeps = {}): 
   const { form, jar } = checked;
   const email = normalEmail(form.get("email"));
   if (!email) return redirect(`${ADMIN_PATH}?error=email`, jar);
+  const env = deps.env ?? process.env;
   try {
-    await openBook(deps.env ?? process.env, deps).remove(email);
+    await openBook(env, deps).remove(email);
   } catch (e) {
     return text(`The invite could not be removed: ${message(e)}\n`, 500);
   }
-  return redirect(`${ADMIN_PATH}?ok=removed`, jar);
+  // ADMIN_EMAILS or ALLOWED_EMAILS still lets this address in, so removing the invite does not sign them out.
+  return redirect(`${ADMIN_PATH}?ok=${grantedBy(env, email) ? "removed_env" : "removed"}`, jar);
 }
 
 export type AdminPage = {
@@ -107,6 +109,8 @@ export type AdminPage = {
   users: SignedUpUser[];
   /** The message to send someone just invited. */
   message(email: string): string;
+  /** "admin" / "allowed" when ADMIN_EMAILS / ALLOWED_EMAILS lets this address in whatever the invites say; else null. */
+  grantedBy(email: string): "admin" | "allowed" | null;
 };
 
 /** The site's origin from NEXT_PUBLIC_SITE_URL, or a placeholder when it is not set. */
@@ -127,6 +131,7 @@ export async function adminPage(env: Env, email: string | null | undefined, invi
   return {
     invites: list,
     users,
+    grantedBy: (to) => grantedBy(env, to),
     message: (to) => `You're invited to Mock Test Studio: open ${site}/login and sign in with ${to}.`,
   };
 }

@@ -5,7 +5,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { MAX_CAP_USD, adminPage } from "@/lib/app/admin";
 import { isHosted, supabaseAuth } from "@/lib/app/auth";
-import { isAdmin } from "@/lib/app/invites";
+import { isAdmin, verifiedEmail } from "@/lib/app/invites";
 
 type Search = Promise<Record<string, string | string[] | undefined>>;
 
@@ -18,7 +18,12 @@ const ERRORS: Record<string, string> = {
   email: "Enter a valid email address.",
   cap: `The spend cap must be a number above 0 and at most $${MAX_CAP_USD}.`,
 };
-const DONE: Record<string, string> = { added: "Invite saved.", removed: "Invite removed. That person is signed out on their next visit." };
+const DONE: Record<string, string> = {
+  added: "Invite saved.",
+  removed: "Invite removed. That person is signed out on their next visit.",
+  removed_env: "Invite removed. ADMIN_EMAILS or ALLOWED_EMAILS still lets that address in, so they stay signed in.",
+};
+const GRANT: Record<"admin" | "allowed", string> = { admin: "admin (ADMIN_EMAILS)", allowed: "on ALLOWED_EMAILS" };
 
 /** The signed-in email, checked with Supabase Auth (not the raw cookie); null when signed out or Auth cannot be reached. */
 async function signedInEmail(): Promise<string | null> {
@@ -26,7 +31,7 @@ async function signedInEmail(): Promise<string | null> {
   try {
     const auth = supabaseAuth()({ getAll: () => jar.getAll().map((c) => ({ name: c.name, value: c.value })), setAll: () => undefined });
     const { data } = await auth.getUser();
-    return data.user?.email ?? null;
+    return verifiedEmail(data.user);
   } catch {
     return null;
   }
@@ -118,6 +123,11 @@ async function Admin({ searchParams }: { searchParams: Search }) {
                     {i.capUsd !== null && <> · cap ${i.capUsd.toFixed(2)}</>}
                     {i.note && <> · {i.note}</>}
                   </p>
+                  {page.grantedBy(i.email) && (
+                    <p className="text-sm opacity-75">
+                      Also {GRANT[page.grantedBy(i.email)!]}: removing this invite does not sign them out.
+                    </p>
+                  )}
                 </div>
                 <form action="/api/admin/invites/remove" method="post">
                   <input type="hidden" name="email" value={i.email} />
@@ -139,7 +149,10 @@ async function Admin({ searchParams }: { searchParams: Search }) {
           <ul className="mt-2 flex flex-col divide-y divide-black/10 dark:divide-white/15">
             {page.users.map((u) => (
               <li key={u.id} className="py-2">
-                <p className="font-medium break-all">{u.email || u.id}</p>
+                <p className="font-medium break-all">
+                  {u.email || u.id}
+                  {page.grantedBy(u.email) && <span className="ml-2 text-sm font-normal opacity-75">{GRANT[page.grantedBy(u.email)!]}</span>}
+                </p>
                 <p className="text-sm opacity-75">
                   Joined {day(u.createdAt)} · last sign-in {day(u.lastSignInAt)} · spent ${u.spentUsd.toFixed(2)}
                 </p>

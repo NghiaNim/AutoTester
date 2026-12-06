@@ -4,8 +4,8 @@
 create table public.invites (
   email_lower text primary key check (email_lower = lower(email_lower) and position('@' in email_lower) > 1),
   note text,
-  -- Optional per-user lifetime spend cap that replaces USER_SPEND_CAP_USD for this address (the worker reads it).
-  cap_usd numeric check (cap_usd is null or cap_usd > 0),
+  -- Optional per-user lifetime spend cap (USD, at most 500) that replaces USER_SPEND_CAP_USD for this address.
+  cap_usd numeric check (cap_usd is null or (cap_usd > 0 and cap_usd <= 500)),
   invited_by text,
   created_at timestamptz not null default now()
 );

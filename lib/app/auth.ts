@@ -8,7 +8,7 @@
  */
 import { createServerClient, parseCookieHeader, serializeCookieHeader } from "@supabase/ssr";
 import type { CookieOptions } from "@supabase/ssr";
-import { envAllowed, envInviteBook, inviteOnly, mayUse } from "@/lib/app/invites";
+import { envAllowed, envInviteBook, inviteOnly, mayUse, verifiedEmail } from "@/lib/app/invites";
 import type { OpenBook } from "@/lib/app/invites";
 import { studyMode } from "@/lib/app/store/types";
 
@@ -20,7 +20,7 @@ type Res = { error: AuthError | null };
 /** The part of `supabase.auth` the app uses. The real client fits it; tests pass a fake. */
 export type AuthApi = {
   getClaims(): Promise<{ data: { claims: { sub?: string; email?: string } } | null; error: AuthError | null }>;
-  getUser(): Promise<{ data: { user: { id: string; email?: string } | null }; error: AuthError | null }>;
+  getUser(): Promise<{ data: { user: { id: string; email?: string; email_confirmed_at?: string | null } | null }; error: AuthError | null }>;
   signInWithOtp(credentials: { email: string; options: { emailRedirectTo: string } }): Promise<Res>;
   signInWithOAuth(credentials: { provider: "google"; options: { redirectTo: string } }): Promise<{ data: { url: string | null }; error: AuthError | null }>;
   exchangeCodeForSession(code: string): Promise<Res>;
@@ -249,11 +249,19 @@ export async function callbackRoute(request: Request, deps: AuthDeps = {}): Prom
   // Invite-only: Google, or a link sent before an invite was removed, can still make a session; end it here for anyone not
   // invited, and delete an account Google just made for them if it holds nothing.
   if (inviteOnly(env)) {
-    const { data } = await auth.getUser();
-    const may = await access(env, data.user?.email, deps);
+    let user: { id: string; email?: string; email_confirmed_at?: string | null } | null = null;
+    let may: "yes" | "no" | "check";
+    try {
+      const { data, error } = await auth.getUser();
+      user = data.user;
+      // Auth could not say who this is: try again later, rather than telling an invited user they are not invited.
+      may = error ? "check" : await access(env, verifiedEmail(user), deps);
+    } catch {
+      may = "check";
+    }
     if (may !== "yes") {
       await auth.signOut({ scope: "local" });
-      const uid = data.user?.id;
+      const uid = user?.id;
       if (may === "no" && uid) {
         try {
           await (deps.invites ?? envInviteBook(env))()?.dropIfUnused(uid);
