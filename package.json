@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "app": "tsx server.ts",
+    "worker": "tsx worker/index.ts",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

@@ -26,12 +26,21 @@ export function chromePath(): string | null {
 }
 
 /**
+ * Chrome's flags. `CHROME_NO_SANDBOX=1` drops Chrome's own sandbox, which cannot start inside a container under the
+ * default seccomp profile; only the worker's image sets it (the container is its isolation). Local runs keep the sandbox.
+ */
+export function chromeArgs(env: Record<string, string | undefined> = process.env): string[] {
+  const args = ["--no-first-run", "--no-default-browser-check", "--disable-extensions"];
+  return env.CHROME_NO_SANDBOX?.trim() === "1" ? [...args, "--no-sandbox"] : args;
+}
+
+/**
  * Starts headless Chrome. Chrome's start-up occasionally stalls on a busy Mac (about one launch in fifty
  * never prints its WebSocket URL, even on an idle machine); a second attempt then succeeds in about a second.
  * Only the start-up is retried, never the work done with the browser, so a real rendering failure still surfaces.
  */
 async function launchChrome(executablePath: string): Promise<Browser> {
-  const options = { executablePath, headless: true, timeout: 20_000, args: ["--no-first-run", "--no-default-browser-check", "--disable-extensions"] };
+  const options = { executablePath, headless: true, timeout: 20_000, args: chromeArgs() };
   try {
     return await puppeteer.launch(options);
   } catch {
