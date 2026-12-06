@@ -1,11 +1,18 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { UPLOAD_HEADER } from "@/lib/app/actions";
 import {
+  COURSE_FULL,
   COURSE_LIMIT_BYTES,
   COURSE_MIME,
   CONFIRM_DELETE,
+  FILE_TOO_BIG,
+  KindSchema,
+  TYPES,
+  checkCourseBytes,
+  declaredCourseType,
+  originalNameProblem,
   DeleteOptions,
   FILE_LIMIT_BYTES,
   JOB_RUNNING,
@@ -15,9 +22,7 @@ import {
   displayName,
   kindsOf,
   prepProblem,
-  readUpload,
   serverFileName,
-  uploadShape,
 } from "@/lib/app/course-files";
 import type { CourseFilesView } from "@/lib/app/course-files";
 import type { CoursePage } from "@/lib/app/course-page";
@@ -96,6 +101,11 @@ const usd = (v: number) => `$${v.toFixed(2)}`;
 const encode = (v: unknown) => new TextEncoder().encode(JSON.stringify(v, null, 2) + "\n");
 
 type Row = Record<string, unknown>;
+/** Storage's answer for a name that is taken. */
+const exists = (error: { message: string }) => {
+  const status = String((error as { statusCode?: unknown; status?: unknown }).statusCode ?? (error as { status?: unknown }).status ?? "");
+  return status === "409" || /already exists|duplicate/i.test(error.message);
+};
 type Item = { folder: boolean; updated_at: string | null; size: number | null };
 
 /** One user's course folder in the `courses` bucket (`<user>/<course>/`), read and written with the user's own client. */
@@ -158,9 +168,23 @@ class CourseFiles {
   async put(rel: string, bytes: Uint8Array, contentType: string, upsert: boolean): Promise<"saved" | "exists"> {
     const { error } = await this.bucket().upload(this.prefix + rel, bytes, { upsert, contentType });
     if (!error) return "saved";
-    const status = String((error as { statusCode?: unknown; status?: unknown }).statusCode ?? (error as { status?: unknown }).status ?? "");
-    if (!upsert && (status === "409" || /already exists|duplicate/i.test(error.message))) return "exists";
+    if (!upsert && exists(error)) return "exists";
     throw new Error(error.message);
+  }
+
+  /** Moves one object of this folder to `to` (a full object name); Storage never moves onto an existing object ("exists"). */
+  async moveTo(rel: string, to: string): Promise<"saved" | "exists"> {
+    const { error } = await this.bucket().move(this.prefix + rel, to);
+    if (!error) return "saved";
+    if (exists(error)) return "exists";
+    throw new Error(error.message);
+  }
+
+  /** A signed URL the browser PUTs one object to, without a session (Storage: valid 2 hours, never replaces an object). */
+  async signUpload(rel: string): Promise<string> {
+    const { data, error } = await this.bucket().createSignedUploadUrl(this.prefix + rel);
+    if (error || !data) throw new Error(`The upload could not be prepared: ${error?.message ?? "no URL came back"}`);
+    return data.signedUrl;
   }
 
   async remove(rel: string): Promise<void> {
@@ -184,6 +208,29 @@ const StartOptions = z.object({ factor: z.union([z.literal(1), z.literal(1.25), 
 const PrepOptions = z.object({}).strict();
 /** The worker's limits for an exam job (worker/run-job.ts), checked here so a bad request never becomes a failed job. */
 const MockOptions = z.object({ questions: z.number().int().min(1).max(200).optional(), minutes: z.number().int().positive().max(600).optional() }).strict();
+/**
+ * Browser uploads go straight to Storage (a Vercel function takes at most ~4.5 MB per request), in three steps:
+ * sign (the server checks the request and picks the object name), the browser's PUT, finish (the server checks the stored
+ * object itself, then moves it into place, or deletes it). Until finished, an upload lives at
+ * `<uid>/pending/<course>/<upload id>/<leaf>`: outside the course folder, so it is never listed as a course file or a
+ * photo, and the worker (which mirrors only `<uid>/<course>/`) never sees it.
+ */
+const PENDING_TTL_MS = 3 * 60 * 60 * 1000;
+const MAX_PENDING = 10;
+const MAX_COURSES = 50;
+/** A pending course file: the server-made name, its type as declared at sign (finish keeps the type the bytes have). */
+const FILE_LEAF = /^(exam|lecture)-[a-z0-9-]+\.(pdf|docx|pptx|png|jpg)$/;
+/** A pending answer photo for mock n. */
+const PHOTO_LEAF = /^photo-(\d{1,4})\.(jpg|png|heic)$/;
+const SignFileOptions = z.object({ name: z.string().max(1000), size: z.number().int().nonnegative(), kind: KindSchema }).strict();
+const SignPhotoOptions = z.object({ name: z.string().max(1000).optional(), size: z.number().int().nonnegative(), type: z.string().max(200).optional() }).strict();
+const FinishOptions = z.object({ id: z.string().max(100) }).strict();
+const PHOTO_TYPES: Record<string, Ext> = { "image/jpeg": "jpg", "image/jpg": "jpg", "image/png": "png", "image/heic": "heic", "image/heif": "heic", "application/pdf": "pdf" };
+const PHOTO_EXT: Record<string, Ext> = { jpg: "jpg", jpeg: "jpg", png: "png", heic: "heic", heif: "heic", pdf: "pdf" };
+const MOVED = "Uploads now go straight to storage. Reload the page and try again.";
+const PHOTO_TOO_BIG = "That file is over 25 MB. Upload a smaller photo.";
+const NO_UPLOAD = "No such upload. Add the file again.";
+
 /** A server-made upload name: `<ms timestamp>-<index>.<type>` (SERVER_NAME), with its parts. */
 const NAME_PARTS = /^(\d{13})-(\d{1,4})\.(jpg|png|heic|pdf)$/;
 
@@ -303,14 +350,6 @@ function untrustedPost(request: Request): Response | null {
   const foreign = crossSite(request);
   if (foreign) return foreign;
   if (!/^application\/json\b/i.test(request.headers.get("content-type") ?? "")) return failure("Send the options as JSON.", 415);
-  return null;
-}
-
-function untrustedUpload(request: Request): Response | null {
-  const foreign = crossSite(request);
-  if (foreign) return foreign;
-  if (request.headers.get(UPLOAD_HEADER) !== "1") return failure("Upload photos from the app's own page.", 403);
-  if (!/^multipart\/form-data\b/i.test(request.headers.get("content-type") ?? "")) return failure("Send the photo as a file upload.", 415);
   return null;
 }
 
@@ -782,16 +821,20 @@ class HostedStore implements CourseStore {
     const options = await readJsonBody(request, PrepOptions);
     if ("error" in options) return failure(options.error, 400);
     // Without a course.json, prep discovers the files by name; refuse before the paid job when it would find too few.
+    // It also redoes every output then: course.json is missing on a new course, or because the files changed (a change
+    // drops it), so outputs a partial earlier run left were made from other files.
+    let redo: boolean;
     try {
       const top = await found.c.files.list("");
-      if (!isFile(top, "course.json")) {
+      redo = !isFile(top, "course.json");
+      if (redo) {
         const problem = prepProblem([...top].filter(([, item]) => !item.folder).map(([name]) => name));
         if (problem) return failure(problem, 422);
       }
     } catch (e) {
       return failure(message(e), 500);
     }
-    return this.startJob(found.uid, found.c, "prep", {});
+    return this.startJob(found.uid, found.c, "prep", redo ? { redo: true } : {});
   }
 
   // ---------- the course itself: create, rename, delete, and its files ----------
@@ -846,6 +889,9 @@ class HostedStore implements CourseStore {
     if ("error" in body) return failure(body.error, 400);
     const named = displayName(body.data.name);
     if ("error" in named) return failure(named.error, 400);
+    const mine = await this.ctx.userDb().from("courses").select("id").eq("user_id", uid);
+    if (mine.error) return failure(`Could not count your courses: ${mine.error.message}`, 500);
+    if (((mine.data as Row[] | null) ?? []).length >= MAX_COURSES) return failure(`You have ${MAX_COURSES} courses, the most allowed. Delete one first.`, 409);
     const { data, error } = await this.ctx.userDb().from("courses").insert({ user_id: uid, name: named.name }).select("id").single();
     if (error || !data) return failure(`The course could not be made: ${error?.message ?? "no row came back"}`, 500);
     return json({ id: String((data as Row).id), name: named.name }, 201);
@@ -879,6 +925,10 @@ class HostedStore implements CourseStore {
     try {
       if (await this.activeJob(this.ctx.userDb(), uid, c)) return failure(BUSY, 409);
       await c.files.removeMany((await c.files.walk()).filter(insideCourse));
+      const pending = this.pending(uid, c);
+      await pending.removeMany((await pending.walk()).filter(insideCourse));
+      // A job started while the files were going: keep the row, so the user sees the job and deletes again after it.
+      if (await this.activeJob(this.ctx.userDb(), uid, c)) return failure(BUSY, 409);
       const { error } = await this.ctx.userDb().from("courses").delete().eq("id", c.id).eq("user_id", uid);
       if (error) throw new Error(error.message);
     } catch (e) {
@@ -887,33 +937,190 @@ class HostedStore implements CourseStore {
     return json({ deleted: true }, 200);
   }
 
-  /** One past exam or lecture file, under a server-made name that never replaces an existing object. */
-  async addFile(request: Request, course: string): Promise<Response> {
-    const found = await this.routeCourse(course, crossSite(request) ?? uploadShape(request));
+  /** Hosted course files are added in three steps (signFile, the browser's PUT, finishFile); this multipart route is not used. */
+  async addFile(): Promise<Response> {
+    return failure(MOVED, 410);
+  }
+
+  // ---------- uploads straight to Storage: sign, the browser's PUT, finish ----------
+
+  private pending(uid: string, c: Course): CourseFiles {
+    return new CourseFiles(this.ctx.userDb(), `${uid}/pending/${c.id}/`);
+  }
+
+  /** Clears uploads signed over 3 hours ago and never finished, then refuses when too many are still open. */
+  private async pendingRoom(p: CourseFiles): Promise<Response | null> {
+    const now = this.now().getTime();
+    let open = 0;
+    for (const [id, item] of await p.list("")) {
+      if (!item.folder) {
+        await p.remove(id);
+        continue;
+      }
+      const inside = await p.list(`${id}/`);
+      const fresh = [...inside.values()].some((i) => now - time(i.updated_at) < PENDING_TTL_MS);
+      if (fresh) open++;
+      else await p.removeMany([...inside.keys()].map((name) => `${id}/${name}`).filter(insideCourse));
+    }
+    return open >= MAX_PENDING ? failure("Too many uploads are unfinished. Wait for them to finish, or reload the page.", 429) : null;
+  }
+
+  /** The one object a finished PUT left for upload `id`, if the browser uploaded it. */
+  private async pendingObject(p: CourseFiles, id: string): Promise<{ rel: string; leaf: string; size: number } | null> {
+    if (!UUID.test(id)) return null;
+    const objects = [...(await p.list(`${id}/`))].filter(([, item]) => !item.folder);
+    if (objects.length !== 1) return null;
+    const [leaf, item] = objects[0];
+    return { rel: `${id}/${leaf}`, leaf, size: item.size ?? 0 };
+  }
+
+  /** Step 1 for a course file: checks name, kind, declared type and size against the course, then signs a server-chosen path. */
+  async signFile(request: Request, course: string): Promise<Response> {
+    const found = await this.routeCourse(course, untrustedPost(request));
     if (found instanceof Response) return found;
     const { uid, c } = found;
-    let own: Awaited<ReturnType<HostedStore["ownFiles"]>>;
+    const body = await readJsonBody(request, SignFileOptions);
+    if ("error" in body) return failure(body.error, 400);
+    const { name, size, kind } = body.data;
+    const bad = originalNameProblem(name);
+    if (bad) return failure(bad, 400);
+    const type = declaredCourseType(name);
+    if (!type) return failure(TYPES, 415);
+    if (size === 0) return failure("That file is empty.", 400);
+    if (size > FILE_LIMIT_BYTES) return failure(FILE_TOO_BIG, 413);
     try {
       const locked = await this.filesLock(uid, c);
       if (locked) return failure(locked, 409);
-      own = await this.ownFiles(c);
+      const own = await this.ownFiles(c);
+      if (own.files.reduce((t, f) => t + f.size, 0) + size > COURSE_LIMIT_BYTES) return failure(COURSE_FULL, 413);
+      const p = this.pending(uid, c);
+      const full = await this.pendingRoom(p);
+      if (full) return full;
+      const id = randomUUID();
+      const url = await p.signUpload(`${id}/${serverFileName(kind, name, type, 1)}`);
+      return json({ id, url, content_type: COURSE_MIME[type] }, 200);
     } catch (e) {
       return failure(message(e), 500);
     }
-    const upload = await readUpload(request, COURSE_LIMIT_BYTES - own.files.reduce((t, f) => t + f.size, 0));
-    if (upload instanceof Response) return upload;
+  }
+
+  /**
+   * Step 3 for a course file: everything is checked again from the stored object (its real size, its bytes, the course's
+   * stored total), then it moves into the course folder under its server-made name (with the type its bytes have).
+   * A bad object is deleted.
+   */
+  async finishFile(request: Request, course: string): Promise<Response> {
+    const found = await this.routeCourse(course, untrustedPost(request));
+    if (found instanceof Response) return found;
+    const { uid, c } = found;
+    const body = await readJsonBody(request, FinishOptions);
+    if ("error" in body) return failure(body.error, 400);
+    const p = this.pending(uid, c);
     try {
+      const obj = await this.pendingObject(p, body.data.id);
+      if (!obj) return failure(NO_UPLOAD, 404);
+      const drop = async (res: Response) => {
+        await p.remove(obj.rel).catch(() => {});
+        return res;
+      };
+      const leaf = FILE_LEAF.exec(obj.leaf);
+      if (!leaf) return drop(failure(NO_UPLOAD, 404));
+      const locked = await this.filesLock(uid, c);
+      if (locked) return drop(failure(locked, 409));
+      if (obj.size > FILE_LIMIT_BYTES) return drop(failure(FILE_TOO_BIG, 413));
+      const own = await this.ownFiles(c);
+      if (own.files.reduce((t, f) => t + f.size, 0) + obj.size > COURSE_LIMIT_BYTES) return drop(failure(COURSE_FULL, 413));
+      const bytes = await p.bytes(obj.rel);
+      if (!bytes) return failure(NO_UPLOAD, 404);
+      if (bytes.length > FILE_LIMIT_BYTES) return drop(failure(FILE_TOO_BIG, 413));
+      if (own.files.reduce((t, f) => t + f.size, 0) + bytes.length > COURSE_LIMIT_BYTES) return drop(failure(COURSE_FULL, 413));
+      const type = await checkCourseBytes(bytes);
+      if (type instanceof Response) return drop(type);
+      const base = obj.leaf.replace(/\.[a-z]+$/, `.${type}`);
       for (let n = 1; n < 1000; n++) {
-        const name = serverFileName(upload.kind, upload.original, upload.type, n);
-        if ((await c.files.put(name, upload.bytes, COURSE_MIME[upload.type], false)) === "saved") {
+        const name = n === 1 ? base : base.replace(/\.([a-z]+)$/, `-${n}.$1`);
+        if ((await p.moveTo(obj.rel, c.files.prefix + name)) === "saved") {
           await this.forgetDiscovery(c, own.courseJson);
           return json({ file: name }, 200);
         }
       }
+      return drop(failure("Too many files have that name. Rename the file and add it again.", 409));
     } catch (e) {
       return failure(`The file could not be saved: ${message(e)}`, 500);
     }
-    return failure("Too many files have that name. Rename the file and add it again.", 409);
+  }
+
+  /** Step 1 for an answer photo: checks the declared type and size, then signs a server-chosen path. */
+  async signUpload(request: Request, course: string, rawN: string): Promise<Response> {
+    const found = await this.routeMock(course, rawN, untrustedPost(request));
+    if (found instanceof Response) return found;
+    const { uid, c, m } = found;
+    const body = await readJsonBody(request, SignPhotoOptions);
+    if ("error" in body) return failure(body.error, 400);
+    const { size, name } = body.data;
+    if (size === 0) return failure("That file is empty.", 400);
+    if (size > UPLOAD_LIMIT_BYTES) return failure(PHOTO_TOO_BIG, 413);
+    const mime = body.data.type?.toLowerCase().split(";")[0].trim() ?? "";
+    const ext = /\.([a-z0-9]+)$/i.exec(name ?? "")?.[1]?.toLowerCase() ?? "";
+    const type = (Object.hasOwn(PHOTO_TYPES, mime) ? PHOTO_TYPES[mime] : undefined) ?? (Object.hasOwn(PHOTO_EXT, ext) ? PHOTO_EXT[ext] : undefined);
+    if (type === "pdf") return failure(PDF_REFUSED, 415);
+    if (!type) return failure("Upload a photo (JPEG, PNG or HEIC).", 415);
+    try {
+      const p = this.pending(uid, c);
+      const full = await this.pendingRoom(p);
+      if (full) return full;
+      const id = randomUUID();
+      const url = await p.signUpload(`${id}/photo-${m.n}.${type}`);
+      return json({ id, url, content_type: MIME[type] }, 200);
+    } catch (e) {
+      return failure(message(e), 500);
+    }
+  }
+
+  /**
+   * Step 3 for an answer photo: the stored object's real size and bytes are checked (it must be a photo that opens), then
+   * it moves to `uploads/` under a server-made name stamped now, so its lateness counts from when it arrived. A bad
+   * object is deleted.
+   */
+  async finishUpload(request: Request, course: string, rawN: string): Promise<Response> {
+    const found = await this.routeMock(course, rawN, untrustedPost(request));
+    if (found instanceof Response) return found;
+    const { uid, c, m } = found;
+    const body = await readJsonBody(request, FinishOptions);
+    if ("error" in body) return failure(body.error, 400);
+    const p = this.pending(uid, c);
+    try {
+      const obj = await this.pendingObject(p, body.data.id);
+      if (!obj) return failure(NO_UPLOAD, 404);
+      const drop = async (res: Response) => {
+        await p.remove(obj.rel).catch(() => {});
+        return res;
+      };
+      const leaf = PHOTO_LEAF.exec(obj.leaf);
+      if (!leaf || Number(leaf[1]) !== m.n) return failure(NO_UPLOAD, 404);
+      if (obj.size > UPLOAD_LIMIT_BYTES) return drop(failure(PHOTO_TOO_BIG, 413));
+      const bytes = await p.bytes(obj.rel);
+      if (!bytes) return failure(NO_UPLOAD, 404);
+      if (bytes.length === 0) return drop(failure("That file is empty.", 400));
+      if (bytes.length > UPLOAD_LIMIT_BYTES) return drop(failure(PHOTO_TOO_BIG, 413));
+      const type = sniffType(bytes);
+      if (type === "pdf") return drop(failure(PDF_REFUSED, 415));
+      if (!type) return drop(failure("Upload a photo (JPEG, PNG or HEIC).", 415));
+      const problem = await decodeProblem(bytes, type);
+      if (problem) return drop(failure(problem, 415));
+      const now = this.now();
+      let saved: string | null = null;
+      for (let i = 0; i < 10_000 && saved === null; i++) {
+        const name = `${now.getTime()}-${i}.${type}`;
+        if ((await p.moveTo(obj.rel, c.files.prefix + m.dir + "uploads/" + name)) === "saved") saved = name;
+      }
+      if (saved === null) return drop(failure("Too many uploads at once. Try again.", 409));
+      const uploads = await this.uploads(uid, c, m);
+      const entry = uploads.entries.find((u) => u.file === saved);
+      return json({ upload: { file: saved, minutes_late: entry?.minutes_late ?? null }, checklist: await this.checklist(c, m, uploads.entries) }, 200);
+    } catch (e) {
+      return failure(`The photo could not be saved: ${message(e)}`, 500);
+    }
   }
 
   /** Removes one listed file of the course (a single Storage delete). */
@@ -1104,45 +1311,9 @@ class HostedStore implements CourseStore {
     return mockFileResponse(bytes, name, m.n);
   }
 
-  /** One photo: a single Storage write under a server-made name that never replaces an existing object. */
-  async upload(request: Request, course: string, rawN: string): Promise<Response> {
-    const found = await this.routeMock(course, rawN, untrustedUpload(request));
-    if (found instanceof Response) return found;
-    const { uid, c, m } = found;
-    const declared = request.headers.get("content-length");
-    if (declared === null || !/^\d+$/.test(declared.trim())) return failure("Send the photo with its size (content-length).", 411);
-    if (Number(declared) > UPLOAD_LIMIT_BYTES + 1024 * 1024) return failure("That file is over 25 MB. Upload a smaller photo.", 413);
-    let form: FormData;
-    try {
-      form = await request.formData();
-    } catch {
-      return failure("The upload could not be read. Try again.", 400);
-    }
-    const file = form.get("file");
-    if (file === null || typeof file === "string") return failure("No file was sent.", 400);
-    if (file.size === 0) return failure("That file is empty.", 400);
-    if (file.size > UPLOAD_LIMIT_BYTES) return failure("That file is over 25 MB. Upload a smaller photo.", 413);
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const type = sniffType(bytes);
-    if (type === "pdf") return failure(PDF_REFUSED, 415);
-    if (!type) return failure("Upload a photo (JPEG, PNG or HEIC).", 415);
-    const problem = await decodeProblem(bytes, type);
-    if (problem) return failure(problem, 415);
-
-    const now = this.now();
-    try {
-      let saved: string | null = null;
-      for (let i = 0; i < 10_000 && saved === null; i++) {
-        const name = `${now.getTime()}-${i}.${type}`;
-        if ((await c.files.put(m.dir + "uploads/" + name, bytes, MIME[type], false)) === "saved") saved = name;
-      }
-      if (saved === null) throw new Error("Too many uploads at once. Try again.");
-      const uploads = await this.uploads(uid, c, m);
-      const entry = uploads.entries.find((u) => u.file === saved);
-      return json({ upload: { file: saved, minutes_late: entry?.minutes_late ?? null }, checklist: await this.checklist(c, m, uploads.entries) }, 200);
-    } catch (e) {
-      return failure(`The photo could not be saved: ${message(e)}`, 500);
-    }
+  /** Hosted photos are uploaded in three steps (signUpload, the browser's PUT, finishUpload); this multipart route is not used. */
+  async upload(): Promise<Response> {
+    return failure(MOVED, 410);
   }
 
   /** Removes one photo: a single Storage delete of a listed, server-named object. */

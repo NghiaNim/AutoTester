@@ -43,6 +43,14 @@ export interface CourseStore {
   addFile(request: Request, course: string): Promise<Response>;
   removeFile(request: Request, course: string): Promise<Response>;
 
+  // Routes: hosted uploads go straight to Storage (a Vercel function takes at most ~4.5 MB per request). Sign (JSON) answers
+  // `{ id, url, content_type }`: the browser PUTs the file to `url` with that content type, then calls finish with `{ id }`,
+  // which checks the stored object and moves it into place (or deletes it). Local mode answers 404: it uses the multipart routes.
+  signFile(request: Request, course: string): Promise<Response>;
+  finishFile(request: Request, course: string): Promise<Response>;
+  signUpload(request: Request, course: string, rawN: string): Promise<Response>;
+  finishUpload(request: Request, course: string, rawN: string): Promise<Response>;
+
   // Routes: paid jobs (start, status).
   prep(request: Request, course: string): Promise<Response>;
   makeMock(request: Request, course: string): Promise<Response>;

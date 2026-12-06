@@ -3,13 +3,17 @@ import { mkdir, mkdtemp, readdir, readFile, rm, truncate, writeFile } from "node
 import { tmpdir } from "node:os";
 import path from "node:path";
 import QRCode from "qrcode";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { jobAction, prepAction } from "@/lib/app/actions";
 import { COURSE_LIMIT_BYTES, FILE_LIMIT_BYTES, courseFolderName, serverFileName } from "@/lib/app/course-files";
 import { folderStore } from "@/lib/app/store/folder";
 import { supabaseStore } from "@/lib/app/store/supabase";
 import type { HostedContext } from "@/lib/app/store/supabase";
 import { classify } from "@/lib/study/course";
+import { prep } from "@/lib/study/commands";
+import { ok } from "@/lib/utils/result";
 import { FakeSupabase } from "./helpers/fake-supabase";
+import { COURSE_NAME, FAKE_STYLE, makeCourse, studyIo } from "./helpers/study-course";
 
 const A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -194,6 +198,31 @@ describe("local mode", () => {
   });
 });
 
+describe("local prep after changed files", () => {
+  it("a course without course.json is read again from scratch (redo), so outputs of a partial run are rebuilt", async () => {
+    (globalThis as Record<string, unknown>).__studyAppJobs = undefined;
+    const made = await makeCourse();
+    try {
+      expect((await prep(made.dir, studyIo().io, {})).error).toBeNull();
+      // A partial earlier run made style.json from the old past exams; the files then changed, which drops course.json.
+      await writeFile(path.join(made.dir, "study", "style.json"), JSON.stringify({ ...FAKE_STYLE, name: "STALE from the old exams" }));
+      await rm(path.join(made.dir, "study", "materials.json"));
+      await rm(path.join(made.dir, "course.json"));
+      const env = { root: path.dirname(made.dir), makeIo: () => ok({ deps: studyIo().io.deps, cap_usd: 4.5 }) };
+      const post = new Request("http://localhost:3000/api/c/x/prep", { method: "POST", headers: { host: "localhost:3000", "content-type": "application/json" }, body: "{}" });
+      const res = await prepAction(post, COURSE_NAME, env);
+      expect(res.status).toBe(202);
+      const { id } = (await res.json()) as { id: string };
+      await vi.waitFor(async () => expect(((await jobAction(COURSE_NAME, id, env).json()) as { status: string }).status).toBe("done"), { timeout: 30_000 });
+      const style = JSON.parse(await readFile(path.join(made.dir, "study", "style.json"), "utf8")) as { name: string };
+      expect(style.name).not.toMatch(/STALE/);
+      expect(existsSync(path.join(made.dir, "study", "materials.json"))).toBe(true);
+    } finally {
+      await made.cleanup();
+    }
+  });
+});
+
 describe("hosted mode", () => {
   let fake: FakeSupabase;
   const HOST = "study.example.com";
@@ -209,6 +238,20 @@ describe("hosted mode", () => {
     };
     return supabaseStore(ctx);
   }
+  type Signed = { status: number; id?: string; url?: string; content_type?: string; error?: string };
+  async function sign(uid: string, course: string, name: string, size: number, kind = "exam"): Promise<Signed> {
+    const res = await store(uid).signFile(post({ name, size, kind }), course);
+    return { status: res.status, ...((await res.json()) as object) };
+  }
+  /** The browser's three steps: sign, PUT straight to Storage, finish. */
+  async function add(uid: string, course: string, bytes: Uint8Array, name: string, kind = "exam") {
+    const signed = await sign(uid, course, name, bytes.length, kind);
+    if (signed.status !== 200) return { status: signed.status, error: signed.error } as Body & { status: number };
+    expect(fake.putSigned(signed.url!, bytes)).toBe(200);
+    return read(await store(uid).finishFile(post({ id: signed.id }), course));
+  }
+  const pendingNames = (uid: string) => [...fake.objects.keys()].filter((k) => k.startsWith(`${uid}/pending/`));
+  const courseNames = (uid: string, course: string) => [...fake.objects.keys()].filter((k) => k.startsWith(`${uid}/${course}/`));
 
   beforeEach(() => {
     fake = new FakeSupabase();
@@ -217,7 +260,7 @@ describe("hosted mode", () => {
     fake.put(`${B}/${CB}/exam-old.pdf`, "%PDF-b");
   });
 
-  it("creates a course row as the user", async () => {
+  it("creates a course row as the user, at most 50 per user", async () => {
     const res = await read(await store(A).createCourse(post({ name: "  Organic Chemistry  " })));
     expect(res.status).toBe(201);
     const row = fake.tables.courses.find((r) => r.id === res.id)!;
@@ -226,29 +269,101 @@ describe("hosted mode", () => {
     expect((await store(null).createCourse(post({ name: "x" }))).status).toBe(401);
     expect((await store(A).createCourse(post({ name: "   " }))).status).toBe(400);
     expect((await store(A).createCourse(post({ name: "x" }, { origin: "https://evil.example" }))).status).toBe(403);
+    for (let i = fake.tables.courses.filter((r) => r.user_id === A).length; i < 50; i++) fake.tables.courses.push({ id: `c${i}`, user_id: A, name: `c${i}` });
+    const full = await read(await store(A).createCourse(post({ name: "One more" })));
+    expect(full.status).toBe(409);
+    expect(full.error).toMatch(/50 courses/);
   });
 
-  it("uploads to <uid>/<course>/ with a server-made name; another user's course is refused", async () => {
-    const res = await read(await store(A).addFile(await filesRequest(HOST, { bytes: PDF, name: "Final 2022.pdf" }, "exam"), CA));
-    expect(res).toMatchObject({ status: 200, file: "exam-final-2022.pdf" });
+  it("signs an upload to a server-chosen pending path; the browser's file then becomes a course file under a server-made name", async () => {
+    const signed = await sign(A, CA, "Final 2022.pdf", PDF.length);
+    expect(signed.status).toBe(200);
+    expect(signed.content_type).toBe("application/pdf");
+    const path = fake.signed.get(new URL(signed.url!).searchParams.get("token")!)!;
+    expect(path).toBe(`${A}/pending/${CA}/${signed.id}/exam-final-2022.pdf`);
+    expect(signed.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(fake.putSigned(signed.url!, PDF)).toBe(200);
+    const done = await read(await store(A).finishFile(post({ id: signed.id }), CA));
+    expect(done).toMatchObject({ status: 200, file: "exam-final-2022.pdf" });
     expect(fake.objects.has(`${A}/${CA}/exam-final-2022.pdf`)).toBe(true);
-    // The same name again gets its own object; nothing is replaced.
-    const again = await read(await store(A).addFile(await filesRequest(HOST, { bytes: PDF, name: "Final 2022.pdf" }, "exam"), CA));
-    expect(again.file).toBe("exam-final-2022-2.pdf");
+    expect(pendingNames(A)).toEqual([]);
+    // The same name again gets its own object; nothing is replaced. Finishing twice finds nothing.
+    expect((await add(A, CA, PDF, "Final 2022.pdf")).file).toBe("exam-final-2022-2.pdf");
+    expect((await store(A).finishFile(post({ id: signed.id }), CA)).status).toBe(404);
+  });
 
-    const before = [...fake.objects.keys()].sort();
-    const foreign = await store(A).addFile(await filesRequest(HOST, { bytes: PDF, name: "x.pdf" }, "exam"), CB);
-    expect(foreign.status).toBe(404);
-    expect([...fake.objects.keys()].sort()).toEqual(before);
-    expect((await store(null).addFile(await filesRequest(HOST, { bytes: PDF, name: "x.pdf" }, "exam"), CA)).status).toBe(401);
-    expect((await store(A).addFile(await filesRequest(HOST, { bytes: PDF, name: "x.pdf" }, "exam", { "x-study-upload": "0" }), CA)).status).toBe(403);
-    expect((await store(A).addFile(await filesRequest(HOST, { bytes: TEXT, name: "x.txt" }, "exam"), CA)).status).toBe(415);
-    expect((await store(A).addFile(await filesRequest(HOST, { bytes: PDF, name: "a/../b.pdf" }, "exam"), CA)).status).toBe(400);
+  it("sign refuses before any upload: another user's course, no session, bad names, types and sizes", async () => {
+    expect((await sign(A, CB, "x.pdf", 10)).status).toBe(404);
+    expect((await store(null).signFile(post({ name: "x.pdf", size: 10, kind: "exam" }), CA)).status).toBe(401);
+    expect((await store(A).signFile(post({ name: "x.pdf", size: 10, kind: "exam" }, { "sec-fetch-site": "cross-site" }), CA)).status).toBe(403);
+    expect((await sign(A, CA, "a/../b.pdf", 10)).status).toBe(400);
+    expect((await sign(A, CA, "notes.txt", 10)).status).toBe(415);
+    expect((await sign(A, CA, "x.pdf", 10, "homework")).status).toBe(400);
+    expect((await sign(A, CA, "big.pdf", FILE_LIMIT_BYTES + 1)).status).toBe(413);
+    expect(fake.signed.size).toBe(0);
+  });
+
+  it("finish checks the stored object itself and deletes it when it is bad", async () => {
+    // Signed as a PDF, but the bytes are text.
+    const lie = await sign(A, CA, "notes.pdf", TEXT.length, "lecture");
+    fake.putSigned(lie.url!, TEXT);
+    const refused = await read(await store(A).finishFile(post({ id: lie.id }), CA));
+    expect(refused.status).toBe(415);
+    expect(pendingNames(A)).toEqual([]);
+    expect(courseNames(A, CA)).toEqual([]);
+
+    // Declared small, stored large: the real size from Storage decides.
+    const big = await sign(A, CA, "big.pdf", 10, "lecture");
+    const huge = new Uint8Array(FILE_LIMIT_BYTES + 10);
+    huge.set(PDF);
+    fake.putSigned(big.url!, huge);
+    expect((await store(A).finishFile(post({ id: big.id }), CA)).status).toBe(413);
+    expect(pendingNames(A)).toEqual([]);
+
+    // A Word file named .pdf is kept under its real type.
+    const word = await sign(A, CA, "week1.pdf", DOCX.length, "lecture");
+    fake.putSigned(word.url!, DOCX);
+    expect((await read(await store(A).finishFile(post({ id: word.id }), CA))).file).toBe("lecture-week1.docx");
+
+    // A broken picture.
+    const png = new Uint8Array(await QRCode.toBuffer("hello", { type: "png", width: 200 }));
+    const pic = await sign(A, CA, "board.png", 40, "lecture");
+    fake.putSigned(pic.url!, png.slice(0, 40));
+    expect((await store(A).finishFile(post({ id: pic.id }), CA)).status).toBe(415);
+    expect(pendingNames(A)).toEqual([]);
+  });
+
+  it("the course size cap counts the files actually stored", async () => {
+    fake.put(`${A}/${CA}/lecture-huge.pdf`, new Uint8Array(COURSE_LIMIT_BYTES - 5));
+    const signed = await sign(A, CA, "more.pdf", 4, "lecture");
+    expect(signed.status).toBe(200);
+    fake.putSigned(signed.url!, PDF);
+    const res = await read(await store(A).finishFile(post({ id: signed.id }), CA));
+    expect(res.status).toBe(413);
+    expect(res.error).toMatch(/300 MB/);
+    expect(pendingNames(A)).toEqual([]);
+  });
+
+  it("another user cannot finish into your course, and unfinished uploads stay hidden from the course", async () => {
+    const signed = await sign(A, CA, "Final.pdf", PDF.length);
+    fake.putSigned(signed.url!, PDF);
+    expect((await store(B).finishFile(post({ id: signed.id }), CA)).status).toBe(404);
+    expect((await store(B).finishFile(post({ id: signed.id }), CB)).status).toBe(404);
+    // Unfinished: not a course file, not under the course folder the worker mirrors.
+    expect(courseNames(A, CA)).toEqual([]);
+    expect((await store(A).courseFiles(CA))!.files).toEqual([]);
+    const prep = await read(await store(A).prep(post({}), CA));
+    expect(prep.status).toBe(422);
+    expect(pendingNames(A)).toHaveLength(1);
+  });
+
+  it("the old multipart route is not used in hosted mode", async () => {
+    expect((await store(A).addFile(await filesRequest(HOST, { bytes: PDF, name: "x.pdf" }, "exam"), CA)).status).toBe(410);
   });
 
   it("lists the course's files and removes one of them, never anyone else's", async () => {
-    await store(A).addFile(await filesRequest(HOST, { bytes: PDF, name: "Final.pdf" }, "exam"), CA);
-    await store(A).addFile(await filesRequest(HOST, { bytes: DOCX, name: "Week 1.docx" }, "lecture"), CA);
+    await add(A, CA, PDF, "Final.pdf", "exam");
+    await add(A, CA, DOCX, "Week 1.docx", "lecture");
     const view = (await store(A).courseFiles(CA))!;
     expect(view.files.map((f) => [f.name, f.kind])).toEqual([
       ["exam-final.pdf", "exam"],
@@ -263,25 +378,27 @@ describe("hosted mode", () => {
     expect(fake.objects.has(`${B}/${CB}/exam-old.pdf`)).toBe(true);
   });
 
-  it("Read my course is refused with a readable message when there is no past exam, and queues prep when there is", async () => {
-    await store(A).addFile(await filesRequest(HOST, { bytes: PDF, name: "slides.pdf" }, "lecture"), CA);
+  it("Read my course is refused with a readable message when there is no past exam, and queues prep (redo) when there is", async () => {
+    await add(A, CA, PDF, "slides.pdf", "lecture");
     const refused = await read(await store(A).prep(post({}), CA));
     expect(refused.status).toBe(422);
     expect(refused.error).toMatch(/past exam/i);
     expect(fake.tables.jobs).toHaveLength(0);
-    await store(A).addFile(await filesRequest(HOST, { bytes: PDF, name: "2023.pdf" }, "exam"), CA);
+    await add(A, CA, PDF, "2023.pdf", "exam");
     expect((await store(A).prep(post({}), CA)).status).toBe(202);
+    // No course.json: prep rediscovers the files and rebuilds what a partial run left.
+    expect(fake.tables.jobs[0]).toMatchObject({ kind: "prep", input: { redo: true } });
   });
 
   it("a change to the files drops course.json so prep reads the course again", async () => {
     fake.put(`${A}/${CA}/course.json`, "{}");
-    await store(A).addFile(await filesRequest(HOST, { bytes: PDF, name: "slides.pdf" }, "lecture"), CA);
+    await add(A, CA, PDF, "slides.pdf", "lecture");
     expect(fake.objects.has(`${A}/${CA}/course.json`)).toBe(false);
   });
 
   it("files are read-only while a job runs and once the course has been read", async () => {
     fake.tables.jobs.push({ ...fake.defaults("jobs"), user_id: A, course_id: CA, kind: "prep", status: "queued" });
-    expect((await store(A).addFile(await filesRequest(HOST, { bytes: PDF, name: "x.pdf" }, "exam"), CA)).status).toBe(409);
+    expect((await sign(A, CA, "x.pdf", 10)).status).toBe(409);
     expect((await store(A).courseFiles(CA))!.editable).toBe(false);
     fake.tables.jobs[0].status = "done";
     const { FAKE_STYLE } = await import("./helpers/study-course");
@@ -302,9 +419,11 @@ describe("hosted mode", () => {
     expect(fake.tables.courses.find((r) => r.id === CB)!.name).toBe("Biology");
   });
 
-  it("deletes the course's Storage objects then its row, only after the confirm step", async () => {
+  it("deletes the course's Storage objects (pending uploads too) then its row, only after the confirm step", async () => {
     fake.put(`${A}/${CA}/exam-a.pdf`, "%PDF-a");
     fake.put(`${A}/${CA}/study/mock-1/exam.json`, "{}");
+    const signed = await sign(A, CA, "late.pdf", PDF.length);
+    fake.putSigned(signed.url!, PDF);
     expect((await store(A).deleteCourse(post({}), CA)).status).toBe(400);
     expect(fake.tables.courses.some((r) => r.id === CA)).toBe(true);
 
@@ -318,5 +437,14 @@ describe("hosted mode", () => {
     expect([...fake.objects.keys()].filter((k) => k.startsWith(`${A}/`))).toEqual([]);
     expect(fake.objects.has(`${B}/${CB}/exam-old.pdf`)).toBe(true);
     expect(fake.tables.courses.map((r) => r.id)).toEqual([CB]);
+  });
+
+  it("the bucket limits file size and types as a second line of defence", async () => {
+    const sql = await readFile(path.join(process.cwd(), "supabase/migrations/0001_app.sql"), "utf8");
+    const bucket = sql.match(/insert into storage\.buckets[^;]*;/)![0];
+    expect(bucket).toContain("file_size_limit");
+    expect(bucket).toContain(String(FILE_LIMIT_BYTES));
+    expect(bucket).toContain("allowed_mime_types");
+    expect(bucket).toContain("application/pdf");
   });
 });

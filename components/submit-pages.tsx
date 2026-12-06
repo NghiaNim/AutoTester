@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { ChangeEvent } from "react";
+import { directUpload } from "@/components/direct-upload";
 import { JobPanel, money, startedJob, useJob } from "@/components/job-panel";
 import type { Job } from "@/lib/app/jobs";
 import type { Checklist, ChecklistPhoto } from "@/lib/app/submit";
@@ -18,6 +19,8 @@ type Props = {
   graded_current: boolean;
   job: Job | null;
   cap: { usd: number } | { error: string };
+  /** Hosted: photos go straight to Storage (sign, PUT, finish) instead of through the app's server. */
+  direct?: boolean;
 };
 
 const button =
@@ -70,7 +73,7 @@ function PhotoRow({ photo, src, onRemove, busy }: { photo: ChecklistPhoto; src: 
 }
 
 /** Phone-first: take or choose photos, the free page checklist after each upload, then the paid read and grade buttons. */
-export function SubmitPages({ course, n, checklist: initial, read, stale, graded, graded_current, job: initialJob, cap }: Props) {
+export function SubmitPages({ course, n, checklist: initial, read, stale, graded, graded_current, job: initialJob, cap, direct = false }: Props) {
   const router = useRouter();
   const [checklist, setChecklist] = useState(initial);
   const [job, setJob, running] = useJob(course, initialJob);
@@ -94,10 +97,19 @@ export function SubmitPages({ course, n, checklist: initial, read, stale, graded
     for (const [i, file] of chosen.entries()) {
       setBusy(chosen.length === 1 ? "Uploading…" : `Uploading ${i + 1} of ${chosen.length}…`);
       try {
-        const form = new FormData();
-        form.append("file", file);
-        const res = await fetch(`${api}/uploads`, { method: "POST", headers: { "x-study-upload": "1" }, body: form });
-        const body = (await res.json().catch(() => ({}))) as { checklist?: Checklist; error?: string };
+        let res: { ok: boolean; status: number };
+        let body: { checklist?: Checklist; error?: string };
+        if (direct) {
+          const sent = await directUpload(`${api}/uploads`, file, { name: file.name, size: file.size, type: file.type });
+          res = sent;
+          body = sent.body as typeof body;
+        } else {
+          const form = new FormData();
+          form.append("file", file);
+          const answer = await fetch(`${api}/uploads`, { method: "POST", headers: { "x-study-upload": "1" }, body: form });
+          res = answer;
+          body = (await answer.json().catch(() => ({}))) as typeof body;
+        }
         if (body.checklist) setChecklist(body.checklist);
         if (!res.ok) failed.push(`${file.name || "photo"}: ${body.error ?? `error ${res.status}`}`);
       } catch {

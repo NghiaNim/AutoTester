@@ -104,13 +104,16 @@ export async function prepAction(request: Request, course: string, env: ActionEn
   const options = await readOptions(request, PrepOptions);
   if (options.error !== null) return failure(options.error, options.status);
   // Without a course.json, prep discovers the files by name; refuse before the paid job when it would find too few.
-  if (!existsSync(path.join(dir, "course.json"))) {
+  // It also redoes every output then: course.json is missing on a new course, or because the files changed (adding or
+  // removing a file drops an app-made one), so outputs a partial earlier run left were made from other files.
+  const redo = !existsSync(path.join(dir, "course.json"));
+  if (redo) {
     const found = await discoverCourse(dir);
     const problem = prepProblem([...found.samples, ...found.materials]);
     if (problem) return failure(problem, 422);
   }
   const run = env.commands?.prep ?? prep;
-  return started(startJob(dir, "prep", (io) => run(dir, io, { redo: false }), { makeIo: env.makeIo }));
+  return started(startJob(dir, "prep", (io) => run(dir, io, { redo }), { makeIo: env.makeIo }));
 }
 
 /** "Make the next mock" with optional question count and minutes: runs exam as a background job (paid). */

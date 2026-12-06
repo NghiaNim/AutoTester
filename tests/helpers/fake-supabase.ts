@@ -18,6 +18,8 @@ const KEYS: Record<string, string[]> = { courses: ["id"], jobs: ["id"], attempts
 export class FakeSupabase {
   tables: Record<string, Row[]> = { courses: [], jobs: [], attempts: [], spend: [] };
   objects = new Map<string, Obj>();
+  /** Signed upload URLs handed out (createSignedUploadUrl): token -> object name. */
+  signed = new Map<string, string>();
   /** Every table write, with the role that made it. */
   writes: { role: Role["kind"]; table: string; op: string }[] = [];
 
@@ -34,6 +36,19 @@ export class FakeSupabase {
   /** Seeds one object (as the worker would write it). */
   put(name: string, data: string | Uint8Array, at?: string): void {
     this.objects.set(name, { bytes: typeof data === "string" ? new TextEncoder().encode(data) : data, contentType: "application/octet-stream", updated_at: at ?? this.now() });
+  }
+
+  /**
+   * The browser's PUT to a signed upload URL (no session needed): writes the object the URL was made for, never
+   * replacing one that exists (no upsert). Returns the HTTP status Storage would answer.
+   */
+  putSigned(signedUrl: string, data: string | Uint8Array): number {
+    const token = new URL(signedUrl).searchParams.get("token") ?? "";
+    const name = this.signed.get(token);
+    if (!name) return 400;
+    if (this.objects.has(name)) return 409;
+    this.put(name, data);
+    return 200;
   }
 
   text(name: string): string | null {
@@ -203,6 +218,24 @@ class Bucket {
     const bytes = body instanceof Blob ? new Uint8Array(await body.arrayBuffer()) : new Uint8Array(body);
     this.db.objects.set(name, { bytes, contentType: opts.contentType ?? "application/octet-stream", updated_at: this.db.now() });
     return { data: { path: name }, error: null };
+  }
+
+  async createSignedUploadUrl(name: string, opts: { upsert?: boolean } = {}): Promise<Result> {
+    if (!this.allowed(name) || opts.upsert) return { data: null, error: { message: "new row violates row-level security policy", statusCode: "403" } };
+    const token = `t${this.db.signed.size + 1}`;
+    this.db.signed.set(token, name);
+    return { data: { signedUrl: `https://fake.supabase.co/storage/v1/object/upload/sign/${this.bucket}/${name}?token=${token}`, path: name, token }, error: null };
+  }
+
+  /** Renames one object; like Storage, never onto an object that exists. */
+  async move(from: string, to: string): Promise<Result> {
+    if (!this.allowed(from) || !this.allowed(to)) return { data: null, error: { message: "new row violates row-level security policy", statusCode: "403" } };
+    const o = this.db.objects.get(from);
+    if (!o) return { data: null, error: { message: "Object not found", statusCode: "404" } };
+    if (this.db.objects.has(to)) return { data: null, error: { message: "The resource already exists", statusCode: "409" } };
+    this.db.objects.delete(from);
+    this.db.objects.set(to, { ...o, updated_at: this.db.now() });
+    return { data: { message: "Successfully moved" }, error: null };
   }
 
   async remove(names: string[]): Promise<Result> {

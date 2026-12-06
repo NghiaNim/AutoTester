@@ -111,10 +111,20 @@ async function uploadRequest(bytes: Uint8Array, headers: Record<string, string> 
     body,
   });
 }
+type Signed = { status: number; id?: string; url?: string; content_type?: string; error?: string };
+async function signPhoto(uid: string, body: object, headers: Record<string, string> = {}): Promise<Signed> {
+  const res = await store(uid).signUpload(post(body, headers), CA, "1");
+  return { status: res.status, ...((await res.json()) as object) };
+}
+/** The browser's three steps for a hosted photo: sign, PUT straight to Storage, finish. */
 async function upload(uid: string, bytes: Uint8Array) {
-  const res = await store(uid).upload(await uploadRequest(bytes), CA, "1");
+  const signed = await signPhoto(uid, { name: "IMG_0001.png", size: bytes.length, type: "image/png" });
+  if (signed.status !== 200) return { status: signed.status, error: signed.error } as { status: number; upload?: { file: string; minutes_late: number | null }; checklist?: Checklist; error?: string };
+  expect(fake.putSigned(signed.url!, bytes)).toBe(200);
+  const res = await store(uid).finishUpload(post({ id: signed.id }), CA, "1");
   return { status: res.status, ...((await res.json()) as { upload?: { file: string; minutes_late: number | null }; checklist?: Checklist; error?: string }) };
 }
+const pendingNames = (uid: string) => [...fake.objects.keys()].filter((k) => k.startsWith(`${uid}/pending/`));
 
 beforeEach(() => {
   clock.now = T0;
@@ -167,7 +177,8 @@ describe("hosted store: who may see what", () => {
     expect((await s.file(CA, "1", "../secret")).status).toBe(401);
     expect((await s.file("nope", "x", "grade.json")).status).toBe(401);
     expect((await s.prep(post({}, { "sec-fetch-site": "cross-site" }), CA)).status).toBe(401);
-    expect((await s.upload(await uploadRequest(await pagePhoto(EXAM_ID, 1), { "x-study-upload": "0" }), CA, "1")).status).toBe(401);
+    expect((await s.signUpload(post({ size: 1 }, { "sec-fetch-site": "cross-site" }), CA, "1")).status).toBe(401);
+    expect((await s.finishUpload(post({ id: R1 }), CA, "1")).status).toBe(401);
     expect((await s.removeUpload(post({ file: "x" }), CA, "1")).status).toBe(401);
     expect(fake.tables.jobs).toHaveLength(0);
   });
@@ -371,12 +382,37 @@ describe("hosted store: uploads, read, confirm and grade", () => {
     expect((await store(A).submitPage(CA, "1"))?.stale).toBe(true);
   });
 
-  it("refuses PDFs, non-photos and uploads not from the app's page", async () => {
+  it("refuses PDFs, non-photos and uploads not from the app's page; a bad stored object is deleted", async () => {
     expect((await upload(A, new TextEncoder().encode("%PDF-1.4 x"))).status).toBe(415);
     expect((await upload(A, new TextEncoder().encode("hello"))).status).toBe(415);
-    const noHeader = await uploadRequest(await pagePhoto(EXAM_ID, 1), { "x-study-upload": "0" });
-    expect((await store(A).upload(noHeader, CA, "1")).status).toBe(403);
+    expect(pendingNames(A)).toEqual([]);
+    expect((await signPhoto(A, { name: "pages.pdf", size: 10, type: "application/pdf" })).status).toBe(415);
+    expect((await signPhoto(A, { name: "IMG.png", size: 26 * 1024 * 1024, type: "image/png" })).status).toBe(413);
+    expect((await signPhoto(A, { name: "IMG.png", size: 10, type: "image/png" }, { "sec-fetch-site": "cross-site" })).status).toBe(403);
+    // The multipart route is not used in hosted mode (a Vercel function takes at most ~4.5 MB).
+    expect((await store(A).upload(await uploadRequest(await pagePhoto(EXAM_ID, 1)), CA, "1")).status).toBe(410);
     expect([...fake.objects.keys()].some((k) => k.includes("/uploads/"))).toBe(false);
+  });
+
+  it("signs a server-chosen pending path; unfinished photos stay hidden, and no one else can finish them", async () => {
+    const bytes = await pagePhoto(EXAM_ID, 1);
+    const signed = await signPhoto(A, { name: "IMG_0001.HEIC", size: bytes.length, type: "image/png" });
+    expect(signed).toMatchObject({ status: 200, content_type: "image/png" });
+    expect(fake.signed.get(new URL(signed.url!).searchParams.get("token")!)).toBe(`${A}/pending/${CA}/${signed.id}/photo-1.png`);
+    expect(fake.putSigned(signed.url!, bytes)).toBe(200);
+    // Not finished: not a photo of the mock, and not under the course folder the worker mirrors.
+    expect((await store(A).submitPage(CA, "1"))?.checklist.photos).toEqual([]);
+    expect((await store(A).mockPage(CA, "1"))?.summary.status).toBe("ready");
+    expect((await store(A).read(post({}), CA, "1")).status).toBe(409);
+    expect([...fake.objects.keys()].filter((k) => k.startsWith(at(A, CA, "")) && k.includes("uploads"))).toEqual([]);
+    // Another user cannot finish it, into A's course or their own.
+    expect((await store(B).finishUpload(post({ id: signed.id }), CA, "1")).status).toBe(404);
+    expect((await store(B).finishUpload(post({ id: signed.id }), CB, "1")).status).toBe(404);
+    expect((await store(A).finishUpload(post({ id: "../x" }), CA, "1")).status).toBe(404);
+    const done = await store(A).finishUpload(post({ id: signed.id }), CA, "1");
+    expect(done.status).toBe(200);
+    expect(pendingNames(A)).toEqual([]);
+    expect((await store(A).submitPage(CA, "1"))?.checklist.found).toEqual([1]);
   });
 
   it("read needs photos, then queues a read job for the mock", async () => {

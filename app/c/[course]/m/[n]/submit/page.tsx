@@ -53,7 +53,7 @@ export default async function SubmitScreen({ params }: { params: Promise<{ cours
           </div>
         </details>
       )}
-      <SubmitPages course={id} n={page.n} checklist={page.checklist} read={page.read} stale={page.stale} graded={page.graded} graded_current={page.graded_current} job={page.job} cap={cap} />
+      <SubmitPages course={id} n={page.n} checklist={page.checklist} read={page.read} stale={page.stale} graded={page.graded} graded_current={page.graded_current} job={page.job} cap={cap} direct={store.mode === "hosted"} />
     </main>
   );
 }

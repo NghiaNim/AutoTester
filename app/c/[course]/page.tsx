@@ -27,7 +27,7 @@ export default async function CourseScreen({ params }: { params: Promise<{ cours
       <Link href="/" className="text-sm text-blue-700 hover:underline dark:text-blue-400">
         ← All courses
       </Link>
-      <Course page={page} files={files} />
+      <Course page={page} files={files} direct={store.mode === "hosted"} />
       <CourseManage course={page.id} name={page.name ?? page.id} local={store.mode === "local"} />
     </main>
   );
@@ -115,7 +115,7 @@ function TestShape({ page }: { page: CoursePage & { overview: NonNullable<Course
   );
 }
 
-function Course({ page, files }: { page: CoursePage; files: CourseFilesView | null }) {
+function Course({ page, files, direct }: { page: CoursePage; files: CourseFilesView | null; direct: boolean }) {
   const overview = page.overview;
   const halfRead = overview !== null && page.actions.includes("prep");
   // Weights only say something when topics differ.
@@ -137,7 +137,7 @@ function Course({ page, files }: { page: CoursePage; files: CourseFilesView | nu
         </p>
       )}
 
-      {files && !overview && <CourseFiles course={page.id} view={files} />}
+      {files && !overview && <CourseFiles course={page.id} view={files} direct={direct} />}
 
       <CourseActions course={page.id} actions={page.actions} cap={page.cap} job={page.job} />
 
@@ -163,7 +163,7 @@ function Course({ page, files }: { page: CoursePage; files: CourseFilesView | nu
 
           <TestShape page={{ ...page, overview }} />
 
-          {files && <CourseFiles course={page.id} view={files} />}
+          {files && <CourseFiles course={page.id} view={files} direct={direct} />}
 
           <section className={card} aria-label="Topics">
             <h2 className="text-lg font-semibold">Topics</h2>

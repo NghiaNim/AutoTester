@@ -338,8 +338,18 @@ revoke all on public.llm_cache from anon, authenticated;
 revoke all on public.delete_requests from anon, authenticated;
 
 -- Private storage bucket; objects live under <user_id>/<course_id>/...
-insert into storage.buckets (id, name, public) values ('courses', 'courses', false)
-on conflict (id) do update set public = false;
+-- Defence in depth for uploads that go straight from the browser to Storage (the app checks every object again before
+-- using it): at most 50 MB per object (lib/app/course-files.ts FILE_LIMIT_BYTES), and only the types the app and the
+-- worker write. octet-stream stays allowed because the worker uploads outputs with a type it cannot name that way.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('courses', 'courses', false, 52428800, array[
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'image/png', 'image/jpeg', 'image/heic', 'image/heif',
+  'application/json', 'text/*', 'application/octet-stream'
+])
+on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
 
 create policy courses_objects_select on storage.objects for select to authenticated
   using (bucket_id = 'courses' and (storage.foldername(name))[1] = (select auth.uid())::text);

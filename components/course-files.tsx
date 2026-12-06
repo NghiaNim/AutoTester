@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { FormEvent } from "react";
+import { directUpload } from "@/components/direct-upload";
 import type { CourseFilesView, FileKind } from "@/lib/app/course-files";
 
 const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
@@ -10,7 +11,8 @@ const KIND: Record<CourseFilesView["files"][number]["kind"], string> = { exam: "
 const ACCEPT = ".pdf,.docx,.pptx,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg";
 
 /** The course's past exams and lecture files: listed always; added and removed until the course has been read. Free. */
-export function CourseFiles({ course, view }: { course: string; view: CourseFilesView }) {
+/** `direct` (hosted): files go straight to Storage (sign, PUT, finish) instead of through the app's server. */
+export function CourseFiles({ course, view, direct = false }: { course: string; view: CourseFilesView; direct?: boolean }) {
   const router = useRouter();
   const [kind, setKind] = useState<FileKind>("exam");
   const [picked, setPicked] = useState<File[]>([]);
@@ -28,10 +30,15 @@ export function CourseFiles({ course, view }: { course: string; view: CourseFile
         continue;
       }
       setBusy(`Adding ${file.name}…`);
-      const body = new FormData();
-      body.append("kind", kind);
-      body.append("file", file, file.name);
       try {
+        if (direct) {
+          const sent = await directUpload(api, file, { name: file.name, size: file.size, kind });
+          if (!sent.ok) errors.push(`${file.name}: ${typeof sent.body.error === "string" ? sent.body.error : `not added (error ${sent.status}).`}`);
+          continue;
+        }
+        const body = new FormData();
+        body.append("kind", kind);
+        body.append("file", file, file.name);
         const res = await fetch(api, { method: "POST", headers: { "x-study-upload": "1" }, body });
         if (!res.ok) {
           const answer = (await res.json().catch(() => ({}))) as { error?: string };

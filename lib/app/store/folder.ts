@@ -11,6 +11,9 @@ import { readSpendCap } from "@/lib/study/args";
 /** The local store's environment: the actions' one (courses under `root`), plus the folder whose .env.local sets the spend cap. */
 export type FolderEnv = SubmitEnv & { capRoot: string };
 
+/** Direct-to-Storage uploads are hosted only; the local app takes files on its multipart routes. */
+const localOnly = () => Response.json({ error: "Not used by the local app." }, { status: 404, headers: { "cache-control": "no-store" } });
+
 /** Local mode: the course folders, through the same functions the local app has always used. */
 export function folderStore(env: FolderEnv): CourseStore {
   const { root, capRoot } = env;
@@ -32,6 +35,10 @@ export function folderStore(env: FolderEnv): CourseStore {
     deleteCourse: (request, course) => deleteCourseAction(request, course, env),
     addFile: (request, course) => addFileAction(request, course, env),
     removeFile: (request, course) => removeFileAction(request, course, env),
+    signFile: async () => localOnly(),
+    finishFile: async () => localOnly(),
+    signUpload: async () => localOnly(),
+    finishUpload: async () => localOnly(),
     prep: (request, course) => prepAction(request, course, env),
     makeMock: (request, course) => makeMockAction(request, course, env),
     job: async (course, id) => jobAction(course, id, env),

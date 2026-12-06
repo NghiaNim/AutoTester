@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { UPLOAD_HEADER, foreignPost, untrustedPost } from "@/lib/app/actions";
@@ -53,9 +53,9 @@ export const NEEDS_FILES = `Add at least one past exam (mark it “past exam” 
 export const TOO_MANY_PHOTO_EXAMS = "More than one past exam is a photo. Combine each exam's pages into one PDF (one file per exam), then add that instead.";
 export const READ_ALREADY = "This course has been read, so its files can no longer be changed here.";
 export const JOB_RUNNING = "A job is running on this course. Wait for it to finish.";
-const TYPES = "Add a PDF, Word (.docx), PowerPoint (.pptx), PNG or JPEG file.";
-const FILE_TOO_BIG = `That file is over ${FILE_LIMIT_BYTES / 1024 / 1024} MB. Add a smaller file.`;
-const COURSE_FULL = `This course would go over ${COURSE_LIMIT_BYTES / 1024 / 1024} MB of files. Remove a file first, or add a smaller one.`;
+export const TYPES = "Add a PDF, Word (.docx), PowerPoint (.pptx), PNG or JPEG file.";
+export const FILE_TOO_BIG = `That file is over ${FILE_LIMIT_BYTES / 1024 / 1024} MB. Add a smaller file.`;
+export const COURSE_FULL = `This course would go over ${COURSE_LIMIT_BYTES / 1024 / 1024} MB of files. Remove a file first, or add a smaller one.`;
 
 const SAMPLE_WORDS = new Set(["exam", "midterm", "final", "quiz", "test", "practice"]);
 const SUFFIX_MAX = 50;
@@ -117,13 +117,26 @@ export function serverFileName(kind: FileKind, original: string, type: CourseFil
 
 const ascii = (b: Uint8Array, from: number, to: number) => String.fromCharCode(...b.subarray(from, Math.min(to, b.length)));
 
-/** A Word or PowerPoint file is a zip whose entry names (stored as plain text) start with word/ or ppt/. */
+const ZIP_WINDOW = 64 * 1024;
+
+/**
+ * A Word or PowerPoint file is a zip whose entry names (stored as plain text) start with word/ or ppt/. Only the zip's
+ * head (the first local entries) and tail (the central directory) are scanned, never the whole file.
+ */
 function officeType(b: Uint8Array): "docx" | "pptx" | null {
-  const text = Buffer.from(b.buffer, b.byteOffset, b.byteLength).toString("latin1");
+  const latin1 = (from: number, to: number) => Buffer.from(b.buffer, b.byteOffset + from, to - from).toString("latin1");
+  const text = latin1(0, Math.min(b.length, ZIP_WINDOW)) + "\n" + latin1(Math.max(0, b.length - ZIP_WINDOW), b.length);
   const word = text.includes("word/");
   const ppt = text.includes("ppt/");
   if (word === ppt) return null;
   return word ? "docx" : "pptx";
+}
+
+/** The type a file name declares, before any byte is seen (the signed-upload step); null for one prep cannot read. */
+export function declaredCourseType(name: string): CourseFileType | null {
+  const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase();
+  if (ext === "jpeg") return "jpg";
+  return ext === "pdf" || ext === "docx" || ext === "pptx" || ext === "png" || ext === "jpg" ? ext : null;
 }
 
 /** The file's type from its bytes (never from its name); null for anything prep cannot read. */
@@ -135,7 +148,7 @@ export function sniffCourseFile(b: Uint8Array): CourseFileType | null {
   return null;
 }
 
-const KindSchema = z.enum(["exam", "lecture"]);
+export const KindSchema = z.enum(["exam", "lecture"]);
 export const NameOptions = z.object({ name: z.string().max(1000) }).strict();
 export const RemoveFileOptions = z.object({ name: z.string().max(1000) }).strict();
 export const DeleteOptions = z.object({ confirm: z.string().max(100).optional() }).strict();
@@ -177,13 +190,21 @@ export async function readUpload(request: Request, room: number): Promise<Checke
   if (file.size > FILE_LIMIT_BYTES) return failure(FILE_TOO_BIG, 413);
   if (file.size > room) return failure(COURSE_FULL, 413);
   const bytes = new Uint8Array(await file.arrayBuffer());
+  const type = await checkCourseBytes(bytes);
+  if (type instanceof Response) return type;
+  return { bytes, type, kind: kind.data, original: file.name };
+}
+
+/** The type of a file's bytes, checked as prep needs it (a picture must also open); else the response that refuses it. */
+export async function checkCourseBytes(bytes: Uint8Array): Promise<CourseFileType | Response> {
+  if (bytes.length === 0) return failure("That file is empty.", 400);
   const type = sniffCourseFile(bytes);
   if (!type) return failure(TYPES, 415);
   if (type === "png" || type === "jpg") {
     const bad = await decodeProblem(bytes, type);
     if (bad) return failure(bad.replace(/photo/g, "picture"), 415);
   }
-  return { bytes, type, kind: kind.data, original: file.name };
+  return type;
 }
 
 /** Why prep would refuse these course files (names below the course folder), before any paid call; null when it can start. */
@@ -305,8 +326,19 @@ export async function renameCourseAction(request: Request, course: string, env: 
   for (let i = 1; i < 1000; i++) {
     const id = i === 1 ? base : `${base}-${i}`;
     const target = path.join(env.root, id);
-    if (existsSync(target)) continue;
-    await rename(dir, target);
+    // Claim the name atomically (mkdir fails if it exists), then move the course onto the empty folder just made.
+    try {
+      await mkdir(target);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "EEXIST") continue;
+      return failure(`The course could not be renamed: ${(e as Error).message}`, 500);
+    }
+    try {
+      await rename(dir, target);
+    } catch (e) {
+      await rmdir(target).catch(() => {});
+      return failure(`The course could not be renamed: ${(e as Error).message}`, 500);
+    }
     return json({ id, name: id }, 200);
   }
   return failure("Too many courses have that name. Choose another.", 409);
