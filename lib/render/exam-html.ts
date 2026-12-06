@@ -194,12 +194,18 @@ function answerArea(q: ExamQuestion, mark: Marks[number] | undefined): string {
   }
 }
 
+/** Style extraction sometimes copies the test's general instructions into a section; printing them twice looks wrong. */
+function repeatsGeneral(text: string, exam: Exam): boolean {
+  const norm = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase();
+  return norm(text) !== "" && norm(text) === norm(exam.general_instructions);
+}
+
 function blockHtml(block: ExamBlock, index: number, exam: Exam, layout: Layout, marks: Marks): string {
   if (block.kind === "section") {
     const section = exam.sections.find((s) => s.id === block.section_id);
     const each = layout.points_placement === "section_header" ? uniformPoints(exam, block.section_id) : null;
     return `<section class="block section-head" data-block="${index}">${section?.title ? `<h2>${escapeHtml(section.title)}</h2>` : ""}${
-      section?.instructions ? `<div class="instructions">${renderMarkdown(section.instructions, true)}</div>` : ""
+      section?.instructions && !repeatsGeneral(section.instructions, exam) ? `<div class="instructions">${renderMarkdown(section.instructions, true)}</div>` : ""
     }${each !== null ? `<div class="pts-note">(${each} point${each === 1 ? "" : "s"} each)</div>` : ""}</section>`;
   }
   const q = exam.questions.find((o) => o.number === block.question)!;
