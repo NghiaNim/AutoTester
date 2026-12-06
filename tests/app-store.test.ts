@@ -140,6 +140,33 @@ describe("studyMode", () => {
     expect(studyMode({ STUDY_MODE: " hosted " }).data).toBe("hosted");
     expect(studyMode({ STUDY_MODE: "cloud" }).error).toMatch(/STUDY_MODE/);
   });
+
+  it("refuses local mode on Vercel (VERCEL is set), with a message that says to set STUDY_MODE=hosted", () => {
+    for (const env of [{ VERCEL: "1" }, { VERCEL: "1", STUDY_MODE: "local" }]) {
+      const mode = studyMode(env);
+      expect(mode.error).toMatch(/Vercel/);
+      expect(mode.error).toMatch(/STUDY_MODE=hosted/);
+    }
+    expect(studyMode({ VERCEL: "1", STUDY_MODE: "hosted" }).data).toBe("hosted");
+    expect(studyMode({ VERCEL: "" }).data).toBe("local");
+  });
+
+  it("the server refuses to start in local mode on Vercel (instrumentation register)", async () => {
+    const { register } = await import("@/instrumentation");
+    const saved = { VERCEL: process.env.VERCEL, STUDY_MODE: process.env.STUDY_MODE };
+    try {
+      process.env.VERCEL = "1";
+      delete process.env.STUDY_MODE;
+      expect(() => register()).toThrow(/STUDY_MODE=hosted/);
+      process.env.STUDY_MODE = "hosted";
+      expect(() => register()).not.toThrow();
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
 });
 
 describe("folder store", () => {

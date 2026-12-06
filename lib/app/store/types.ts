@@ -69,10 +69,16 @@ export interface CourseStore {
   removeUpload(request: Request, course: string, rawN: string): Promise<Response>;
 }
 
-/** The mode from STUDY_MODE: unset or `local` is local, `hosted` is hosted, anything else is refused. */
+/**
+ * The mode from STUDY_MODE: unset or `local` is local, `hosted` is hosted, anything else is refused. Local mode is refused
+ * on Vercel (VERCEL is set there): the local app keeps courses in folders on its own computer and has no sign-in.
+ */
 export function studyMode(env: Record<string, string | undefined>): Result<StudyMode> {
   const raw = env.STUDY_MODE?.trim().toLowerCase() ?? "";
-  if (raw === "" || raw === "local") return ok("local");
+  if (raw === "" || raw === "local") {
+    if (env.VERCEL?.trim()) return err("This is Vercel (VERCEL is set) but STUDY_MODE is not hosted. Set STUDY_MODE=hosted in the project's environment variables and redeploy; the local app cannot run on Vercel.", 500);
+    return ok("local");
+  }
   if (raw === "hosted") return ok("hosted");
   return err(`STUDY_MODE must be "local" or "hosted", got "${env.STUDY_MODE}".`, 500);
 }
