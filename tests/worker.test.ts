@@ -303,6 +303,19 @@ describe("runJob", () => {
     expect(uploads).toHaveLength(0);
   });
 
+  it("a failed command's CLI instructions are replaced with the app's retry sentence", async () => {
+    const q = fakeQueue();
+    const { files } = fakeFiles({ [`${PREFIX}2024-final.pdf`]: "pdf" });
+    const result = await runJob(
+      job("exam", {}),
+      env(q.queue, files, fakeLlm({}), {
+        commands: { exam: async () => err("mock 1: question 1: the writer call failed: Model service error (400): Bad Request. Rerun `npm run study -- exam <course folder>` to retry the failed questions; it keeps mock 1's number.", 502) },
+      }),
+    );
+    expect(result.status).toBe("failed");
+    expect(q.of("finish").map((c) => c.args.slice(2))).toEqual([["failed", "mock 1: question 1: the writer call failed: Model service error (400): Bad Request. Try again; answers already paid for are reused."]]);
+  });
+
   it("a command that throws finishes the job as failed with the thrown message", async () => {
     const q = fakeQueue();
     const { files } = fakeFiles({ [`${PREFIX}2024-final.pdf`]: "pdf" });

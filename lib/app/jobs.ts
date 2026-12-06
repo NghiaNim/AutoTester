@@ -6,6 +6,7 @@ import { createDeps } from "@/lib/config/deps";
 import type { PipelineDeps } from "@/lib/pipeline";
 import { readSpendCap } from "@/lib/study/args";
 import type { StudyIo } from "@/lib/study/commands";
+import { APP_RETRY, appWording } from "@/lib/study/app-wording";
 import { Result, err, ok } from "@/lib/utils/result";
 
 export type JobKind = "prep" | "exam" | "read" | "grade";
@@ -122,11 +123,11 @@ export function startJob(course: string, kind: JobKind, run: (io: StudyIo) => Pr
       const result = await run(io);
       if (result.error !== null) {
         job.status = "failed";
-        job.error = result.error;
+        job.error = appWording(result.error);
       } else job.status = "done";
     } catch (e) {
       job.status = "failed";
-      job.error = `${kind} stopped unexpectedly: ${e instanceof Error ? e.message : String(e)}. Run it again; answers already paid for are cached.`;
+      job.error = `${kind} stopped unexpectedly: ${e instanceof Error ? e.message : String(e)}. ${APP_RETRY}`;
     }
     job.spent_usd = spent();
     job.finished_at = new Date().toISOString();

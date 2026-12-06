@@ -7,6 +7,7 @@ import type { LlmClient } from "@/lib/openrouter/client";
 import type { PipelineDeps } from "@/lib/pipeline";
 import { exam, gradeMock, prep, readMock } from "@/lib/study/commands";
 import type { StudyIo } from "@/lib/study/commands";
+import { APP_RETRY, appWording } from "@/lib/study/app-wording";
 import { CALL_CONCURRENCY, DEFAULT_MAX_CALL_USD, MIN_JOB_USD, inFlightMargin, jobBudget, minJobBudget } from "@/lib/app/spend-rule";
 import { Result, err } from "@/lib/utils/result";
 import type { JobQueue, JobRow } from "./queue";
@@ -157,7 +158,9 @@ export async function runJob(job: JobRow, env: WorkerEnv): Promise<JobOutcome> {
   const { queue, worker } = env;
   let reserved = false;
   let settled = false;
-  const fail = async (error: string): Promise<JobOutcome> => {
+  const fail = async (raw: string): Promise<JobOutcome> => {
+    // The commands' errors end with CLI instructions; the app's user retries with a button.
+    const error = appWording(raw);
     // Settle first: finish_job refunds any reservation still on the row from the last reported spend, which can lag.
     await settle();
     // finish_job is false when this worker no longer holds the job (requeued or stopped meanwhile).
@@ -321,7 +324,7 @@ export async function runJob(job: JobRow, env: WorkerEnv): Promise<JobOutcome> {
       try {
         await env.files.remove(prefix.data + REDO_MARKER);
       } catch (e) {
-        return await fail(`The course was read, but its "files changed" mark could not be cleared: ${message(e)}. Run it again; answers already paid for are cached.`);
+        return await fail(`The course was read, but its "files changed" mark could not be cleared: ${message(e)}. ${APP_RETRY}`);
       }
     }
     const held = await queue.finish(job.id, worker, "done", null).catch(() => false);

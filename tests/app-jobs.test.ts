@@ -69,6 +69,12 @@ describe("background jobs", () => {
     expect(done.error).toBeNull();
   });
 
+  it("a failed job shows the app's retry sentence instead of CLI instructions", async () => {
+    const { data } = startJob(dir, "prep", async () => err("materials.json: deck.pdf: pages 1–10 could not be read: Bad Request. Fix the lecture files listed in course.json and rerun prep.", 502), opts());
+    await vi.waitFor(() => expect(jobStatus(dir, data!.id).data?.status).toBe("failed"));
+    expect(jobStatus(dir, data!.id).data?.error).toBe("materials.json: deck.pdf: pages 1–10 could not be read: Bad Request. Try again; answers already paid for are reused.");
+  });
+
   it("a job left running by a previous process reads as stopped", async () => {
     const jobs = path.join(dir, "study", "jobs");
     await mkdir(jobs, { recursive: true });
