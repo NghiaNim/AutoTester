@@ -118,8 +118,8 @@ describe("judgeStyleRun", () => {
     // Same pack as the anchors scores high; another pack's test or the generated test scores by its own rule.
     const reply = (request: { user: { type: string; text?: string }[] }) => {
       const t = request.user.map((u) => u.text ?? "").join("");
-      const a = /Test A:\nbody P(\d+)/.exec(t)?.[1];
-      const b = /Test B:\nbody P(\d+)/.exec(t)?.[1];
+      const a = /<test label="A">\nbody P(\d+)/.exec(t)?.[1];
+      const b = /<test label="B">\nbody P(\d+)/.exec(t)?.[1];
       return a === undefined || a === b ? flat(5) : flat(1);
     };
     return { packs, readSample, print, entry, reply };
@@ -135,8 +135,8 @@ describe("judgeStyleRun", () => {
     for (const request of llm.requests) {
       const text = llm.textOf(request);
       for (const secret of forbidden) expect(text, secret).not.toContain(secret);
-      expect(text).toContain("Test A");
-      expect(text).toContain("Test C");
+      expect(text).toContain('<test label="A">');
+      expect(text).toContain('<test label="C">');
     }
   });
 

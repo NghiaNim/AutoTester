@@ -142,7 +142,7 @@ describe("judgePreference", () => {
     const texts = llm.requests.map((r) => llm.textOf(r));
     expect(texts[0]!.indexOf("FULL TEXT")).toBeLessThan(texts[0]!.indexOf("ABLATION TEXT"));
     expect(texts[1]!.indexOf("ABLATION TEXT")).toBeLessThan(texts[1]!.indexOf("FULL TEXT"));
-    expect(llm.requests.every((r) => r.role === "judge" && r.prompt_version === "judge-preference.v1")).toBe(true);
+    expect(llm.requests.every((r) => r.role === "judge" && r.prompt_version === "judge-preference.v2")).toBe(true);
   });
 
   it("a judge that follows the content prefers it in both orders", async () => {

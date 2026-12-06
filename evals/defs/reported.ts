@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { PipelineDeps } from "@/lib/pipeline";
 import { writeExam } from "@/lib/pipeline";
 import { loadPrompt } from "@/lib/prompts/load";
+import { tagged } from "../lib/tagged";
 import type { Exam, StyleProfile } from "@/lib/schemas";
 import { ExamSetEntry, skippedNotes } from "../lib/exam-set";
 import { gradeAll, isFlagged, loadScanPages } from "../lib/grading-score";
@@ -103,7 +104,7 @@ const PreferenceSchema = z.object({ preferred: z.enum(["A", "B"]), reason: z.str
 
 /** The judge sees the pair in both orders, so a judge that always favours one position prefers neither version. */
 export async function judgePreference(full: string, ablation: string, deps: PipelineDeps): Promise<PreferenceVerdict[]> {
-  const prompt = await loadPrompt("judge-preference", 1);
+  const prompt = await loadPrompt("judge-preference", 2);
   const verdicts: PreferenceVerdict[] = [];
   for (const fullFirst of [true, false]) {
     const [a, b] = fullFirst ? [full, ablation] : [ablation, full];
@@ -112,7 +113,7 @@ export async function judgePreference(full: string, ablation: string, deps: Pipe
       model: deps.models.judge.model,
       temperature: deps.models.judge.temperature,
       system: prompt.text,
-      user: [{ type: "text", text: `Test A:\n${a}\n\n=====\n\nTest B:\n${b}` }],
+      user: [{ type: "text", text: `${tagged("test", a, { label: "A" })}\n\n${tagged("test", b, { label: "B" })}` }],
       schema: PreferenceSchema,
       schema_name: "preference_verdict",
       prompt_version: prompt.version,
