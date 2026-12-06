@@ -2,6 +2,51 @@
 
 Read this, `DECISIONS.md` and `evals/SCOREBOARD.md` at the start of every session.
 
+## Deploy is live (2026-12-05)
+
+- Site: https://autotester-iota.vercel.app (Vercel). Worker: `autotester-worker` on Fly (`fly.toml`, `Dockerfile`).
+- **Waiting on the owner:** a Supabase login so the migration can be applied (`supabase/migrations`). Until then sign-in, uploads and jobs cannot work on the live site. After that, follow the click-through checklist in `docs/hosting.md` and run `npm run smoke -- https://autotester-iota.vercel.app`.
+
+## Offline M2 to M5 evals (2026-12-05)
+
+Every eval is now written; nothing here has been run with paid calls, so the scoreboard below is stale (it still shows the M0 run of 2026-11-13). No paid eval was run for this update.
+
+- **Built:** E4 style judge, E5 grounding and coverage, E6 key correctness, E7 print checks, E8 reading, E9 grading accuracy, E10 trust, E11 timer, reported measures R1 to R5. Three new packs: `fill-in-quiz` (dev), `essay-exam` and `code-reading` (holdout). Filled-in submission fixtures for E8 to E10 (`npm run fixtures:submissions`: 6 exams, 32 attempts, 550 responses, 160 open parts, 282 images). Timer core (`lib/timer`) on an injected clock, with an in-memory store. The reader names questions by printed label and ignores crossed-out choices (`read-page` v3). `writeExam` settles near-duplicates in slot order so cached reruns replay exactly. A `blank` answer space of 2 or more lines prints as working space.
+- **Passes offline:** E11 (`EVAL_SPEND_CAP_USD=0 npm run eval -- E11`: 3 of 3 measures, $0.00). `npm test`, typecheck and lint are clean.
+- **Cache-only:** none in practice. E7 only needs Chrome plus an exam set, but the exam set comes from model calls, and the saved cache does not replay the current request sequence (a cap-0 run stops at the first uncached call: extractStyle, or the writer at question 1). After one paid E3 or E7 run, E7 and the cached halves of E4 to E6 rerun free. Without the cache, run E1 to E10 cold.
+- **Stale passes:** the new dev pack `fill-in-quiz` enlarges E1, E2 and E3's denominators, so their earlier passes need a paid re-run before they count.
+- Not built: E12 (M6, needs the web app's journey) and E13 (needs the owner's sign-off file).
+
+### Paid gates: commands and projected spend
+
+Prices are not in the repo: the client records what OpenRouter reports (`usage.cost`), and models are `google/gemini-4-hydrogen` (extract, read), `anthropic/claude-sonnet-5.5` (write, grade) and `openai/gpt-6.1-sol` (solve, judge). The projections below are from call counts and the costs seen so far (owner mock of 40 questions $2.88 cold; E1+E2 on 3 packs $0.17 with cache; E3 on 4 mocks $1.72 with some cache; slice $0.37), so treat them as rough (about 2x either way). The default cap is $30 (`EVAL_SPEND_CAP_USD`); a run stops at the cap. The owner must approve any run that could pass the build spec's cap.
+
+Shared: E3 to E7 use one exam set per run, 2 generations for every dev pack and material form: 4 packs x 4 forms (deck, web, topic list, PDF deck) x 2 = 32 tests, 61 questions per form-generation across the packs, so about 488 questions, each costing a writer call, a solver call and, for open questions, a second solver plus a judge. Cold, that is roughly 1,000 to 1,400 calls and $10 to $35. The call cache makes E4 to E7 reruns after E3 free, so run E3 first. `--holdout` adds `essay-exam` and `code-reading` (+136 questions, about +30%).
+
+| Gate | Command | Model calls and projected spend |
+| --- | --- | --- |
+| E1 | `npm run eval -- E1` | Reads each pack's decks and scanned decks; only `fill-in-quiz` is new. About 20 to 60 calls, $0.2 to $0.6. |
+| E2 | `npm run eval -- E2` | One extract call per pack (more with PDF samples, 20 pages a call). About 10 to 30 calls, $0.1 to $0.5. |
+| E3 | `npm run eval -- E3` | Builds the exam set above: $10 to $35, 10 to 25 minutes. Pass `--pack a,b` or `--form pdf_deck` to run less (filtered runs never touch the scoreboard). |
+| E4 | `npm run eval -- E4` | Needs at least two packs. Judge calls, both anchor orders: 64 generated comparisons plus ceiling and floor, at least 40 comparisons overall, 3 to 4 long prompts each. About 150 to 250 calls, $2 to $6, on top of the exam set. |
+| E5 | `npm run eval -- E5` | One grounding judge call per question plus topic classification: about 500 to 1,000 short calls, $2 to $7. |
+| E6 | `npm run eval -- E6` | A solver and an option-judge call per objective question (about 400): 800 or so calls, $3 to $8. |
+| E7 | `npm run eval -- E7` | No calls beyond the exam set; needs Chrome. |
+| E8 | `npm run fixtures:submissions` (free, local; needs the macOS handwriting fonts), then `npm run eval -- E8` | One read call per page image (282: scans and photos) plus transcription judge calls (about 160 open parts and 20 check pairs): about 450 calls, $3 to $8. |
+| E9 | `npm run fixtures:submissions`, then `npm run eval -- E9` | Grades 32 papers from gold readings; about one call per open question (about 80 questions). $1 to $3. |
+| E10 | `npm run eval -- E10` | Reuses E9's gradings through the cache, then grades every paper twice fresh (always paid), 20+ injection pairs (2 gradings each), a transcription check, readings for flags and the feedback judge: roughly 600 calls, $5 to $15. |
+| E11 | `npm run eval -- E11` | Free. Passes. |
+| `npm run eval:all` | `EVAL_SPEND_CAP_USD=<cap> npm run eval:all` | The sum, about $35 to $90 cold, above the $30 default cap, so set the cap deliberately. Rewrites `evals/SCOREBOARD.md` and counts toward a streak (two full passes in a row); add `--holdout` for the holdout packs at M7. |
+
+Suggested order, cheapest first: E11, E1 and E2, E3 on one pack (`--pack fill-in-quiz --form pdf_deck`, a few dollars), then E4 to E7, E8, E9, E10, then `eval:all`. The `--fresh` flag ignores the cache; do not use it unless you mean to pay again.
+
+### Owner rulings still open
+
+1. **E3 page bar** on the CME course (see Blocked): keep the bar, measure against the primary sample, or measure against the range.
+2. **Open questions counted per part:** E8/E9's fixtures have 160 open parts (80 questions) to meet the spec's 150 open answers. If you want 150 open questions, about 70 more authored answers are needed.
+3. **Scanned-PDF answers:** whether a student can answer on a scanned PDF of the paper (the fixtures upload scans and photos of the printed pages; there is no ruling on scanned PDFs as one file).
+4. **"Never beyond 10":** E9 reads "total within 5 percentage points on at least 90% of papers and never beyond 10" as 10 percentage points of the paper's available points, not 10 marks. Say if you meant marks.
+
 ## Hosted app deploy (2026-12-05)
 
 Task H7: `docs/hosting.md` now starts with Go-live steps (Supabase, worker on Railway or Fly, Vercel env, Auth URLs), spend knobs and a click-through checklist. `npm run smoke -- <url>` runs the free checks against a deployed site; `vercel.json` adds security headers. Not yet verified against a real deployment (needs the owner's Vercel, Supabase and worker host).

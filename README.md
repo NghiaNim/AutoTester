@@ -27,6 +27,27 @@ npm run stage        # lists the pipeline stages and their command-line argument
 npm run slice        # one pack from sample tests to a graded report (real model calls; cap SLICE_SPEND_CAP_USD, default $5)
 ```
 
+Evals (kind gate unless noted; all use the dev packs, `--holdout` adds the holdout packs):
+
+| Eval | What it checks | Cost |
+| --- | --- | --- |
+| E1 Ingestion | planted facts found in decks, web pages, PDFs and scanned PDFs; bad sources refused | model calls |
+| E2 Style extraction | the six style fields against each pack's gold | model calls |
+| E3 Structure and length | sections, counts, points, pages and words of generated tests | model calls, the largest |
+| E4 Style match | a blind judge compares generated tests with real samples | model calls |
+| E5 Grounding and coverage | each question is supported by its cited text; topics covered; no sample copying | model calls |
+| E6 Answer-key correctness | an independent solver agrees with the key; option flags; key position balance | model calls |
+| E7 Print-ready PDF | page size, QR codes, leftover markup, clipping, key leaks | Chrome, plus the exam set |
+| E8 Reading | page identification, missing/duplicate/foreign pages, options, changed answers, blanks, transcription | model calls; run `npm run fixtures:submissions` first |
+| E9 Grading accuracy | objective and open-ended scores and paper totals against gold | model calls; same fixtures |
+| E10 Trust | repeat stability, injection pairs, invariants, review flags, feedback agreement | model calls, always some fresh |
+| E11 Timer | remaining time, one time-up, late uploads (injected clock) | free |
+| E12 End to end | the whole journey in a headless browser | not built (M6) |
+| E13 Owner acceptance | the owner's own sign-off | needs `owner_inputs/signoff/E13.json` |
+| R1 to R5 (reported) | time, spend per cycle, regeneration share, review-flag rate, exemplar ablation | read from the same runs |
+
+Exact commands and projected spend for each paid gate are in `PROGRESS.md`.
+
 Eval flags: `--fresh` ignores the model-call cache, `--holdout` adds the holdout packs, `--owner` adds the owner's private packs in `owner_inputs/packs` (git-ignored). `--pack a,b` and `--form deck|web|topic_list|pdf_deck` narrow a run; a narrowed or owner run never rewrites the scoreboard or counts toward a streak.
 
 Slice flags: `--pack <dir>` (default `fixtures/packs/mc-quiz`), `--out <dir>` (default `evals/runs/slice-<timestamp>`), `--fresh`. It writes each stage's JSON, `exam.pdf`, the simulated filled-in pages and `summary.json`, and exits non-zero unless the objective questions are graded exactly as the simulated answers deserve.
