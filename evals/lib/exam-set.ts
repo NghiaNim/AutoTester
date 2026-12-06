@@ -69,6 +69,8 @@ export async function buildExamSet(packs: Pack[], deps: PipelineDeps, onlyForm?:
     ),
   );
   const server = await startFixtureServer(routes);
+  // Records the fixed fixture URL; only the fetch goes to this run's random port.
+  deps = { ...deps, fetchImpl: server.fetch };
   try {
     const entries: ExamSetEntry[] = [];
     for (const pack of packs) {
