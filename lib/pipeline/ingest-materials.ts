@@ -21,7 +21,7 @@ const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingm
 const PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 const SUPPORTED = "a slide deck (.pptx), a Word document (.docx), a picture (PNG, JPEG, GIF or WebP), a web link or a topic list";
 
-const TopicMapSchema = z.object({
+export const TopicMapSchema = z.object({
   units: z.array(
     z.object({
       name: z.string().describe("Short unit name in the materials' own terms: a lecture, chapter or major part"),

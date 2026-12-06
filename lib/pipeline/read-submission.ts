@@ -18,7 +18,7 @@ const CONCURRENCY = 4;
 /** Highest confidence a reading can keep once code has had to overrule what the reader said. */
 const OVERRULED_CONFIDENCE = 0.3;
 
-const PageReadingSchema = z.object({
+export const PageReadingSchema = z.object({
   questions: z.array(
     z.object({
       number: z.number().int(),

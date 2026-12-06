@@ -6,7 +6,7 @@ type Env = Record<string, string | undefined>;
 
 /** The smoke check stops paying past this, whatever happens. */
 const SMOKE_CAP_USD = 0.01;
-const Pong = z.object({ ok: z.boolean() });
+export const Pong = z.object({ ok: z.boolean() });
 
 export type SmokeResult = { ok: boolean; total_usd: number; not_ready: string[] };
 

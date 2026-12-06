@@ -22,7 +22,7 @@ export type GradeInput = {
 const CONCURRENCY = 4;
 const NO_ANSWER = "No answer was read.";
 
-const OpenGradeSchema = z.object({
+export const OpenGradeSchema = z.object({
   criteria: z.array(
     z.object({
       criterion_name: z.string(),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { AZURE_LIST_PRICES, createAzureClient, parseAzurePrices } from "@/lib/openrouter/azure";
+import { AZURE_LIST_PRICES, AZURE_MAX_PDF_PAGES, createAzureClient, parseAzurePrices } from "@/lib/openrouter/azure";
 import { createMemoryCache } from "@/lib/openrouter/cache";
 import { StructuredRequest, createOpenRouterClient } from "@/lib/openrouter/client";
 import { createLlmClient } from "@/lib/openrouter/provider";
@@ -284,5 +284,76 @@ describe("Azure Foundry client: spend cap robustness", () => {
     const result = await client(impl, { budgetUsd: Number.NaN }).structured(request);
     expect(result.error).toMatch(/spend cap/i);
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("Azure Foundry client: PDFs become page images", () => {
+  const PDF = "data:application/pdf;base64,JVBERi0xLjQK";
+  const pdfRequest = { ...request, user: [{ type: "text" as const, text: "File deck.pdf, pages 1 to 2." }, { type: "file" as const, filename: "deck.pdf", data_url: PDF }] };
+  const png = (n: number) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, n]);
+  function rasterizer(pages = 2) {
+    const seen: { bytes: Uint8Array; maxPages: number }[] = [];
+    const rasterizePdf = async (bytes: Uint8Array, maxPages: number) => {
+      seen.push({ bytes, maxPages });
+      return { data: Array.from({ length: pages }, (_, i) => png(i + 1)), error: null, status: 200 } as const;
+    };
+    return { rasterizePdf, seen };
+  }
+
+  it("sends each PDF page as a labelled PNG image part, in order, and no file parts", async () => {
+    const { impl, calls } = fakeFetch([good]);
+    const r = rasterizer(2);
+    const result = await client(impl, { rasterizePdf: r.rasterizePdf }).structured(pdfRequest);
+    expect(result.error).toBeNull();
+    expect(Buffer.from(r.seen[0]!.bytes).toString("latin1")).toBe("%PDF-1.4\n");
+    expect(r.seen[0]!.maxPages).toBe(AZURE_MAX_PDF_PAGES);
+    const content = (calls[0]!.body.messages as { content: { type: string }[] }[])[1]!.content;
+    expect(JSON.stringify(content)).not.toContain('"file"');
+    expect(content).toEqual([
+      { type: "text", text: "File deck.pdf, pages 1 to 2." },
+      { type: "text", text: "deck.pdf, page 1 of 2:" },
+      { type: "image_url", image_url: { url: `data:image/png;base64,${Buffer.from(png(1)).toString("base64")}` } },
+      { type: "text", text: "deck.pdf, page 2 of 2:" },
+      { type: "image_url", image_url: { url: `data:image/png;base64,${Buffer.from(png(2)).toString("base64")}` } },
+    ]);
+  });
+
+  it("does not render the PDF again on a cache hit", async () => {
+    const { impl, calls } = fakeFetch([good]);
+    const cache = createMemoryCache();
+    const r = rasterizer(1);
+    await client(impl, { cache, rasterizePdf: r.rasterizePdf }).structured(pdfRequest);
+    const again = await client(impl, { cache, rasterizePdf: r.rasterizePdf }).structured(pdfRequest);
+    expect(again.data?.meta.cached).toBe(true);
+    expect(r.seen).toHaveLength(1);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("fails clearly, without a model call, when the PDF cannot be rendered", async () => {
+    const { impl, calls } = fakeFetch([good]);
+    const rasterizePdf = async () => ({ data: null, error: "deck.pdf has 30 pages; at most 20 can be sent at once", status: 413 }) as const;
+    const result = await client(impl, { rasterizePdf }).structured(pdfRequest);
+    expect(result.error).toMatch(/deck\.pdf.*30 pages/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("OpenRouter still sends the PDF as a file part", async () => {
+    const or = fakeFetch([good]);
+    await createOpenRouterClient({ apiKey: "k", fetchImpl: or.impl }).structured(pdfRequest);
+    const content = (or.calls[0]!.body.messages as { content: unknown[] }[])[1]!.content;
+    expect(content[1]).toEqual({ type: "file", file: { filename: "deck.pdf", file_data: PDF } });
+  });
+});
+
+describe("Azure Foundry client: the service's own error text", () => {
+  it("reads a top-level message", async () => {
+    const impl = (async () => new Response(JSON.stringify({ message: "Invalid json schema: field 'anyOf': missing field 'type'" }), { status: 400, statusText: "Bad Request" })) as unknown as typeof fetch;
+    const result = await client(impl).structured(request);
+    expect(result.error).toBe("Model service error (400): Invalid json schema: field 'anyOf': missing field 'type'");
+  });
+
+  it("reads error.message", async () => {
+    const impl = (async () => new Response(JSON.stringify({ error: { message: "Image too large" } }), { status: 400, statusText: "Bad Request" })) as unknown as typeof fetch;
+    expect((await client(impl).structured(request)).error).toBe("Model service error (400): Image too large");
   });
 });

@@ -65,6 +65,8 @@ export type WireResponse = {
   choices?: { finish_reason?: string; message?: { content?: string | null } }[];
   usage?: { cost?: number; prompt_tokens?: number; completion_tokens?: number };
   error?: { message?: string; code?: string };
+  /** Some services (Azure's DeepSeek deployments) put the reason here instead of in `error.message`. */
+  message?: string;
 };
 
 export function wirePart(part: ChatPart) {
@@ -127,7 +129,12 @@ export type Transport = {
   /** The wire body, and the token limit it carries (named in the "whole token budget" error). */
   body<T>(request: StructuredRequest<T>): { body: Record<string, unknown>; maxTokens: number };
   /** Extra cache-key material, so one service's answers are never replayed as another's. */
-  cacheTag?: string;
+  cacheTag?: string | (<T>(request: StructuredRequest<T>) => string);
+  /**
+   * Turns the body into the one actually sent (e.g. PDF pages rendered to images). Runs only when no cached answer
+   * exists, so the cache key comes from the body before it; an error stops the call.
+   */
+  prepare?(body: Record<string, unknown>): Promise<Result<Record<string, unknown>>>;
   /** Refuses a request before any call, e.g. a model with no known price. */
   preflight?<T>(request: StructuredRequest<T>): string | null;
   /** The call's cost, or null when the response does not say (the call is then refused rather than counted as free). */
@@ -171,9 +178,10 @@ export function createClient(transport: Transport, options: ClientOptions): LlmC
     const data = (await response.json().catch(() => ({}))) as WireResponse;
     if (!response.ok || data.error) {
       const status = response.status || 502;
-      const message = [data.error?.code, data.error?.message ?? response.statusText].filter(Boolean).join(": ");
+      const reason = data.error?.message ?? (typeof data.message === "string" && data.message ? data.message : null) ?? response.statusText;
+      const message = [data.error?.code, reason].filter(Boolean).join(": ");
       const explained = transport.explain?.(message, status, request);
-      const error = explained?.error ?? `Model service error (${response.status}): ${data.error?.message ?? response.statusText}`;
+      const error = explained?.error ?? `Model service error (${response.status}): ${reason}`;
       const retryable = explained?.retryable ?? (status === 429 || status >= 500);
       return { ok: false, error, message, status, retryAfterMs: retryAfterMs(response), retryable };
     }
@@ -207,7 +215,8 @@ export function createClient(transport: Transport, options: ClientOptions): LlmC
       let body = built.body;
       const keyed = { body, prompt_version: request.prompt_version, ...(request.repeat === undefined ? {} : { repeat: request.repeat }) };
       // OpenRouter keeps its original key shape so its existing cache stays valid.
-      const key = hashRequest(transport.cacheTag ? { provider: transport.cacheTag, ...keyed } : keyed);
+      const tag = typeof transport.cacheTag === "function" ? transport.cacheTag(request) : transport.cacheTag;
+      const key = hashRequest(tag ? { provider: tag, ...keyed } : keyed);
 
       if (options.cache && !options.fresh && !request.fresh) {
         const hit = await options.cache.get(key);
@@ -223,6 +232,11 @@ export function createClient(transport: Transport, options: ClientOptions): LlmC
       if (transport.missing) return err(transport.missing, 500);
       const refused = transport.preflight?.(request);
       if (refused) return err(refused, 400);
+      if (transport.prepare) {
+        const prepared = await transport.prepare(body);
+        if (prepared.error !== null) return err(prepared.error, prepared.status);
+        body = prepared.data;
+      }
 
       let last: Result<never> = err("The model call was not attempted", 500);
       for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
