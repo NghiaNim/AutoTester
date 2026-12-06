@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accessToken, allowed } from "@/lib/app/access";
 
 let root: string;
@@ -24,5 +24,22 @@ describe("access", () => {
     expect(allowed({ ...lan, cookie: `a=b; study_token=${token}` })).toBe(true);
     for (const remoteAddress of ["127.0.0.1", "::1", "::ffff:127.0.0.1"]) expect(allowed({ ...lan, remoteAddress })).toBe(true);
     expect(allowed({ ...lan, remoteAddress: undefined })).toBe(false);
+  });
+  it("concurrent first calls create one token", async () => {
+    const tokens = await Promise.all([accessToken(root), accessToken(root), accessToken(root)]);
+    expect(new Set(tokens).size).toBe(1);
+  });
+  it("a fresh process state loads the token file under the cwd", async () => {
+    const token = await accessToken(root);
+    delete (globalThis as Record<string, unknown>).__studyAppToken;
+    const lan = { host: "h", remoteAddress: "10.0.0.5", cookie: undefined, query: { t: token } };
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
+    expect(allowed(lan)).toBe(true);
+    delete (globalThis as Record<string, unknown>).__studyAppToken;
+    expect(allowed({ ...lan, query: { t: "nope" } })).toBe(false);
+    cwd.mockReturnValue(path.join(root, "empty"));
+    delete (globalThis as Record<string, unknown>).__studyAppToken;
+    expect(allowed(lan)).toBe(false);
+    cwd.mockRestore();
   });
 });

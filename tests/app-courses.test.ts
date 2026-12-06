@@ -90,3 +90,17 @@ describe("courseOverview", () => {
     expect(res.error).toMatch(/prep/);
   });
 });
+
+describe("unreadable files", () => {
+  it("a corrupt attempt.json gives status error, not ready", async () => {
+    await put("c/study/style.json", FAKE_STYLE);
+    await put("c/study/materials.json", topics);
+    await put("c/study/mock-1/exam.json", { time_limit_minutes: 30, total_points: 20 });
+    await put("c/study/mock-1/attempt.json", "{not json");
+    await put("c/study/mock-2/exam.json", { time_limit_minutes: 30, total_points: 20 });
+    await put("c/study/mock-2/grade.json", "oops");
+    const res = await courseOverview(path.join(root, "c"));
+    expect(res.data!.mocks.map((m) => m.status)).toEqual(["error", "error"]);
+    expect(res.data!.mocks[0]!.message).toMatch(/attempt\.json is unreadable/);
+  });
+});

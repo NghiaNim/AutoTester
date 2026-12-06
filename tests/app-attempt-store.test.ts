@@ -1,7 +1,8 @@
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { writeFile } from "node:fs/promises";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FileAttemptStore } from "@/lib/app/attempt-store";
 import { markTimeUp, startAttempt } from "@/lib/timer/timer";
 
@@ -34,5 +35,19 @@ describe("FileAttemptStore", () => {
     const results = await Promise.all([markTimeUp(store, a.id, late), markTimeUp(new FileAttemptStore(mock), a.id, late), markTimeUp(store, a.id, late)]);
     expect(results.filter(Boolean)).toHaveLength(1);
     expect((await new FileAttemptStore(mock).get(a.id))!.time_up_at).toBe(late.toISOString());
+  });
+  it("two module instances (no shared lock) never clobber: the second create returns the first attempt", async () => {
+    const other = (await (async () => { vi.resetModules(); return import("@/lib/app/attempt-store"); })()).FileAttemptStore;
+    const [a, b] = await Promise.all([
+      new FileAttemptStore(mock).create({ exam_id: "e", minutes: 30, extra_time_factor: 1, started_at: "2026-03-01T10:00:00.000Z", deadline: "2026-03-01T10:30:00.000Z" }),
+      new other(mock).create({ exam_id: "e", minutes: 30, extra_time_factor: 1, started_at: "2026-03-01T10:20:00.000Z", deadline: "2026-03-01T10:50:00.000Z" }),
+    ]);
+    expect(a.started_at).toBe(b.started_at);
+    expect((await new FileAttemptStore(mock).get("mock-3"))!.started_at).toBe(a.started_at);
+  });
+  it("a corrupt attempt.json gives a clear error", async () => {
+    await new FileAttemptStore(mock).create({ exam_id: "e", minutes: 30, extra_time_factor: 1, started_at: "x", deadline: "y" });
+    await writeFile(path.join(mock, "attempt.json"), "{nope");
+    await expect(new FileAttemptStore(mock).get("mock-3")).rejects.toThrow(/attempt\.json is unreadable/);
   });
 });

@@ -4,12 +4,13 @@ import path from "node:path";
 import { z } from "zod";
 import { MaterialTopicSchema, StyleProfileSchema } from "@/lib/schemas";
 import type { StyleProfile } from "@/lib/schemas";
+import { attemptProblem } from "@/lib/app/attempt-store";
 import { openWorkspace } from "@/lib/study/workspace";
 import { Result, err, ok } from "@/lib/utils/result";
 
 export type CourseSummary = { id: string; prepared: boolean; mocks: number; last_result: { mock: number; total: number; max: number } | null };
-export type MockStatus = "ready" | "sitting" | "time_up" | "submitted" | "read" | "graded";
-export type MockSummary = { n: number; status: MockStatus; minutes: number; total_points: number; result: { total: number; max: number } | null; has_key_pdf: boolean };
+export type MockStatus = "ready" | "sitting" | "time_up" | "submitted" | "read" | "graded" | "error";
+export type MockSummary = { n: number; status: MockStatus; minutes: number; total_points: number; result: { total: number; max: number } | null; has_key_pdf: boolean; message?: string };
 export type CourseOverview = { style: StyleProfile; topics: { id: string; title: string; weight?: number }[]; mocks: MockSummary[] };
 
 /** The folder whose direct subfolders are courses: STUDY_ROOT, else `ex` under the working folder. */
@@ -98,8 +99,14 @@ async function hasFiles(dir: string): Promise<boolean> {
 }
 
 async function mockSummary(mockDir: string, n: number): Promise<MockSummary | null> {
+  const bad = (message: string): MockSummary => ({ n, status: "error", minutes: 0, total_points: 0, result: null, has_key_pdf: existsSync(path.join(mockDir, "key.pdf")), message });
   const exam = ExamFacts.safeParse(await readJson(path.join(mockDir, "exam.json")));
-  if (!exam.success) return null;
+  if (!exam.success) return bad("exam.json is unreadable");
+  if (existsSync(path.join(mockDir, "grade.json"))) {
+    if (!GradeFacts.safeParse(await readJson(path.join(mockDir, "grade.json"))).success) return bad("grade.json is unreadable");
+  }
+  const problem = await attemptProblem(mockDir);
+  if (problem) return bad(problem);
   const result = await gradeResult(mockDir);
   const attempt = (await readJson(path.join(mockDir, "attempt.json"))) as { time_up_at?: string | null } | undefined;
   let status: MockStatus = "ready";
