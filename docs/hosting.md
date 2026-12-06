@@ -1,6 +1,50 @@
 # Hosting setup
 
-Vercel serves the site; Supabase holds Auth, Postgres and private Storage; a worker runs long jobs.
+Vercel serves the site; Supabase holds Auth, Postgres and private Storage; a worker (Docker, on Railway or Fly) runs the long, paid jobs. Follow the Go-live steps in order; the sections after them are reference.
+
+## Go-live steps
+
+1. **Supabase project.** Create a project (note its region; put Vercel's function region close to it). Apply the migration (next section), check the `courses` bucket is private, and set Auth URLs (Sign-in section) once you know the site address; you can set a placeholder and come back.
+2. **Storage CORS.** Browsers upload straight to Storage with signed URLs. Supabase's Storage API accepts cross-origin uploads from any origin by default, which is safe here because each URL is signed and single-use. If the dashboard shows an allowed-origins setting for Storage, add the site address.
+3. **Worker first** (so jobs have somewhere to run): deploy it (Worker deploy, below) with `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_KEY`, `OPENROUTER_KEY` and the spend caps.
+4. **Vercel project.** Import the repo (Framework: Next.js; Node 22; build command `next build`, the default; output default). `vercel.json` adds the security headers. Add the Vercel environment variables below (Production), set `STUDY_MODE=hosted`, deploy. Set Functions region (Settings > Functions) near Supabase.
+5. **Back to Supabase Auth:** Site URL = the Vercel address (or custom domain), Redirect URLs include `<site>/auth/callback`. Redeploy if you changed `NEXT_PUBLIC_SITE_URL` (it is read at build time).
+6. **Free smoke check:** `npm run smoke -- https://<your site>` (details below).
+7. **Click-through checklist** (below) once, with a real account. It spends a few dollars.
+
+### Vercel environment variables
+
+Server only (never `NEXT_PUBLIC_`): `SUPABASE_KEY`. Public (shipped to the browser): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_AUTH_GOOGLE` (optional). Plus `STUDY_MODE=hosted`. The Vercel site needs no `OPENROUTER_KEY`: only the worker calls models. The `NEXT_PUBLIC_*` values are inlined at build time, so redeploy after changing them.
+
+Routes that check or delete stored files (`files/finish`, `uploads/finish`, account and course delete) set `export const maxDuration = 60`; Vercel's plan may cap it lower. Everything long runs on the worker, not in a function.
+
+### Spend knobs (set on the worker; owner-adjustable)
+
+Suggested launch values: `USER_SPEND_CAP_USD=15` per user, `JOB_SPEND_CAP_USD=3` per job, `MAX_CALL_USD=0.10` per model call. A prep or mock job needs the job cap above the in-flight margin plus $0.05 (4 x `MAX_CALL_USD` + $0.05 = $0.45 here). Raise or lower freely; the worker refuses a job with a readable message when the budget is short.
+
+### Worker deploy
+
+Railway (recommended): New project > Deploy from GitHub repo; Settings: Dockerfile path `worker/Dockerfile`, root directory the repo root; add a Volume mounted at `/data`; Variables from the worker rows of the table below; replicas 1; no public domain or port needed. Set `RAILWAY_RUN_UID=0` so the entrypoint can own the volume. Logs: the service's Deployments > View logs; on start it logs `worker <name>: waiting for jobs (user cap ..., job cap ...)`. Healthy means that line and no cache-folder probe error.
+
+Fly.io: `fly launch --no-deploy --dockerfile worker/Dockerfile`; remove the `[http_service]` block from `fly.toml` (the worker serves nothing); `fly volumes create data --size 1`; mount it at `/data` in `fly.toml`; `fly secrets set SUPABASE_KEY=... OPENROUTER_KEY=... NEXT_PUBLIC_SUPABASE_URL=...` and the caps via `[env]`; `fly scale count 1`; `fly deploy`; `fly logs`.
+
+Keep exactly one worker replica: the cache volume is not shared and spend settles per worker.
+
+### Free smoke check
+
+`npm run smoke -- https://<your site>` (or `SMOKE_URL=...`). No sign-in, no model calls. It checks: `/` redirects to `/login`; `/login` opens; the security headers are present; `/api/courses`, `/api/time` and `/api/account/delete` answer 401 without a session; `/auth/callback` ignores open-redirect `next` values. Exit code 1 if any check fails.
+
+### Click-through checklist (about $3 to $5)
+
+- [ ] Sign in with an emailed link (and Google, if enabled); the header shows your email.
+- [ ] Create a course; add a lecture file and a past exam from the browser.
+- [ ] Read course (paid): prep job runs, log lines stream, finishes.
+- [ ] Make mock (paid); open it and view the PDF.
+- [ ] Sit it: start, timer runs, confirm.
+- [ ] Upload photos of the answer pages.
+- [ ] Read (paid), then Grade (paid); the report opens.
+- [ ] Account > Delete my data; confirm you land signed out, and in Supabase the user's rows and Storage objects are gone. Also delete `/data/llm-cache/<user id>/` on the worker volume.
+
 
 ## Apply the database migration
 

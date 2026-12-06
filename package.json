@@ -8,6 +8,7 @@
     "start": "next start",
     "app": "tsx server.ts",
     "worker": "tsx worker/index.ts",
+    "smoke": "tsx scripts/smoke-hosted.ts",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

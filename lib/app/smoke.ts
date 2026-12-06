@@ -1,0 +1,42 @@
+/** Pure checks for scripts/smoke-hosted.ts, which probes a deployed site without signing in or spending anything. */
+
+/** The site address without a trailing slash; throws unless it starts with http:// or https://. */
+export function normalizeBase(raw: string): string {
+  const s = raw.trim().replace(/\/+$/, "");
+  if (!/^https?:\/\/[^/\s]+/i.test(s)) throw new Error(`The site address must start with http:// or https://, got "${raw}".`);
+  return s;
+}
+
+/** Where a Location header points, as a URL resolved against the site; null when absent or unparseable. */
+function target(location: string | null, base: string): URL | null {
+  if (!location) return null;
+  try {
+    return new URL(location, `${base}/`);
+  } catch {
+    return null;
+  }
+}
+
+/** A 3xx answer whose Location is the site's own /login page. `base` defaults to a placeholder for relative Locations. */
+export function sendsToLogin(status: number, location: string | null, base = "http://site.invalid"): boolean {
+  if (status < 300 || status > 399) return false;
+  const t = target(location, base);
+  return !!t && t.origin === new URL(base).origin && (t.pathname === "/login" || t.pathname.startsWith("/login/"));
+}
+
+/** A redirect (or nothing) that stays on the site: never another host, never a protocol-relative `//host`. */
+export function refusesOpenRedirect(status: number, location: string | null, base: string): boolean {
+  if (status < 300 || status > 399) return false;
+  if (location && (location.startsWith("//") || location.includes("\\"))) return false;
+  const t = target(location, base);
+  return !!t && t.origin === new URL(base).origin;
+}
+
+/** The security headers a response lacks (empty when all are present). */
+export function missingSecurityHeaders(headers: Headers): string[] {
+  const missing: string[] = [];
+  if (headers.get("x-content-type-options")?.toLowerCase() !== "nosniff") missing.push("x-content-type-options: nosniff");
+  if (!headers.get("referrer-policy")) missing.push("referrer-policy");
+  if (!headers.get("x-frame-options") && !/frame-ancestors/i.test(headers.get("content-security-policy") ?? "")) missing.push("x-frame-options");
+  return missing;
+}

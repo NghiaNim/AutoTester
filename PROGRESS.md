@@ -2,6 +2,10 @@
 
 Read this, `DECISIONS.md` and `evals/SCOREBOARD.md` at the start of every session.
 
+## Hosted app deploy (2026-12-05)
+
+Task H7: `docs/hosting.md` now starts with Go-live steps (Supabase, worker on Railway or Fly, Vercel env, Auth URLs), spend knobs and a click-through checklist. `npm run smoke -- <url>` runs the free checks against a deployed site; `vercel.json` adds security headers. Not yet verified against a real deployment (needs the owner's Vercel, Supabase and worker host).
+
 ## Where things stand (2026-12-03, evening)
 
 **The study MVP works on the owner's course: `npm run study` made mock #1 for CME 295, ready to print.** Branch `mvp-study` (not pushed). Spec: `docs/superpowers/specs/2026-12-03-study-mvp-design.md`; plan: `docs/superpowers/plans/2026-12-03-study-mvp.md` (Tasks 0 to 8). How to use it: README, "Study with it".

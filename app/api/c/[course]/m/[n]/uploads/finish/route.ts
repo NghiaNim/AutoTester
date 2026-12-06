@@ -5,3 +5,6 @@ export async function POST(request: Request, ctx: { params: Promise<{ course: st
   const { course, n } = await ctx.params;
   return storeFor(request).finishUpload(request, course, n);
 }
+
+/** Checks or removes stored files, which can take a while (seconds allowed on the host). */
+export const maxDuration = 60;

@@ -67,6 +67,18 @@ npm run study -- sheet ex/my_course 1       # free: score sheet to mark your own
   `would_pass_as_mine` is your yes/no per test. `key_errors` lists each wrong answer-key entry by question number (empty if none). `owner_total` is the sum of `your_points` from the score sheet and `ai_total` is the total in `grade.json`/`report.html`. The bar: yes on all three, at most one key error per 40 questions, and the totals within 7 points.
 - Keep course folders out of git (`ex/` is ignored).
 
+## Use the app
+
+```bash
+npm run app    # the local web app (custom server with the LAN gate); prints its address and a QR code for your phone
+```
+
+Open the printed address on this machine, or scan the QR code with your phone on the same Wi-Fi to photograph answer pages. Free: browsing, creating courses, adding files, printing, sitting a mock. Costs money (model calls): Read course (prep), Make mock, reading photos and Grading; each shows a paid button and is capped by the spend caps.
+
+## Hosted
+
+The same app runs hosted on Vercel with Supabase (sign-in, database, private storage) and a Docker worker for the paid jobs. Setup, environment variables, spend caps, the smoke check (`npm run smoke -- <site url>`) and the click-through checklist are in `docs/hosting.md`.
+
 ## Where things are
 
 - `lib/schemas`: data contracts. `lib/pipeline`: the seven stages. `lib/openrouter`: model client.

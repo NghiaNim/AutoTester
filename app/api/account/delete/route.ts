@@ -4,3 +4,6 @@ import { deleteDataRoute } from "@/lib/app/account";
 export async function POST(request: Request) {
   return deleteDataRoute(request);
 }
+
+/** Checks or removes stored files, which can take a while (seconds allowed on the host). */
+export const maxDuration = 60;
