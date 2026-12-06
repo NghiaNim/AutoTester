@@ -111,7 +111,7 @@ export async function runSlice(opts: SliceOptions): Promise<SliceResult> {
     for (const page of filled.data) await writeFile(path.join(out, "pages", page.name), page.bytes);
     log(`ok renderFilledPages (${filled.data.length} pages)`);
 
-    const readings = await stage("readSubmission", ReadingSetSchema, () => readSubmission(rendered, filled.data, deps));
+    const readings = await stage("readSubmission", ReadingSetSchema, () => readSubmission(rendered, filled.data, deps, style.layout));
     const report = await stage("gradeAttempt", GradeReportSchema, () =>
       gradeAttempt({ attempt_id: "slice", exam: rendered, key: key.data, readings, pages: filled.data, time_used_minutes: null, minutes_late: 0 }, deps),
     );

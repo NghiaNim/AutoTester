@@ -98,8 +98,11 @@ const STAGES: Record<string, Stage> = {
     },
   },
   readSubmission: {
-    usage: "--exam rendered.json <page images or a scanned PDF...>",
-    run: async (a, deps) => readSubmission(RenderedExamSchema.parse(await json(a.flags.exam, "exam")), await files(a.positional), deps),
+    usage: "--exam rendered.json --style s.json <page images or a scanned PDF...>",
+    run: async (a, deps) => {
+      const style = StyleProfileSchema.parse(await json(a.flags.style, "style"));
+      return readSubmission(RenderedExamSchema.parse(await json(a.flags.exam, "exam")), await files(a.positional), deps, style.layout);
+    },
   },
   gradeAttempt: {
     usage: "--exam rendered.json --key key.json --readings r.json [page images...]",

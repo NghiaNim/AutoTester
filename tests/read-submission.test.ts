@@ -3,6 +3,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { renderFilledPages, simulateResponses } from "@/evals/lib/simulate-submission";
+import { loadPrompt } from "@/lib/prompts/load";
 import { readSubmission, renderExam } from "@/lib/pipeline";
 import { normalizeOption, pageReport } from "@/lib/pipeline/read-submission";
 import { chromePath } from "@/lib/render/chrome";
@@ -115,7 +116,7 @@ describe("readSubmission", () => {
     });
     // Page 2 comes first; page 3 was never uploaded.
     const pages = [pngFile("p2.png", await pageWithQr(qrPayload(exam.id, 2, 3))), pngFile("p1.png", await pageWithQr(qrPayload(exam.id, 1, 3)))];
-    const result = await readSubmission(exam, pages, fakeDeps(llm));
+    const result = await readSubmission(exam, pages, fakeDeps(llm), LETTER_LAYOUT);
     expect(result.error).toBeNull();
     const set = ReadingSetSchema.parse(result.data);
 
@@ -135,13 +136,58 @@ describe("readSubmission", () => {
 
   it("refuses undecodable HEIC (422) and PDF (415) uploads, naming the file", async () => {
     const exam = renderedExam();
-    const heic = await readSubmission(exam, [{ name: "IMG_0001.HEIC", mime: "image/heic", bytes: new Uint8Array([0, 1]) }], fakeDeps(fakeLlm({})));
+    const heic = await readSubmission(exam, [{ name: "IMG_0001.HEIC", mime: "image/heic", bytes: new Uint8Array([0, 1]) }], fakeDeps(fakeLlm({})), LETTER_LAYOUT);
     expect(heic).toMatchObject({ status: 422 });
     expect(heic.error).toMatch(/IMG_0001\.HEIC/);
     expect(heic.error).toMatch(/could not be decoded/);
-    const pdf = await readSubmission(exam, [{ name: "scan.pdf", mime: "application/pdf", bytes: new Uint8Array([37, 80, 68, 70]) }], fakeDeps(fakeLlm({})));
+    const pdf = await readSubmission(exam, [{ name: "scan.pdf", mime: "application/pdf", bytes: new Uint8Array([37, 80, 68, 70]) }], fakeDeps(fakeLlm({})), LETTER_LAYOUT);
     expect(pdf).toMatchObject({ status: 415 });
     expect(pdf.error).toMatch(/scan\.pdf/);
+  });
+});
+
+describe("how the reader is told the questions", () => {
+  /** The 6-question exam with questions 4 to 6 moved into a second section, "Part B: Written answers". */
+  function twoSectionExam(): RenderedExam {
+    const base = renderedExam();
+    return RenderedExamSchema.parse({
+      ...base,
+      sections: [...base.sections, { id: "s2", title: "Part B: Written answers", instructions: "" }],
+      questions: base.questions.map((q) => (q.number >= 4 ? { ...q, section_id: "s2" } : q)),
+    });
+  }
+
+  const listingOf = async (layout: typeof LETTER_LAYOUT) => {
+    const exam = twoSectionExam();
+    const llm = fakeLlm({ page_reading: () => ({ questions: [] }) });
+    const pages = [pngFile("p2.png", await pageWithQr(qrPayload(exam.id, 2, 3)))];
+    const result = await readSubmission(exam, pages, fakeDeps(llm), layout);
+    expect(result.error).toBeNull();
+    expect(llm.requests).toHaveLength(1);
+    return llm.textOf(llm.requests[0]!);
+  };
+
+  it("the reader is told each question's printed label and section when numbering is per section", async () => {
+    // Page 2 holds global questions 3 and 4; 4 is the first question of Part B.
+    const text = await listingOf({ ...LETTER_LAYOUT, numbering: "per_section" });
+    expect(text).toMatch(/Question 3 \(printed as "3\." in "Part A"/);
+    expect(text).toMatch(/Question 4 \(printed as "1\." in "Part B: Written answers"/);
+  });
+
+  it("lists continuous numbering as Question N with label N.", async () => {
+    const text = await listingOf(LETTER_LAYOUT);
+    expect(text).toMatch(/Question 4 \(printed as "4\."/);
+    expect(text).not.toMatch(/Part B/);
+  });
+
+  it("read-page v3 is the prompt used, and it says a struck-through option is not marked", async () => {
+    const exam = twoSectionExam();
+    const llm = fakeLlm({ page_reading: () => ({ questions: [] }) });
+    await readSubmission(exam, [pngFile("p1.png", await pageWithQr(qrPayload(exam.id, 1, 3)))], fakeDeps(llm), LETTER_LAYOUT);
+    const v3 = await loadPrompt("read-page", 3);
+    expect(llm.requests[0]).toMatchObject({ prompt_version: "read-page.v3", system: v3.text });
+    expect(v3.text).toMatch(/struck[- ]through/i);
+    expect(v3.text).toMatch(/printed label/i);
   });
 });
 
@@ -203,7 +249,7 @@ describe("readSubmission with a HEIC photo", () => {
       }),
     });
     const bytes = new Uint8Array(await readFile(path.join(import.meta.dirname, "fixtures", "filled-page-1.heic")));
-    const result = await readSubmission(exam, [{ name: "IMG_0001.HEIC", mime: "image/heic", bytes }], fakeDeps(llm));
+    const result = await readSubmission(exam, [{ name: "IMG_0001.HEIC", mime: "image/heic", bytes }], fakeDeps(llm), LETTER_LAYOUT);
     expect(result.error).toBeNull();
     const set = ReadingSetSchema.parse(result.data);
     expect(set.page_report).toEqual({ expected_pages: 3, missing: [2, 3], duplicate: [], foreign: [] });

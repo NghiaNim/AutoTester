@@ -64,7 +64,7 @@ export async function identifyAttempts(submissions: LoadedSubmissions, version: 
  */
 export async function readAttempts(submissions: LoadedSubmissions, version: SubmissionVersion, deps: PipelineDeps): Promise<Map<string, ReadingSet>> {
   const results = await mapLimit(submissions.manifest.attempts, ATTEMPT_CONCURRENCY, async (attempt) => {
-    const read = await readSubmission(examOf(submissions, attempt).exam, await uploadFiles(submissions, attempt, version), deps);
+    const read = await readSubmission(examOf(submissions, attempt).exam, await uploadFiles(submissions, attempt, version), deps, examOf(submissions, attempt).layout);
     return [attempt.id, need(read, `readSubmission (${version} ${attempt.id})`)] as const;
   });
   return new Map(results);
