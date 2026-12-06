@@ -26,6 +26,11 @@ export type StructuredRequest<T> = {
    * answers vary (E10) must not replace the answer other runs replay. Not part of the request the model sees.
    */
   fresh?: boolean;
+  /**
+   * Tells independent samples of the same request apart in the call cache only (E10's repeat gradings). Never sent to
+   * the model, so a cached rerun replays every sample free while `--fresh` resamples them all.
+   */
+  repeat?: number;
 };
 
 export type CallMeta = { role: ModelRole; model: string; cost_usd: number; cached: boolean };
@@ -125,7 +130,8 @@ export type Transport = {
   cacheTag?: string;
   /** Refuses a request before any call, e.g. a model with no known price. */
   preflight?<T>(request: StructuredRequest<T>): string | null;
-  cost<T>(data: WireResponse, request: StructuredRequest<T>): number;
+  /** The call's cost, or null when the response does not say (the call is then refused rather than counted as free). */
+  cost<T>(data: WireResponse, request: StructuredRequest<T>): number | null;
   /** Rewrites a service error into a readable one. `retryable: false` stops retries. */
   explain?<T>(message: string, status: number, request: StructuredRequest<T>): { error: string; retryable?: boolean } | null;
   /** A body to try next after an error that is not retried as it is (e.g. without temperature), or null to give up. */
@@ -171,7 +177,12 @@ export function createClient(transport: Transport, options: ClientOptions): LlmC
       const retryable = explained?.retryable ?? (status === 429 || status >= 500);
       return { ok: false, error, message, status, retryAfterMs: retryAfterMs(response), retryable };
     }
-    const cost_usd = transport.cost(data, request);
+    const cost = transport.cost(data, request);
+    if (cost === null) {
+      const error = "Spend cost unknown — refusing to continue: the model service reported no cost for this call";
+      return { ok: false, error, message: error, status: 502, retryAfterMs: null, retryable: false };
+    }
+    const cost_usd = cost;
     const choice = data.choices?.[0];
     const content = choice?.message?.content;
     if (!content) {
@@ -190,9 +201,11 @@ export function createClient(transport: Transport, options: ClientOptions): LlmC
     spend: () => ({ ...summary, by_role: { ...summary.by_role } }),
 
     async structured<T>(request: StructuredRequest<T>) {
+      const cap = options.budgetUsd;
+      if (cap !== undefined && (!Number.isFinite(cap) || cap < 0)) return err(`The spend cap must be a number of dollars, zero or more (got ${cap}); refusing to make paid calls`, 500);
       const built = transport.body(request);
       let body = built.body;
-      const keyed = { body, prompt_version: request.prompt_version };
+      const keyed = { body, prompt_version: request.prompt_version, ...(request.repeat === undefined ? {} : { repeat: request.repeat }) };
       // OpenRouter keeps its original key shape so its existing cache stays valid.
       const key = hashRequest(transport.cacheTag ? { provider: transport.cacheTag, ...keyed } : keyed);
 
@@ -252,7 +265,7 @@ export function createOpenRouterClient(options: OpenRouterOptions): LlmClient {
         const body = buildBody(request);
         return { body, maxTokens: body.max_tokens };
       },
-      cost: (data) => data.usage?.cost ?? 0,
+      cost: (data) => (typeof data.usage?.cost === "number" && Number.isFinite(data.usage.cost) && data.usage.cost >= 0 ? data.usage.cost : null),
     },
     options,
   );

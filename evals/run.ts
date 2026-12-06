@@ -61,6 +61,10 @@ async function main(): Promise<number> {
   }
 
   const cap = Number(process.env.EVAL_SPEND_CAP_USD ?? DEFAULT_SPEND_CAP_USD);
+  if (!Number.isFinite(cap) || cap < 0) {
+    console.error(`EVAL_SPEND_CAP_USD must be a number of dollars, zero or more (got "${process.env.EVAL_SPEND_CAP_USD}")`);
+    return 2;
+  }
   const created = createDeps(root, { fresh, budgetUsd: cap, allowPrivateHosts: true });
   if (created.error !== null) {
     console.error(created.error);

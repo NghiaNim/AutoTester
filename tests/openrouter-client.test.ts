@@ -238,4 +238,37 @@ describe("OpenRouter client: file parts", () => {
     expect(sent).toContain("anyOf");
     expect(sent).not.toContain("oneOf");
   });
+
+  it("a repeat number is part of the cache key only, never sent to the model", async () => {
+    const { impl, calls } = fakeFetch([good]);
+    const cache = createMemoryCache();
+    const client = createOpenRouterClient({ apiKey: "k", fetchImpl: impl, cache });
+    await client.structured(request);
+    await client.structured({ ...request, repeat: 1 });
+    await client.structured({ ...request, repeat: 2 });
+    expect(calls).toHaveLength(3);
+    expect(calls[1]!.body).toEqual(calls[0]!.body);
+    expect(calls[2]!.body).toEqual(calls[0]!.body);
+    // A rerun replays all three samples free.
+    const rerun = createOpenRouterClient({ apiKey: undefined, fetchImpl: impl, cache });
+    for (const r of [undefined, 1, 2]) expect((await rerun.structured({ ...request, repeat: r })).data?.meta.cached).toBe(true);
+    expect(calls).toHaveLength(3);
+  });
+
+  it("refuses a non-finite or negative spend cap with a readable error", async () => {
+    for (const budgetUsd of [Number.NaN, -1, Number.POSITIVE_INFINITY]) {
+      const { impl, calls } = fakeFetch([good]);
+      const result = await createOpenRouterClient({ apiKey: "k", fetchImpl: impl, budgetUsd }).structured(request);
+      expect(result.error).toMatch(/spend cap/i);
+      expect(calls).toHaveLength(0);
+    }
+  });
+
+  it("does not count a response without a cost as free", async () => {
+    const impl = (async () => new Response(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: '{"answer":"4"}' } }], usage: {} }))) as typeof fetch;
+    const client = createOpenRouterClient({ apiKey: "k", fetchImpl: impl, sleep: noSleep });
+    const result = await client.structured(request);
+    expect(result.error).toMatch(/cost unknown/);
+    expect(client.spend().total_usd).toBe(0);
+  });
 });

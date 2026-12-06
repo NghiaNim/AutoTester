@@ -277,3 +277,12 @@ describe("provider selection", () => {
     expect(calls).toHaveLength(1);
   });
 });
+
+describe("Azure Foundry client: spend cap robustness", () => {
+  it("refuses a NaN spend cap", async () => {
+    const { impl, calls } = fakeFetch([good]);
+    const result = await client(impl, { budgetUsd: Number.NaN }).structured(request);
+    expect(result.error).toMatch(/spend cap/i);
+    expect(calls).toHaveLength(0);
+  });
+});
