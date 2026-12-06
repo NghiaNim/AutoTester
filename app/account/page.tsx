@@ -80,7 +80,9 @@ async function Account({ searchParams }: { searchParams: Search }) {
       <section className="rounded-lg border border-red-300 p-4 dark:border-red-800">
         <h2 className="text-lg font-semibold">Delete my data</h2>
         <p className="mt-2 leading-7">
-          Deletes your courses, uploaded files, mocks, results, spend record and cached answers, then your account. This cannot be undone.
+          Deletes your courses, uploaded files, mocks, results and cached answers, then your account, and cancels any job still waiting
+          to start. This cannot be undone. The amount you have spent is kept under a one-way hash of your email, so the spending limit
+          carries over if you sign up again.
         </p>
         {confirmError && (
           <p role="alert" className="mt-3 rounded border border-red-300 bg-red-50 p-3 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
@@ -89,7 +91,7 @@ async function Account({ searchParams }: { searchParams: Search }) {
         )}
         {page.busy ? (
           <p role="status" className="mt-3 leading-7">
-            A job is queued or running. Wait for it to finish, then come back to delete your data.
+            A job is running. Wait for it to finish, then come back to delete your data.
           </p>
         ) : (
           <form action="/api/account/delete" method="post" className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">

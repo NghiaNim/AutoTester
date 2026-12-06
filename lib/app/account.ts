@@ -6,9 +6,11 @@ import type { MakeAuth } from "@/lib/app/auth";
 import type { HostedContext } from "@/lib/app/store/supabase";
 
 /**
- * The hosted account page and "delete my data". Deleting goes, in order: refuse while a job is queued or running; remove
- * every Storage object under `<user id>/`; delete the user's rows; ask the worker to remove its cached answers for the user
- * (a delete_requests row it drains, since only the worker can reach CALL_CACHE_DIR); delete the auth user; sign out.
+ * The hosted account page and "delete my data". Deleting goes, in order: cancel the user's queued jobs (no worker has
+ * them yet) and refuse while one is running; remove every Storage object under `<user id>/`; keep the user's spend in the
+ * spend ledger (by email hash, so signing up again does not reset the cap) and delete the user's rows; ask the worker to
+ * remove its cached answers for the user (a delete_requests row it drains, since only the worker can reach
+ * CALL_CACHE_DIR); delete the auth user; sign this browser out.
  * Every step can be repeated, so a failure part-way leaves the account in place and the user can simply try again.
  */
 
@@ -24,12 +26,14 @@ export const DELETED_PATH = "/auth/deleted";
 
 /** The service-side steps of deleting one user's data. The real one runs on the service client; tests pass a fake. */
 export interface AccountAdmin {
-  /** Does the user have a queued or running job? */
-  activeJob(uid: string): Promise<boolean>;
+  /** Stops the user's queued jobs (queued -> stopped; a worker has not claimed them). Returns how many. */
+  cancelQueued(uid: string): Promise<number>;
+  /** Does the user have a running job? */
+  runningJob(uid: string): Promise<boolean>;
   /** Every Storage object name under `<uid>/` in the courses bucket. */
   listObjects(uid: string): Promise<string[]>;
   removeObjects(names: string[]): Promise<void>;
-  /** Deletes the user's attempts, jobs, courses and spend rows. */
+  /** Records the user's spend in the spend ledger, then deletes their attempts, jobs, courses, upload signs and spend rows. */
   deleteRows(uid: string): Promise<void>;
   /** Inserts a delete_requests row: the worker removes CALL_CACHE_DIR/<uid>/. */
   requestCacheDelete(uid: string): Promise<void>;
@@ -57,8 +61,18 @@ export function supabaseAccountAdmin(db: SupabaseClient): AccountAdmin {
     }
   }
   return {
-    async activeJob(uid) {
-      const { data, error } = await db.from("jobs").select("id").eq("user_id", uid).in("status", ["queued", "running"]).limit(1);
+    async cancelQueued(uid) {
+      const { data, error } = await db
+        .from("jobs")
+        .update({ status: "stopped", error: "Cancelled: you deleted your data.", finished_at: new Date().toISOString() })
+        .eq("user_id", uid)
+        .eq("status", "queued")
+        .select("id");
+      fail("Could not cancel your queued jobs", error);
+      return data?.length ?? 0;
+    },
+    async runningJob(uid) {
+      const { data, error } = await db.from("jobs").select("id").eq("user_id", uid).eq("status", "running").limit(1);
       fail("Could not check your jobs", error);
       return (data?.length ?? 0) > 0;
     },
@@ -68,8 +82,11 @@ export function supabaseAccountAdmin(db: SupabaseClient): AccountAdmin {
       fail("Could not delete your files", error);
     },
     async deleteRows(uid) {
+      // The spend outlives the account (spend_ledger, by email hash), so deleting cannot reset the per-user cap.
+      const ledger = await db.rpc("record_spend_ledger", { u: uid });
+      fail("Could not keep your spend total", ledger.error);
       // Courses cascade to jobs and attempts; deleting those first as well keeps this correct even without the cascade.
-      for (const table of ["attempts", "jobs", "courses", "spend"]) {
+      for (const table of ["attempts", "jobs", "courses", "upload_signs", "spend"]) {
         const { error } = await db.from(table).delete().eq("user_id", uid);
         fail(`Could not delete your ${table}`, error);
       }
@@ -140,7 +157,8 @@ export async function deleteDataRoute(request: Request, deps: AccountDeps = {}):
 
   try {
     const admin = (deps.admin ?? (() => envAdmin(env)))();
-    if (await admin.activeJob(uid)) return text("A job is still queued or running. Wait for it to finish, then delete your data.\n", 409);
+    await admin.cancelQueued(uid);
+    if (await admin.runningJob(uid)) return text("A job is still running. Wait for it to finish, then delete your data.\n", 409);
     const names = (await admin.listObjects(uid)).filter((n) => ownObject(uid, n));
     for (let i = 0; i < names.length; i += REMOVE_BATCH) await admin.removeObjects(names.slice(i, i + REMOVE_BATCH));
     await admin.deleteRows(uid);
@@ -149,9 +167,9 @@ export async function deleteDataRoute(request: Request, deps: AccountDeps = {}):
   } catch (e) {
     return text(`Not everything could be deleted: ${message(e)}. Your account is still there; go back and try again.\n`, 500);
   }
-  // The user no longer exists, so Auth may refuse the sign-out call; the client still clears the session cookies here.
+  // The user no longer exists, so a global sign-out would fail at Auth: clear this browser's session cookies only.
   try {
-    await auth.signOut();
+    await auth.signOut({ scope: "local" });
   } catch {
     // Cookies are cleared locally before the call to Auth.
   }
@@ -163,7 +181,7 @@ export type AccountPage = {
   spentUsd: number;
   capUsd: number;
   courses: { id: string; name: string }[];
-  /** A job is queued or running, so deleting is refused until it ends. */
+  /** A job is running, so deleting is refused until it ends (queued jobs are cancelled when deleting). */
   busy: boolean;
 };
 
@@ -183,7 +201,7 @@ export async function accountPage(ctx: HostedContext): Promise<AccountPage | nul
   fail("Could not read your spend", spend.error);
   const courses = await db.from("courses").select("id, name, user_id").eq("user_id", uid).order("name", { ascending: true });
   fail("Could not list your courses", courses.error);
-  const jobs = await db.from("jobs").select("id").eq("user_id", uid).in("status", ["queued", "running"]).limit(1);
+  const jobs = await db.from("jobs").select("id").eq("user_id", uid).eq("status", "running").limit(1);
   fail("Could not check your jobs", jobs.error);
 
   const spentRow = (spend.data as { total_usd: unknown }[] | null)?.[0];
