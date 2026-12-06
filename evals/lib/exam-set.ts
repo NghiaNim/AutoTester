@@ -35,6 +35,9 @@ export type ExamSetEntry = {
   /** Wall-clock time of the writeExam and renderExam calls for this test, and the spend they added (0 when served from the call cache). */
   generate_ms: number;
   spend_usd: number;
+  /** Model calls those steps made, and how many the call cache served. */
+  calls: number;
+  cached_calls: number;
 };
 
 /** Packs to run: those named by `pack` (all when unset) that have material for `form` (any form when unset). */
@@ -80,12 +83,13 @@ export async function buildExamSet(packs: Pack[], deps: PipelineDeps, onlyForm?:
         for (let generation = 1; generation <= GENERATIONS_PER_FORM; generation++) {
           const seed = `${pack.manifest.id}/${form}/${generation}`;
           const startedAt = Date.now();
-          const spentBefore = deps.llm.spend().total_usd;
+          const before = deps.llm.spend();
           const blueprint = need(planExam(style, materials, { version: generation, seed }), "planExam");
           const written = need(await writeExam(blueprint, { style, materials, avoid: [...earlier] }, deps), "writeExam");
           const rendered = need(await renderExam(written.exam, style.layout), "renderExam");
           const generate_ms = Date.now() - startedAt;
-          const spend_usd = deps.llm.spend().total_usd - spentBefore;
+          const after = deps.llm.spend();
+          const spend_usd = after.total_usd - before.total_usd;
           earlier.push(...written.exam.questions.map(avoidFromQuestion));
           entries.push({
             pack,
@@ -100,6 +104,8 @@ export async function buildExamSet(packs: Pack[], deps: PipelineDeps, onlyForm?:
             regenerated_questions: written.regenerated_questions,
             generate_ms,
             spend_usd,
+            calls: after.calls - before.calls,
+            cached_calls: after.cached_calls - before.cached_calls,
           });
         }
       }
