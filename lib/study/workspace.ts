@@ -49,6 +49,18 @@ export async function writeGenerated(ws: Workspace, file: string, data: string |
   await writeFile(path.join(ws.study, RECORD), JSON.stringify(record, null, 2));
 }
 
+/** Writes a file under `study/` as the owner's own: its hash is not recorded, so it counts as edited even if it equals what we generated. */
+export async function writeConfirmed(ws: Workspace, file: string, data: string | Uint8Array): Promise<void> {
+  const target = path.join(ws.study, file);
+  await mkdir(path.dirname(target), { recursive: true });
+  await writeFile(target, data);
+  const record = await readRecord(ws);
+  if (file in record) {
+    delete record[file];
+    await writeFile(path.join(ws.study, RECORD), JSON.stringify(record, null, 2));
+  }
+}
+
 /** True when the file exists and is not what we last wrote (or we never wrote it). */
 export async function isOwnerEdited(ws: Workspace, file: string): Promise<boolean> {
   const target = path.join(ws.study, file);
