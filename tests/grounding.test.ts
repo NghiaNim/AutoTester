@@ -188,7 +188,7 @@ describe("E5 fixes", () => {
       topic_classification: () => ({ topic_id: answers[i++ % 8], subject: "materials" }),
       grounding_verdict: (request: { user: { type: string; text?: string }[] }) => ({ supported: JSON.stringify(request.user).includes("Own chunk"), reason: "r" }),
     });
-    const outcome = await e05.run({ examSet: async () => entries, deps: fakeDeps(llm) } as never);
+    const outcome = await e05.run({ examSet: async () => ({ entries, failed: [] }), deps: fakeDeps(llm) } as never);
     const b = outcome.measures.find((m) => m.name.startsWith("(b)"))!;
     expect(b.pass).toBe(false);
     expect(b.value).toContain("3/4");

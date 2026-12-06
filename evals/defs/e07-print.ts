@@ -1,3 +1,4 @@
+import { skippedNotes } from "../lib/exam-set";
 import { screenshotPages, withChrome } from "@/lib/render/chrome";
 import { examHtml, pagesFromManifest } from "@/lib/render/exam-html";
 import { qrSvg } from "@/lib/render/qr";
@@ -15,8 +16,9 @@ export const e07: EvalDef = {
   bar: "Every exam passes every check. Zero leaks.",
 
   async run(ctx) {
-    const entries = await ctx.examSet();
-    const failures: string[] = [];
+    const set = await ctx.examSet();
+    const entries = set.entries;
+    const failures: string[] = skippedNotes(set);
     let sizeOk = 0;
     let countOk = 0;
     let qrOk = 0;

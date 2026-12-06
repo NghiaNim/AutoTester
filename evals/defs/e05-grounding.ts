@@ -1,3 +1,4 @@
+import { skippedNotes } from "../lib/exam-set";
 import { JUDGE_CHECK_SIZE, MAX_VERSION_OVERLAP, generalKnowledgeQuestions, groundingVerdicts, judgeCheck, sampleProblems, topicCoverage, versionOverlap } from "../lib/grounding";
 import { EvalDef, atLeast, every, formatRatio } from "../lib/types";
 
@@ -11,8 +12,9 @@ export const e05: EvalDef = {
   bar: "(a) At least 95%. (b) At least 90% when the test has as many questions as topics. (c) Zero. (d) At most 15%.",
 
   async run(ctx) {
-    const entries = await ctx.examSet();
-    const failures: string[] = [];
+    const set = await ctx.examSet();
+    const entries = set.entries;
+    const failures: string[] = skippedNotes(set);
 
     // The judge must pass its own check before (a) means anything.
     const check = await judgeCheck(entries, ctx.deps);
