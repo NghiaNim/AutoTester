@@ -208,6 +208,8 @@ export async function judgeCheck(entries: GroundingEntry[], deps: PipelineDeps):
   const picked = Array.from({ length: Math.min(JUDGE_CHECK_SIZE, candidates.length) }, (_, i) => candidates[Math.floor(i * step)]!);
 
   const result: JudgeCheck = { own: { supported: 0, total: 0 }, foreign: { unsupported: 0, total: 0 }, failures: [] };
+  // Each pick of a pack is shown the next question of another pack, so the foreign side is not one question's chunks every time.
+  const othersSeen = new Map<string, number>();
   for (const { entry, q } of picked) {
     const where = `${label(entry)} question ${q.number}`;
     const own = await judge(entry, q, citedChunks(entry, q), deps, `judge check, own chunks, ${where}`);
@@ -215,7 +217,11 @@ export async function judgeCheck(entries: GroundingEntry[], deps: PipelineDeps):
     if (own.supported) result.own.supported += 1;
     else result.failures.push(`judge check: ${where} with its own chunks was judged unsupported (${own.reason})`);
 
-    const other = candidates.find((c) => c.entry.pack.manifest.id !== entry.pack.manifest.id);
+    const packId = entry.pack.manifest.id;
+    const others = candidates.filter((c) => c.entry.pack.manifest.id !== packId);
+    const turn = othersSeen.get(packId) ?? 0;
+    othersSeen.set(packId, turn + 1);
+    const other = others.length > 0 ? others[turn % others.length] : undefined;
     let foreign: { id: string; text: string }[];
     if (other) foreign = citedChunks(other.entry, other.q);
     else {

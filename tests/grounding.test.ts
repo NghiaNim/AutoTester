@@ -177,6 +177,18 @@ describe("E5 fixes", () => {
     expect(foreignText).not.toContain("Kruskal");
   });
 
+  it("the foreign chunks rotate across the other packs' questions, one per pick", async () => {
+    const llm = fakeLlm({ grounding_verdict: { supported: true, reason: "r" } });
+    const pack = (id: string) =>
+      entry(id, 1, [1, 2, 3].map((n) => question(n, phrase(n * 10), [`${id}-c${n}`])), {
+        chunks: [1, 2, 3].map((n) => ({ id: `${id}-c${n}`, text: `chunk ${n} of ${id}` })),
+      });
+    await judgeCheck([pack("a"), pack("b")], fakeDeps(llm));
+    // Requests alternate own, foreign; the foreign ones for pack a's three picks.
+    const foreignForA = llm.requests.filter((_, i) => i % 2 === 1).slice(0, 3).map((r) => /chunk (\d) of b/.exec(llm.textOf(r))?.[1]);
+    expect(foreignForA).toEqual(["1", "2", "3"]);
+  });
+
   it("(b) fails when one eligible exam covers 50% even if three cover 100%", async () => {
     const topics = [{ id: "t1", name: "One" }, { id: "t2", name: "Two" }];
     const qs = (n: number) => [question(1, phrase(n)), question(2, phrase(n + 9))];
