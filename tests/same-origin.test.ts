@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { foreignPost as actionForeign } from "@/lib/app/actions";
 import { foreignPost as authForeign } from "@/lib/app/auth";
+import { mockFileResponse } from "@/lib/app/mock";
 
 // With Referrer-Policy: no-referrer, Chrome sends `Origin: null` on a same-origin form post. Sec-Fetch-Site is set by the
 // browser and cannot be forged by a page, so `Origin: null` is trusted only when it says same-origin.
@@ -44,5 +45,31 @@ describe("Referrer-Policy", () => {
     const policy = vercel.headers.flatMap((h) => h.headers).find((h) => h.key === "Referrer-Policy");
     expect(policy?.value).toBe("same-origin");
     expect(await readFile("server.ts", "utf8")).toContain(`res.setHeader("Referrer-Policy", "same-origin")`);
+  });
+});
+
+describe("framing", () => {
+  type Rule = { source: string; headers: { key: string; value: string }[] };
+  const rules = async () => (JSON.parse(await readFile("vercel.json", "utf8")) as { headers: Rule[] }).headers;
+
+  it("Vercel lets the app frame its own pages (the report embed) and nobody else", async () => {
+    const all = await rules();
+    const every = all.find((r) => r.source === "/(.*)")!;
+    expect(every.headers.find((h) => h.key === "X-Frame-Options")?.value).toBe("SAMEORIGIN");
+    const csp = all.flatMap((r) => r.headers.filter((h) => h.key === "Content-Security-Policy").map((h) => ({ source: r.source, value: h.value })));
+    expect(csp).toEqual([{ source: "/((?!api/c/).*)", value: "frame-ancestors 'self'" }]);
+  });
+
+  it("the local server sends the same framing headers", async () => {
+    const src = await readFile("server.ts", "utf8");
+    expect(src).toContain(`res.setHeader("X-Frame-Options", "SAMEORIGIN")`);
+    expect(src).toContain(`res.setHeader("Content-Security-Policy", "frame-ancestors 'self'")`);
+  });
+
+  it("the served report keeps its sandbox and may be framed only by the app", () => {
+    const csp = mockFileResponse(new Uint8Array([60]), "report.html", 1).headers.get("content-security-policy")!;
+    expect(csp).toContain("sandbox");
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).toContain("frame-ancestors 'self'");
   });
 });

@@ -37,7 +37,9 @@ export function missingSecurityHeaders(headers: Headers): string[] {
   const missing: string[] = [];
   if (headers.get("x-content-type-options")?.toLowerCase() !== "nosniff") missing.push("x-content-type-options: nosniff");
   if (!headers.get("referrer-policy")) missing.push("referrer-policy");
-  if (!headers.get("x-frame-options") && !/frame-ancestors/i.test(headers.get("content-security-policy") ?? "")) missing.push("x-frame-options");
+  // SAMEORIGIN, not DENY: the report page embeds the app's own report.html.
+  if (headers.get("x-frame-options")?.toUpperCase() !== "SAMEORIGIN") missing.push("x-frame-options: SAMEORIGIN");
+  if (!/frame-ancestors\s+'self'\s*(;|$)/i.test(headers.get("content-security-policy") ?? "")) missing.push("content-security-policy: frame-ancestors 'self'");
   return missing;
 }
 

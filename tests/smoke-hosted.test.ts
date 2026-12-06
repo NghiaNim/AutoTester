@@ -27,9 +27,19 @@ describe("smoke check helpers", () => {
   });
 
   it("lists the security headers a response lacks", () => {
-    const good = new Headers({ "x-content-type-options": "nosniff", "referrer-policy": "same-origin", "x-frame-options": "DENY" });
+    const good = new Headers({ "x-content-type-options": "nosniff", "referrer-policy": "same-origin", "x-frame-options": "SAMEORIGIN", "content-security-policy": "frame-ancestors 'self'" });
     expect(missingSecurityHeaders(good)).toEqual([]);
-    expect(missingSecurityHeaders(new Headers({ "x-content-type-options": "sniff" }))).toEqual(["x-content-type-options: nosniff", "referrer-policy", "x-frame-options"]);
+    expect(missingSecurityHeaders(new Headers({ "x-content-type-options": "sniff" }))).toEqual([
+      "x-content-type-options: nosniff",
+      "referrer-policy",
+      "x-frame-options: SAMEORIGIN",
+      "content-security-policy: frame-ancestors 'self'",
+    ]);
+    // DENY would block the app's own report embed.
+    expect(missingSecurityHeaders(new Headers({ "x-content-type-options": "nosniff", "referrer-policy": "same-origin", "x-frame-options": "DENY", "content-security-policy": "frame-ancestors 'none'" }))).toEqual([
+      "x-frame-options: SAMEORIGIN",
+      "content-security-policy: frame-ancestors 'self'",
+    ]);
   });
 
   it("probes routes that exist: the clock answers 200, signed-out posts and an authenticated GET answer 401", () => {

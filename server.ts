@@ -57,6 +57,9 @@ async function main(): Promise<void> {
     // The address may carry the token; never pass it on to another site. same-origin (not no-referrer) so a same-origin
     // form post carries a real Origin header instead of `Origin: null`.
     res.setHeader("Referrer-Policy", "same-origin");
+    // Only the app's own pages may frame it (the report page embeds report.html).
+    res.setHeader("X-Frame-Options", "SAMEORIGIN");
+    res.setHeader("Content-Security-Policy", "frame-ancestors 'self'");
     if (!verdict.allow) {
       res.writeHead(403, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
       res.end(REFUSED);

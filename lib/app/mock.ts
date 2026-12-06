@@ -218,7 +218,7 @@ export function mockFileResponse(bytes: Uint8Array, name: string, n: number): Re
       "cache-control": "no-store",
       "content-disposition": `inline; filename="mock-${n}-${name}"`,
       // The report is our own HTML; keep it from running scripts or reaching out.
-      ...(name === "report.html" ? { "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; sandbox" } : {}),
+      ...(name === "report.html" ? { "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; sandbox; frame-ancestors 'self'" } : {}),
     },
   });
 }
