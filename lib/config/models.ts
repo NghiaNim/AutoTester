@@ -24,16 +24,17 @@ export const PROVISIONAL_MODELS: ModelConfig = {
 /**
  * The cheap preset used when the provider is Azure AI Foundry. Provisional until the evals pick each role (see DECISIONS.md).
  * The part after the slash is the Azure deployment or model name; the family before it drives the different-family rule.
- * DeepSeek-V4.1-Flash is a deployment in the owner's Foundry project (vision and strict JSON schema checked live on 2026-12-06);
- * gpt-5-mini is called without a deployment and fails with a readable "not ready" error until its instant-inference quota is ready.
+ * DeepSeek-V4.1-Flash is a deployment in the owner's Foundry project (vision and strict JSON schema checked live on 2026-12-06).
+ * Every role uses it: the owner chose one model family on Azure (2026-12-06), so the different-family rule is off here
+ * unless ALLOW_SAME_FAMILY=0 (see DECISIONS.md).
  */
 export const AZURE_MODELS: ModelConfig = {
   extract: { model: "deepseek/DeepSeek-V4.1-Flash", temperature: 0 },
   write: { model: "deepseek/DeepSeek-V4.1-Flash", temperature: 0.7 },
-  solve: { model: "openai/gpt-5-mini", temperature: 0 },
+  solve: { model: "deepseek/DeepSeek-V4.1-Flash", temperature: 0 },
   read: { model: "deepseek/DeepSeek-V4.1-Flash", temperature: 0 },
   grade: { model: "deepseek/DeepSeek-V4.1-Flash", temperature: 0.1 },
-  judge: { model: "openai/gpt-5-mini", temperature: 0 },
+  judge: { model: "deepseek/DeepSeek-V4.1-Flash", temperature: 0 },
 };
 
 export const LLM_PROVIDERS = ["azure", "openrouter"] as const;
@@ -66,8 +67,12 @@ export function loadModelConfig(env: Env = process.env): Result<ModelConfig> {
     }
     config[role] = { model, temperature: preset[role].temperature };
   }
+  // The spec wants the solver and judge from another family than the writer. The owner waived it on Azure (2026-12-06);
+  // ALLOW_SAME_FAMILY=1 waives it anywhere, ALLOW_SAME_FAMILY=0 restores it on Azure.
+  const flag = env.ALLOW_SAME_FAMILY?.trim();
+  const allowSame = flag ? flag === "1" : provider.data === "azure";
   const writer = modelFamily(config.write.model);
-  for (const role of ["solve", "judge"] as const) {
+  for (const role of allowSame ? [] : (["solve", "judge"] as const)) {
     if (modelFamily(config[role].model) === writer) {
       return err(
         `The ${role} model (${config[role].model}) must come from a different family than the writer (${config.write.model})`,

@@ -41,14 +41,19 @@ describe("model provider", () => {
     const config = loadModelConfig({ OPENROUTER_KEY: "k" });
     for (const role of MODEL_ROLES) expect(config.data![role].model).toBe(PROVISIONAL_MODELS[role].model);
   });
-  it("uses the cheap Azure preset for Azure: a DeepSeek writer, OpenAI solver and judge", () => {
+  it("uses DeepSeek for every role on Azure (owner, 2026-12-06)", () => {
     const config = loadModelConfig({ AZURE_FOUNDRY_KEY: "k" });
     expect(config.error).toBeNull();
-    for (const role of MODEL_ROLES) expect(config.data![role].model).toBe(AZURE_MODELS[role].model);
-    for (const role of ["write", "extract", "read", "grade"] as const) expect(config.data![role].model).toBe("deepseek/DeepSeek-V4.1-Flash");
-    for (const role of ["solve", "judge"] as const) expect(config.data![role].model).toBe("openai/gpt-5-mini");
-    expect(modelFamily(config.data!.solve.model)).not.toBe(modelFamily(config.data!.write.model));
-    expect(modelFamily(config.data!.judge.model)).not.toBe(modelFamily(config.data!.write.model));
+    for (const role of MODEL_ROLES) expect(config.data![role].model).toBe("deepseek/DeepSeek-V4.1-Flash");
+    expect(modelFamily(config.data!.solve.model)).toBe(modelFamily(config.data!.write.model));
+  });
+  it("enforces the different-family rule on Azure when ALLOW_SAME_FAMILY=0", () => {
+    expect(loadModelConfig({ AZURE_FOUNDRY_KEY: "k", ALLOW_SAME_FAMILY: "0" }).error).toMatch(/different family/);
+  });
+  it("still enforces the different-family rule on OpenRouter unless ALLOW_SAME_FAMILY=1", () => {
+    const env = { OPENROUTER_KEY: "k", MODEL_SOLVE: "anthropic/claude-x" };
+    expect(loadModelConfig(env).error).toMatch(/different family/);
+    expect(loadModelConfig({ ...env, ALLOW_SAME_FAMILY: "1" }).error).toBeNull();
   });
   it("still takes MODEL_<ROLE> overrides on Azure", () => {
     expect(loadModelConfig({ AZURE_FOUNDRY_KEY: "k", MODEL_GRADE: "openai/gpt-4.1-mini" }).data!.grade.model).toBe("openai/gpt-4.1-mini");

@@ -92,10 +92,10 @@ The migration creates the bucket `courses` as private (50 MB per object, only th
 
 ### Azure AI Foundry models
 
-With `LLM_PROVIDER=azure` (the default once `AZURE_FOUNDRY_KEY` is set) the roles use a cheap preset: write, extract, read and grade on `deepseek/DeepSeek-V4.1-Flash`, solve and judge on `openai/gpt-5-mini` (a different family from the writer, as the spec requires). The part after the slash is the Azure deployment or model name. `MODEL_<ROLE>` overrides still work.
+With `LLM_PROVIDER=azure` (the default once `AZURE_FOUNDRY_KEY` is set) every role uses `deepseek/DeepSeek-V4.1-Flash`, a deployment in the owner's Foundry project. The spec's rule that the solver and judge come from a different family than the writer is waived on Azure by the owner (2026-12-06); set `ALLOW_SAME_FAMILY=0` and point `MODEL_SOLVE` / `MODEL_JUDGE` at another deployed family to restore it. `MODEL_<ROLE>` overrides any role.
 
 - A model that needs a deployment answers "Deploy <model> in Azure AI Foundry (see docs/hosting.md)". Deploy it in the Foundry portal (Models + endpoints > Deploy model) under exactly that deployment name, or point `MODEL_<ROLE>` at an existing deployment.
-- `gpt-5-mini` runs without a deployment once the subscription's instant-inference quota is ready; until then calls answer "<model> is not ready yet". Retry later or deploy it.
+- Deploymentless models such as `gpt-5-mini` answer "<model> is not ready yet" until the subscription has instant-inference quota for them; deploy them instead.
 - Spend is computed from the reported tokens and a price table in `lib/openrouter/azure.ts` (list estimates: check the invoice). Set `AZURE_PRICES` for any other model.
 - `npm run azure:smoke -- --yes` makes one tiny paid call per preset model (under $0.01 in total) and prints tokens and cost.
 
