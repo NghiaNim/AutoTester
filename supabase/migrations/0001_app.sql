@@ -11,7 +11,7 @@ create table public.jobs (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users (id) on delete cascade,
   course_id uuid not null references public.courses (id) on delete cascade,
-  kind text not null,
+  kind text not null check (kind in ('prep', 'exam', 'read', 'grade')),
   status text not null default 'queued' check (status in ('queued', 'running', 'done', 'failed', 'stopped')),
   attempts integer not null default 0,
   lines jsonb not null default '[]'::jsonb,
@@ -58,7 +58,8 @@ alter table public.attempts enable row level security;
 alter table public.spend enable row level security;
 alter table public.llm_cache enable row level security;
 
--- Owner policies: a user sees and changes only their own rows.
+-- Owner policies. Courses are user-writable; jobs, attempts and spend are select-only
+-- for users and written by the server with the service key.
 create policy courses_owner_select on public.courses for select to authenticated
   using (user_id = (select auth.uid()));
 create policy courses_owner_insert on public.courses for insert to authenticated
@@ -70,20 +71,8 @@ create policy courses_owner_delete on public.courses for delete to authenticated
 
 create policy jobs_owner_select on public.jobs for select to authenticated
   using (user_id = (select auth.uid()));
-create policy jobs_owner_insert on public.jobs for insert to authenticated
-  with check (user_id = (select auth.uid()));
-create policy jobs_owner_update on public.jobs for update to authenticated
-  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
-create policy jobs_owner_delete on public.jobs for delete to authenticated
-  using (user_id = (select auth.uid()));
 
 create policy attempts_owner_select on public.attempts for select to authenticated
-  using (user_id = (select auth.uid()));
-create policy attempts_owner_insert on public.attempts for insert to authenticated
-  with check (user_id = (select auth.uid()));
-create policy attempts_owner_update on public.attempts for update to authenticated
-  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
-create policy attempts_owner_delete on public.attempts for delete to authenticated
   using (user_id = (select auth.uid()));
 
 -- Spend is readable by its owner; only the service role writes it (add_spend).
@@ -140,13 +129,57 @@ begin
 end;
 $$;
 
-create or replace function public.heartbeat(job uuid)
-returns void
-language sql
+create or replace function public.heartbeat(job uuid, worker text)
+returns boolean
+language plpgsql
 security definer
 set search_path = ''
 as $$
-  update public.jobs set heartbeat_at = now() where id = job and status = 'running';
+declare
+  n integer;
+begin
+  update public.jobs set heartbeat_at = now()
+   where id = job and claimed_by = worker and status = 'running';
+  get diagnostics n = row_count;
+  return n > 0;
+end;
+$$;
+
+create or replace function public.finish_job(job uuid, worker text, status text, error text)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  n integer;
+begin
+  update public.jobs j
+     set status = finish_job.status, error = finish_job.error, finished_at = now()
+   where j.id = job and j.claimed_by = worker and j.status = 'running'
+     and finish_job.status in ('done', 'failed', 'stopped');
+  get diagnostics n = row_count;
+  return n > 0;
+end;
+$$;
+
+create or replace function public.append_job_lines(job uuid, worker text, lines jsonb, spent numeric)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  n integer;
+begin
+  update public.jobs j
+     set lines = j.lines || append_job_lines.lines,
+         spent_usd = append_job_lines.spent,
+         heartbeat_at = now()
+   where j.id = job and j.claimed_by = worker and j.status = 'running';
+  get diagnostics n = row_count;
+  return n > 0;
+end;
 $$;
 
 create or replace function public.add_spend(user_id uuid, usd numeric)
@@ -159,14 +192,45 @@ as $$
   on conflict (user_id) do update set total_usd = s.total_usd + excluded.total_usd;
 $$;
 
+-- Checks the cap and adds the amount in one statement; false when it would pass the cap.
+create or replace function public.reserve_spend(u uuid, usd numeric, cap numeric)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  n integer;
+begin
+  insert into public.spend as s (user_id, total_usd)
+  select u, usd where usd <= cap
+  on conflict (user_id) do update set total_usd = s.total_usd + excluded.total_usd
+    where s.total_usd + excluded.total_usd <= cap;
+  get diagnostics n = row_count;
+  return n > 0;
+end;
+$$;
+
 revoke all on function public.requeue_stale_jobs() from public, anon, authenticated;
 grant execute on function public.requeue_stale_jobs() to service_role;
 revoke all on function public.claim_job(text) from public, anon, authenticated;
 grant execute on function public.claim_job(text) to service_role;
-revoke all on function public.heartbeat(uuid) from public, anon, authenticated;
-grant execute on function public.heartbeat(uuid) to service_role;
+revoke all on function public.heartbeat(uuid, text) from public, anon, authenticated;
+grant execute on function public.heartbeat(uuid, text) to service_role;
+revoke all on function public.finish_job(uuid, text, text, text) from public, anon, authenticated;
+grant execute on function public.finish_job(uuid, text, text, text) to service_role;
+revoke all on function public.append_job_lines(uuid, text, jsonb, numeric) from public, anon, authenticated;
+grant execute on function public.append_job_lines(uuid, text, jsonb, numeric) to service_role;
 revoke all on function public.add_spend(uuid, numeric) from public, anon, authenticated;
 grant execute on function public.add_spend(uuid, numeric) to service_role;
+revoke all on function public.reserve_spend(uuid, numeric, numeric) from public, anon, authenticated;
+grant execute on function public.reserve_spend(uuid, numeric, numeric) to service_role;
+
+-- Table privileges: users cannot write jobs, attempts or spend, and never touch llm_cache.
+revoke insert, update, delete on public.jobs from authenticated, anon;
+revoke insert, update, delete on public.attempts from authenticated, anon;
+revoke insert, update, delete on public.spend from authenticated, anon;
+revoke all on public.llm_cache from anon, authenticated;
 
 -- Private storage bucket; objects live under <user_id>/<course_id>/...
 insert into storage.buckets (id, name, public) values ('courses', 'courses', false)

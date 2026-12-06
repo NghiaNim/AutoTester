@@ -29,17 +29,31 @@ describe("hosted schema (static SQL checks)", () => {
     }
   });
 
+  it("makes jobs, attempts and spend server-written", () => {
+    for (const t of ["jobs", "attempts", "spend"]) {
+      expect(sql, t).not.toMatch(new RegExp(`create policy [^;]*on public\\.${t}\\s+for (insert|update|delete|all)`));
+      expect(sql, t).toMatch(new RegExp(`revoke insert, update, delete on public\\.${t} from authenticated, anon`));
+    }
+    expect(sql).toMatch(/revoke all on public\.llm_cache from anon, authenticated/);
+  });
+
+  it("checks the caller in worker functions", () => {
+    expect(sql).toContain("function public.heartbeat(job uuid, worker text)");
+    expect(sql.match(/claimed_by = worker/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(sql).toMatch(/check \(kind in \('prep', 'exam', 'read', 'grade'\)\)/);
+  });
+
   it("gives llm_cache no policy", () => {
     expect(sql).not.toMatch(/create policy [^;]*on public\.llm_cache/);
   });
 
   it("locks job functions to the service role", () => {
-    for (const fn of ["claim_job(text)", "heartbeat(uuid)", "requeue_stale_jobs()", "add_spend(uuid, numeric)"]) {
+    for (const fn of ["claim_job(text)", "heartbeat(uuid, text)", "finish_job(uuid, text, text, text)", "append_job_lines(uuid, text, jsonb, numeric)", "reserve_spend(uuid, numeric, numeric)", "requeue_stale_jobs()", "add_spend(uuid, numeric)"]) {
       const f = fn.replace(/[()]/g, "\\$&");
       expect(sql, fn).toMatch(new RegExp(`revoke all on function public\\.${f}\\s+from public, anon, authenticated`));
       expect(sql, fn).toMatch(new RegExp(`grant execute on function public\\.${f}\\s+to service_role`));
     }
-    for (const name of ["claim_job", "heartbeat", "add_spend"]) {
+    for (const name of ["claim_job", "heartbeat", "finish_job", "append_job_lines", "add_spend", "reserve_spend"]) {
       const body = sql.match(new RegExp(`create or replace function public\\.${name}[\\s\\S]*?\\$\\$;`))?.[0] ?? "";
       expect(body, name).toContain("security definer");
       expect(body, name).toContain("set search_path = ''");
