@@ -6,6 +6,13 @@ import type { InputFile } from "@/lib/pipeline/types";
 
 export type Workspace = { dir: string; study: string; mockDir(n: number): string };
 
+/**
+ * Set by the app when a course's files change (added or removed), below the course folder. While it exists the app's
+ * "Read my course" runs prep with redo, so outputs a partial run made from the old files are rebuilt; only a prep that
+ * finishes removes it (locally the app, hosted the worker).
+ */
+export const REDO_MARKER = "study/.redo-pending";
+
 const RECORD = ".generated.json";
 const MIME: Record<string, string> = {
   ".pdf": "application/pdf",

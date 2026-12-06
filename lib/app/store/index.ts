@@ -6,6 +6,7 @@ import { cookies } from "next/headers";
 import { appEnv } from "@/lib/app/actions";
 import { signedOutError, supabasePublicEnv } from "@/lib/app/auth";
 import type { CookieJar, CookieToSet } from "@/lib/app/auth";
+import { DEFAULT_MAX_CALL_USD } from "@/lib/app/spend-rule";
 import { folderStore } from "@/lib/app/store/folder";
 import { supabaseStore } from "@/lib/app/store/supabase";
 import type { HostedContext } from "@/lib/app/store/supabase";
@@ -79,6 +80,7 @@ export function hostedContext(readCookies: () => Cookie[] | Promise<Cookie[]>, e
     },
     userCapUsd: positive(env, "USER_SPEND_CAP_USD", 5),
     jobCapUsd: positive(env, "JOB_SPEND_CAP_USD", 2),
+    maxCallUsd: positive(env, "MAX_CALL_USD", DEFAULT_MAX_CALL_USD),
   };
 }
 

@@ -111,7 +111,7 @@ export function CourseActions({ course, actions, cap, job: initialJob }: Props) 
         </p>
       )}
 
-      {job && <JobPanel job={job} />}
+      {job && <JobPanel job={job} course={course} onChange={setJob} />}
     </section>
   );
 }

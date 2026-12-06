@@ -10,6 +10,7 @@ import { currentJob } from "@/lib/app/jobs";
 import { decodeProblem, readJsonBody } from "@/lib/app/submit";
 import { CourseSchema, STUDY_DIR, classify, discoverCourse } from "@/lib/study/course";
 import type { Course } from "@/lib/study/course";
+import { REDO_MARKER } from "@/lib/study/workspace";
 
 /**
  * A new course from the browser, in both modes: its name, the files added to it (past exams and lecture files) and their
@@ -280,16 +281,25 @@ function localCourse(env: ActionEnv, course: string): string | Response {
 }
 
 /**
- * Before a change to the files: returns a function that drops course.json when it was made by prep's discovery (it
- * equals what the folder gave before the change), so the next "Read my course" discovers the new set. A course.json the
- * owner wrote is kept.
+ * Before a change to the files: returns a function to call after it, which sets study/.redo-pending (prep then redoes
+ * every output until one finishes) and drops course.json when it was made by prep's discovery (it equals what the folder
+ * gave before the change), so the next "Read my course" discovers the new set. A course.json the owner wrote is kept.
  */
 async function forgetDiscovery(dir: string): Promise<() => Promise<void>> {
   const current = await localCourseJson(dir);
-  if (!current) return async () => {};
-  const discovered = await discoverCourse(dir);
-  if (!sameCourse(current, discovered)) return async () => {};
-  return () => rm(path.join(dir, "course.json"), { force: true });
+  const discovered = current ? await discoverCourse(dir) : null;
+  const drop = current && discovered && sameCourse(current, discovered);
+  return async () => {
+    await markRedo(dir);
+    if (drop) await rm(path.join(dir, "course.json"), { force: true });
+  };
+}
+
+/** The files changed: prep redoes every output until one finishes (lib/study/workspace.ts REDO_MARKER). */
+async function markRedo(dir: string): Promise<void> {
+  const marker = path.join(dir, ...REDO_MARKER.split("/"));
+  await mkdir(path.dirname(marker), { recursive: true });
+  await writeFile(marker, "files changed\n");
 }
 
 export async function createCourseAction(request: Request, env: ActionEnv): Promise<Response> {

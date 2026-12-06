@@ -150,6 +150,8 @@ describe("mock page and sit screen", () => {
     expect((await mockFileAction(COURSE_NAME, "1", "key.pdf", e)).status).toBe(404);
     expect((await mockFileAction(COURSE_NAME, "1", "report.html", e)).status).toBe(404);
     expect((await mockPage(root, COURSE_NAME, "1"))?.key).toBe(false);
+    // The local app makes the free score sheet on request, so its link is offered (hosted hides it).
+    expect((await mockPage(root, COURSE_NAME, "1"))?.score_sheet).toBe(true);
 
     const exam = await mockFileAction(COURSE_NAME, "1", "exam.pdf", e);
     expect(exam.status).toBe(200);

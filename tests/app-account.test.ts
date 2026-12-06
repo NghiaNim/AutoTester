@@ -331,6 +331,7 @@ function pageCtx(user: { id: string; email: string } | null, tables: Tables): Ho
     },
     userCapUsd: 5,
     jobCapUsd: 2,
+    maxCallUsd: 0.25,
   };
 }
 

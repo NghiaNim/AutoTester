@@ -53,9 +53,11 @@ import {
 } from "@/lib/app/submit";
 import type { Checklist, Ext, ReportPage, ReviewPage, SubmitPage, UploadEntry } from "@/lib/app/submit";
 import type { CourseStore, SpendCap } from "@/lib/app/store/types";
+import { jobBudget, minJobBudget } from "@/lib/app/spend-rule";
 import { identifyPages } from "@/lib/pipeline/read-submission";
 import type { InputFile } from "@/lib/pipeline";
 import { CourseSchema } from "@/lib/study/course";
+import { REDO_MARKER } from "@/lib/study/workspace";
 import type { Course as CourseJson } from "@/lib/study/course";
 import { MaterialTopicSchema, ReadingSetSchema, RenderedExamSchema, StyleProfileSchema } from "@/lib/schemas";
 import type { ReadingSet } from "@/lib/schemas";
@@ -80,14 +82,14 @@ export type HostedContext = {
   userCapUsd: number;
   /** JOB_SPEND_CAP_USD: the most one job may spend. */
   jobCapUsd: number;
+  /** MAX_CALL_USD: the most one model call can cost; a job needs 4 of them plus $0.05 left (lib/app/spend-rule.ts). */
+  maxCallUsd: number;
   now?: () => Date;
 };
 
 const BUCKET = "courses";
 const PAGE = 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** Smallest budget the worker starts a job with (worker/run-job.ts). */
-const MIN_JOB_USD = 0.05;
 
 const NO_COURSE = "No such course.";
 const NO_MOCK = "No such mock.";
@@ -97,7 +99,6 @@ const AUTH_DOWN = "Your sign-in could not be checked just now. Try again in a mo
 const json = (body: unknown, status: number) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 const failure = (error: string, status: number) => json({ error }, status);
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const cents = (usd: number) => Math.floor(usd * 100 + 1e-9) / 100;
 const usd = (v: number) => `$${v.toFixed(2)}`;
 const encode = (v: unknown) => new TextEncoder().encode(JSON.stringify(v, null, 2) + "\n");
 
@@ -122,7 +123,7 @@ class CourseFiles {
     return this.db.storage.from(BUCKET);
   }
 
-  /** The service client's bucket, for a write to these full object names (each must stay under this user's folder). */
+  /** The service client's bucket, for a write (or a key read) of these full object names (each must stay under this user's folder). */
   private writer(...names: string[]) {
     const owner = this.prefix.slice(0, this.prefix.indexOf("/") + 1);
     for (const name of names) {
@@ -155,6 +156,27 @@ class CourseFiles {
       else out.push(rel + name);
     }
     return out;
+  }
+
+  /** One folder's answer keys (`key.*`), listed with the service client: the Storage select policy hides them from users. */
+  async keys(rel: string): Promise<Map<string, Item>> {
+    const out = new Map<string, Item>();
+    const folder = (this.prefix + rel).replace(/\/+$/, "");
+    const { data, error } = await this.writer(`${folder}/key`).list(folder, { limit: 100, search: "key." });
+    if (error) throw new Error(`Could not list ${rel}: ${error.message}`);
+    for (const item of data ?? []) {
+      if (item.id === null || !item.name.startsWith("key.")) continue;
+      const size = Number((item.metadata as { size?: unknown } | null)?.size);
+      out.set(item.name, { folder: false, updated_at: item.updated_at ?? null, size: Number.isFinite(size) ? size : null });
+    }
+    return out;
+  }
+
+  /** An answer key's bytes, through the service client (users cannot read `key.*`); callers check the mock is graded. */
+  async keyBytes(rel: string): Promise<Uint8Array | null> {
+    const { data, error } = await this.writer(this.prefix + rel).download(this.prefix + rel);
+    if (error || !data) return null;
+    return new Uint8Array(await data.arrayBuffer());
   }
 
   async removeMany(rels: string[]): Promise<void> {
@@ -235,6 +257,14 @@ const MockOptions = z.object({ questions: z.number().int().min(1).max(200).optio
 const PENDING_TTL_MS = 3 * 60 * 60 * 1000;
 const MAX_PENDING = 10;
 const MAX_COURSES = 50;
+/** Unfinished (signed, not finished, under 3 hours old) upload bytes per course, as declared at sign. */
+const MAX_PENDING_BYTES = 300 * 1024 * 1024;
+/** Upload URLs one user may have signed in the last hour. */
+const MAX_SIGNS_PER_HOUR = 200;
+/** Answer photos per mock. */
+const MAX_PHOTOS = 60;
+const HOUR_MS = 60 * 60 * 1000;
+const TOO_MANY_PHOTOS = `This mock already has ${MAX_PHOTOS} photos, the most allowed. Remove some before adding more.`;
 /** A pending course file: the server-made name, its type as declared at sign (finish keeps the type the bytes have). */
 const FILE_LEAF = /^(exam|lecture)-[a-z0-9-]+\.(pdf|docx|pptx|png|jpg)$/;
 /** A pending answer photo for mock n. */
@@ -276,6 +306,7 @@ function toJob(row: Row): Job {
     error: typeof row.error === "string" ? row.error : null,
     spent_usd: Number(row.spent_usd ?? 0),
     cap_usd: row.cap_usd === null || row.cap_usd === undefined ? null : Number(row.cap_usd),
+    ...(row.status === "queued" ? { queued: true as const } : {}),
   };
 }
 
@@ -415,11 +446,19 @@ class HostedStore implements CourseStore {
     return { id, name: String(row.name), files: new CourseFiles(db, `${uid}/${id}/`, () => this.ctx.serviceDb()) };
   }
 
+  /** A mock folder's listing as the user, plus its answer keys (which only the service client can see). */
+  private async mockItems(c: Course, dir: string): Promise<Map<string, Item>> {
+    const items = await c.files.list(dir);
+    if (items.size === 0) return items;
+    for (const [name, item] of await c.files.keys(dir)) items.set(name, item);
+    return items;
+  }
+
   private async mock(c: Course, rawN: string): Promise<Mock | null> {
     const n = mockNumberFromParam(rawN);
     if (n === null) return null;
     const dir = `study/mock-${n}/`;
-    const items = await c.files.list(dir);
+    const items = await this.mockItems(c, dir);
     return items.size === 0 ? null : { n, dir, items };
   }
 
@@ -442,7 +481,7 @@ class HostedStore implements CourseStore {
     const out: Mock[] = [];
     for (const n of ns) {
       const dir = `study/mock-${n}/`;
-      const items = await c.files.list(dir);
+      const items = await this.mockItems(c, dir);
       if (isFile(items, "exam.json")) out.push({ n, dir, items });
     }
     return out;
@@ -651,12 +690,23 @@ class HostedStore implements CourseStore {
     } catch (e) {
       return failure(message(e), 500);
     }
-    const budget = cents(Math.min(this.ctx.jobCapUsd, this.ctx.userCapUsd - spent));
-    if (budget < MIN_JOB_USD) return failure(`Spend cap reached: ${usd(spent)} of your ${usd(this.ctx.userCapUsd)} spend cap is used, so no paid step can start.`, 409);
+    const budget = jobBudget({ jobCapUsd: this.ctx.jobCapUsd, userCapUsd: this.ctx.userCapUsd, spentUsd: spent });
+    const short = this.shortBudget(spent, budget);
+    if (short) return failure(short, 409);
     const { data, error } = await service.from("jobs").insert({ user_id: uid, course_id: c.id, kind, input, cap_usd: budget, status: "queued" }).select("id").single();
     if (error?.code === "23505") return failure(BUSY, 409);
     if (error || !data) return failure(`Could not start the job: ${error?.message ?? "no row came back"}`, 500);
     return json({ id: String((data as Row).id) }, 202);
+  }
+
+  /**
+   * Why no paid step can start with this budget, or null when it can: the worker's own rule (lib/app/spend-rule.ts), so a
+   * job is never queued only to be refused there.
+   */
+  private shortBudget(spent: number, budget: number): string | null {
+    const need = minJobBudget(this.ctx.maxCallUsd);
+    if (budget >= need) return null;
+    return `Spend cap reached: ${usd(spent)} of your ${usd(this.ctx.userCapUsd)} spend cap is used, and a paid step needs at least ${usd(need)} left, so none can start.`;
   }
 
   private async startGrade(uid: string, c: Course, m: Mock, uploads: UploadEntry[]): Promise<Response> {
@@ -727,6 +777,7 @@ class HostedStore implements CourseStore {
       attempt: row ? toAttempt(row, m.n) : null,
       key: graded && isFile(m.items, "key.pdf"),
       report: graded && isFile(m.items, "report.html"),
+      score_sheet: false,
     };
   }
 
@@ -809,9 +860,9 @@ class HostedStore implements CourseStore {
     } catch (e) {
       return { error: message(e) };
     }
-    const left = cents(Math.min(this.ctx.jobCapUsd, this.ctx.userCapUsd - spent));
-    if (left < MIN_JOB_USD) return { error: `Spend cap reached: ${usd(spent)} of your ${usd(this.ctx.userCapUsd)} is used.` };
-    return { usd: left };
+    const left = jobBudget({ jobCapUsd: this.ctx.jobCapUsd, userCapUsd: this.ctx.userCapUsd, spentUsd: spent });
+    const short = this.shortBudget(spent, left);
+    return short ? { error: short } : { usd: left };
   }
 
   // ---------- routes: each checks the session first, then the request, then the course ----------
@@ -838,13 +889,15 @@ class HostedStore implements CourseStore {
     const options = await readJsonBody(request, PrepOptions);
     if ("error" in options) return failure(options.error, 400);
     // Without a course.json, prep discovers the files by name; refuse before the paid job when it would find too few.
-    // It also redoes every output then: course.json is missing on a new course, or because the files changed (a change
-    // drops it), so outputs a partial earlier run left were made from other files.
+    // It redoes every output on a new course (no course.json) and while study/.redo-pending is there: the files changed
+    // since the last prep that finished, so outputs a partial earlier run left may come from other files. Only the
+    // worker removes the marker, after a prep that finished.
     let redo: boolean;
     try {
       const top = await found.c.files.list("");
-      redo = !isFile(top, "course.json");
-      if (redo) {
+      const study = await found.c.files.list("study/");
+      redo = !isFile(top, "course.json") || isFile(study, REDO_MARKER.slice("study/".length));
+      if (!isFile(top, "course.json")) {
         const problem = prepProblem([...top].filter(([, item]) => !item.folder).map(([name]) => name));
         if (problem) return failure(problem, 422);
       }
@@ -875,8 +928,12 @@ class HostedStore implements CourseStore {
     return null;
   }
 
-  /** Only the worker writes course.json (from prep's discovery), so a change to the files drops it and prep discovers again. */
+  /**
+   * After a change to the files: only the worker writes course.json (from prep's discovery), so the change drops it and
+   * prep discovers again; and study/.redo-pending is set, so prep redoes every output until one finishes.
+   */
   private async forgetDiscovery(c: Course, had: boolean): Promise<void> {
+    await c.files.put(REDO_MARKER, new TextEncoder().encode("files changed\n"), "text/plain", true);
     if (had) await c.files.remove("course.json");
   }
 
@@ -896,7 +953,7 @@ class HostedStore implements CourseStore {
     };
   }
 
-  /** A courses row written as the user (RLS: user_id must be theirs). */
+  /** A courses row, counted as the user (RLS), then written with the service client: users have no insert policy, so no one can pass the limit by calling the database. */
   async createCourse(request: Request): Promise<Response> {
     const uid = await this.routeUser();
     if (uid instanceof Response) return uid;
@@ -909,7 +966,7 @@ class HostedStore implements CourseStore {
     const mine = await this.ctx.userDb().from("courses").select("id").eq("user_id", uid);
     if (mine.error) return failure(`Could not count your courses: ${mine.error.message}`, 500);
     if (((mine.data as Row[] | null) ?? []).length >= MAX_COURSES) return failure(`You have ${MAX_COURSES} courses, the most allowed. Delete one first.`, 409);
-    const { data, error } = await this.ctx.userDb().from("courses").insert({ user_id: uid, name: named.name }).select("id").single();
+    const { data, error } = await this.ctx.serviceDb().from("courses").insert({ user_id: uid, name: named.name }).select("id").single();
     if (error || !data) return failure(`The course could not be made: ${error?.message ?? "no row came back"}`, 500);
     return json({ id: String((data as Row).id), name: named.name }, 201);
   }
@@ -965,8 +1022,49 @@ class HostedStore implements CourseStore {
     return new CourseFiles(this.ctx.userDb(), `${uid}/pending/${c.id}/`, () => this.ctx.serviceDb());
   }
 
-  /** Clears uploads signed over 3 hours ago and never finished, then refuses when too many are still open. */
-  private async pendingRoom(p: CourseFiles): Promise<Response | null> {
+  /**
+   * Room for one more upload of `size` bytes, or the response that refuses it. Every sign is recorded in the service-only
+   * upload_signs table: at most 200 signs per user per hour, and unfinished signs of this course (under 3 hours old) may
+   * declare at most 300 MB together. Rows and pending objects older than 3 hours are cleared first, and at most 10
+   * pending uploads may be open at once.
+   */
+  private async pendingRoom(uid: string, c: Course, p: CourseFiles, size: number): Promise<Response | null> {
+    const service = this.ctx.serviceDb();
+    const now = this.now().getTime();
+    const old = new Date(now - PENDING_TTL_MS).toISOString();
+    const cleared = await service.from("upload_signs").delete().eq("user_id", uid).lt("created_at", old);
+    if (cleared.error) throw new Error(`Could not tidy your uploads: ${cleared.error.message}`);
+    const recent = await service.from("upload_signs").select("id").eq("user_id", uid).gt("created_at", new Date(now - HOUR_MS).toISOString());
+    if (recent.error) throw new Error(`Could not count your uploads: ${recent.error.message}`);
+    if (((recent.data as Row[] | null) ?? []).length >= MAX_SIGNS_PER_HOUR) {
+      return failure(`You have started ${MAX_SIGNS_PER_HOUR} uploads in the last hour, the most allowed. Wait a while, then try again.`, 429);
+    }
+    const open = await service.from("upload_signs").select("size").eq("user_id", uid).eq("course_id", c.id).is("finished_at", null);
+    if (open.error) throw new Error(`Could not count your uploads: ${open.error.message}`);
+    const pendingBytes = ((open.data as Row[] | null) ?? []).reduce((t, r) => t + Number(r.size ?? 0), 0);
+    if (pendingBytes + size > MAX_PENDING_BYTES) return failure("Unfinished uploads to this course already add up to 300 MB. Wait for them to finish, or reload the page.", 429);
+    return this.pendingFolders(p);
+  }
+
+  /** Records a sign the server made (service only), so finish can require it and the limits above can count it. */
+  private async recordSign(uid: string, c: Course, id: string, size: number): Promise<void> {
+    const { error } = await this.ctx.serviceDb().from("upload_signs").insert({ id, user_id: uid, course_id: c.id, size, created_at: this.now().toISOString() });
+    if (error) throw new Error(`The upload could not be prepared: ${error.message}`);
+  }
+
+  /** Is `id` an unfinished upload the server signed for this user and course? */
+  private async openSign(uid: string, c: Course, id: string): Promise<boolean> {
+    const { data, error } = await this.ctx.serviceDb().from("upload_signs").select("id").eq("id", id).eq("user_id", uid).eq("course_id", c.id).is("finished_at", null).limit(1);
+    if (error) throw new Error(`Could not check the upload: ${error.message}`);
+    return ((data as Row[] | null) ?? []).length === 1;
+  }
+
+  private async closeSign(uid: string, id: string): Promise<void> {
+    await this.ctx.serviceDb().from("upload_signs").update({ finished_at: this.now().toISOString() }).eq("id", id).eq("user_id", uid);
+  }
+
+  /** Clears pending objects signed over 3 hours ago and never finished, then refuses when too many are still open. */
+  private async pendingFolders(p: CourseFiles): Promise<Response | null> {
     const now = this.now().getTime();
     let open = 0;
     for (const [id, item] of await p.list("")) {
@@ -982,9 +1080,10 @@ class HostedStore implements CourseStore {
     return open >= MAX_PENDING ? failure("Too many uploads are unfinished. Wait for them to finish, or reload the page.", 429) : null;
   }
 
-  /** The one object a finished PUT left for upload `id`, if the browser uploaded it. */
-  private async pendingObject(p: CourseFiles, id: string): Promise<{ rel: string; leaf: string; size: number } | null> {
+  /** The one object a finished PUT left for upload `id`, if the server signed it (and has not finished it) and the browser uploaded it. */
+  private async pendingObject(uid: string, c: Course, p: CourseFiles, id: string): Promise<{ rel: string; leaf: string; size: number } | null> {
     if (!UUID.test(id)) return null;
+    if (!(await this.openSign(uid, c, id))) return null;
     const objects = [...(await p.list(`${id}/`))].filter(([, item]) => !item.folder);
     if (objects.length !== 1) return null;
     const [leaf, item] = objects[0];
@@ -1011,9 +1110,10 @@ class HostedStore implements CourseStore {
       const own = await this.ownFiles(c);
       if (own.files.reduce((t, f) => t + f.size, 0) + size > COURSE_LIMIT_BYTES) return failure(COURSE_FULL, 413);
       const p = this.pending(uid, c);
-      const full = await this.pendingRoom(p);
+      const full = await this.pendingRoom(uid, c, p, size);
       if (full) return full;
       const id = randomUUID();
+      await this.recordSign(uid, c, id, size);
       const url = await p.signUpload(`${id}/${serverFileName(kind, name, type, 1)}`);
       return json({ id, url, content_type: COURSE_MIME[type] }, 200);
     } catch (e) {
@@ -1034,10 +1134,11 @@ class HostedStore implements CourseStore {
     if ("error" in body) return failure(body.error, 400);
     const p = this.pending(uid, c);
     try {
-      const obj = await this.pendingObject(p, body.data.id);
+      const obj = await this.pendingObject(uid, c, p, body.data.id);
       if (!obj) return failure(NO_UPLOAD, 404);
       const drop = async (res: Response) => {
         await p.remove(obj.rel).catch(() => {});
+        await this.closeSign(uid, body.data.id).catch(() => {});
         return res;
       };
       const leaf = FILE_LEAF.exec(obj.leaf);
@@ -1059,6 +1160,7 @@ class HostedStore implements CourseStore {
         if ((await p.moveTo(obj.rel, c.files.prefix + name)) === "saved") {
           // Two finishes at once each saw room for their own file: count again now both are in, and back this one out
           // if the course went over the cap (at worst both back out; never over).
+          await this.closeSign(uid, body.data.id);
           const after = await this.ownFiles(c);
           if (after.files.reduce((t, f) => t + f.size, 0) > COURSE_LIMIT_BYTES) {
             await c.files.remove(name);
@@ -1090,10 +1192,12 @@ class HostedStore implements CourseStore {
     if (type === "pdf") return failure(PDF_REFUSED, 415);
     if (!type) return failure("Upload a photo (JPEG, PNG or HEIC).", 415);
     try {
+      if ((await this.uploads(uid, c, m)).entries.length >= MAX_PHOTOS) return failure(TOO_MANY_PHOTOS, 409);
       const p = this.pending(uid, c);
-      const full = await this.pendingRoom(p);
+      const full = await this.pendingRoom(uid, c, p, size);
       if (full) return full;
       const id = randomUUID();
+      await this.recordSign(uid, c, id, size);
       const url = await p.signUpload(`${id}/photo-${m.n}.${type}`);
       return json({ id, url, content_type: MIME[type] }, 200);
     } catch (e) {
@@ -1114,10 +1218,11 @@ class HostedStore implements CourseStore {
     if ("error" in body) return failure(body.error, 400);
     const p = this.pending(uid, c);
     try {
-      const obj = await this.pendingObject(p, body.data.id);
+      const obj = await this.pendingObject(uid, c, p, body.data.id);
       if (!obj) return failure(NO_UPLOAD, 404);
       const drop = async (res: Response) => {
         await p.remove(obj.rel).catch(() => {});
+        await this.closeSign(uid, body.data.id).catch(() => {});
         return res;
       };
       const leaf = PHOTO_LEAF.exec(obj.leaf);
@@ -1132,6 +1237,7 @@ class HostedStore implements CourseStore {
       if (!type) return drop(failure("Upload a photo (JPEG, PNG or HEIC).", 415));
       const problem = await decodeProblem(bytes, type);
       if (problem) return drop(failure(problem, 415));
+      if ((await this.uploads(uid, c, m)).entries.length >= MAX_PHOTOS) return drop(failure(TOO_MANY_PHOTOS, 409));
       const now = this.now();
       let saved: string | null = null;
       for (let i = 0; i < 10_000 && saved === null; i++) {
@@ -1139,6 +1245,7 @@ class HostedStore implements CourseStore {
         if ((await p.moveTo(obj.rel, c.files.prefix + m.dir + "uploads/" + name)) === "saved") saved = name;
       }
       if (saved === null) return drop(failure("Too many uploads at once. Try again.", 409));
+      await this.closeSign(uid, body.data.id);
       const uploads = await this.uploads(uid, c, m);
       const entry = uploads.entries.find((u) => u.file === saved);
       return json({ upload: { file: saved, minutes_late: entry?.minutes_late ?? null }, checklist: await this.checklist(c, m, uploads.entries) }, 200);
@@ -1184,6 +1291,31 @@ class HostedStore implements CourseStore {
     const { data, error } = await this.ctx.userDb().from("jobs").select("*").eq("id", id).eq("course_id", found.c.id).eq("user_id", found.uid).maybeSingle();
     if (error || !data) return failure("No such job.", 404);
     return json(toJob(data as Row), 200);
+  }
+
+  /**
+   * Cancels a job no worker has claimed yet: queued -> stopped in one conditional update with the service client, after
+   * the session and the course are checked (claim_job takes only queued rows, so exactly one of the two wins).
+   */
+  async cancelJob(request: Request, course: string, id: string): Promise<Response> {
+    const found = await this.routeCourse(course, untrustedPost(request));
+    if (found instanceof Response) return found;
+    if (!UUID.test(id)) return failure("No such job.", 404);
+    const mine = await this.ctx.userDb().from("jobs").select("id, status").eq("id", id).eq("course_id", found.c.id).eq("user_id", found.uid).maybeSingle();
+    if (mine.error || !mine.data) return failure("No such job.", 404);
+    const { data, error } = await this.ctx
+      .serviceDb()
+      .from("jobs")
+      .update({ status: "stopped", error: "Cancelled before it started.", finished_at: this.now().toISOString() })
+      .eq("id", id)
+      .eq("course_id", found.c.id)
+      .eq("user_id", found.uid)
+      .eq("status", "queued")
+      .select("*");
+    if (error) return failure(`The job could not be cancelled: ${error.message}`, 500);
+    const row = ((data as Row[] | null) ?? [])[0];
+    if (!row) return failure("This job has already started (or finished), so it can no longer be cancelled.", 409);
+    return json(toJob(row), 200);
   }
 
   async read(request: Request, course: string, rawN: string): Promise<Response> {
@@ -1330,7 +1462,9 @@ class HostedStore implements CourseStore {
       });
     }
     if (rule!.graded && !isFile(m.items, "grade.json")) return failure("The key is shown once the mock has been graded.", 404);
-    const bytes = isFile(m.items, name) ? await c.files.bytes(m.dir + name) : null;
+    // Users cannot read answer keys from Storage (the select policy hides key.*): the server reads it, now it is graded.
+    const read = (rel: string) => (name.startsWith("key.") ? c.files.keyBytes(rel) : c.files.bytes(rel));
+    const bytes = isFile(m.items, name) ? await read(m.dir + name) : null;
     if (!bytes) return failure(name === "score-sheet.pdf" ? "The score sheet for this mock has not been made yet." : "No such file.", 404);
     return mockFileResponse(bytes, name, m.n);
   }

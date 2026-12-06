@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { prepProblem } from "@/lib/app/course-files";
@@ -8,7 +9,9 @@ import { LAN_HOST_ENV, knownHost } from "@/lib/app/gate";
 import { jobStatus, startJob } from "@/lib/app/jobs";
 import type { JobOptions } from "@/lib/app/jobs";
 import { exam, prep } from "@/lib/study/commands";
+import type { StudyIo } from "@/lib/study/commands";
 import { discoverCourse } from "@/lib/study/course";
+import { REDO_MARKER } from "@/lib/study/workspace";
 import { Result, err, ok } from "@/lib/utils/result";
 
 type Commands = { prep: typeof prep; exam: typeof exam };
@@ -104,16 +107,24 @@ export async function prepAction(request: Request, course: string, env: ActionEn
   const options = await readOptions(request, PrepOptions);
   if (options.error !== null) return failure(options.error, options.status);
   // Without a course.json, prep discovers the files by name; refuse before the paid job when it would find too few.
-  // It also redoes every output then: course.json is missing on a new course, or because the files changed (adding or
-  // removing a file drops an app-made one), so outputs a partial earlier run left were made from other files.
-  const redo = !existsSync(path.join(dir, "course.json"));
-  if (redo) {
+  // It redoes every output on a new course (no course.json) and while study/.redo-pending is there: the files changed
+  // since the last prep that finished, so outputs a partial earlier run left may come from other files.
+  const marker = path.join(dir, ...REDO_MARKER.split("/"));
+  const hasCourseJson = existsSync(path.join(dir, "course.json"));
+  const redo = !hasCourseJson || existsSync(marker);
+  if (!hasCourseJson) {
     const found = await discoverCourse(dir);
     const problem = prepProblem([...found.samples, ...found.materials]);
     if (problem) return failure(problem, 422);
   }
   const run = env.commands?.prep ?? prep;
-  return started(startJob(dir, "prep", (io) => run(dir, io, { redo }), { makeIo: env.makeIo }));
+  // Only a prep that finished has rebuilt from the current files: then the marker goes.
+  const runAndClear = async (io: StudyIo) => {
+    const result = await run(dir, io, { redo });
+    if (result.error === null) await rm(marker, { force: true });
+    return result;
+  };
+  return started(startJob(dir, "prep", runAndClear, { makeIo: env.makeIo }));
 }
 
 /** "Make the next mock" with optional question count and minutes: runs exam as a background job (paid). */

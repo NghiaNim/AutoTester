@@ -23,6 +23,8 @@ const JobSchema = z.object({
   error: z.string().nullable(),
   spent_usd: z.number(),
   cap_usd: z.number().nullable(),
+  /** Hosted: the job is still waiting for a worker (shown as running), so its owner may cancel it. */
+  queued: z.literal(true).optional(),
 });
 export type Job = z.infer<typeof JobSchema>;
 

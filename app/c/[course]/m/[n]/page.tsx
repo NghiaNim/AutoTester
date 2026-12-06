@@ -90,11 +90,13 @@ export default async function MockScreen({ params }: { params: Promise<{ course:
               Download exam PDF
             </a>
           </li>
-          <li>
-            <a className={link} href={`${files}/score-sheet.pdf`} target="_blank" rel="noreferrer">
-              Score sheet (free)
-            </a>
-          </li>
+          {page.score_sheet && (
+            <li>
+              <a className={link} href={`${files}/score-sheet.pdf`} target="_blank" rel="noreferrer">
+                Score sheet (free)
+              </a>
+            </li>
+          )}
         </ul>
       </section>
 

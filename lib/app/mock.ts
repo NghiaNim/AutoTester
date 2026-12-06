@@ -68,6 +68,8 @@ export type MockPage = {
   /** The key PDF and report links: only once the mock is graded and the file exists. */
   key: boolean;
   report: boolean;
+  /** Offer the free score sheet: the local app makes it on request; hosted, no job makes it, so the link is hidden. */
+  score_sheet: boolean;
 };
 
 /** Everything the mock and sit screens show; null when the course or mock is not there. */
@@ -91,6 +93,7 @@ export async function mockPage(root: string, course: string, rawN: string): Prom
     attempt,
     key: isGraded && existsSync(path.join(found.dir, "key.pdf")),
     report: isGraded && existsSync(path.join(found.dir, "report.html")),
+    score_sheet: true,
   };
 }
 

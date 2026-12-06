@@ -234,7 +234,7 @@ export function SubmitPages({ course, n, checklist: initial, read, stale, graded
         </p>
       </div>
 
-      {job && <JobPanel job={job} />}
+      {job && <JobPanel job={job} course={course} onChange={setJob} />}
     </div>
   );
 }

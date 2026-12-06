@@ -174,7 +174,10 @@ describe("route files", () => {
     const { POST: prepPost } = await import("@/app/api/c/[course]/prep/route");
     const { POST: mockPost } = await import("@/app/api/c/[course]/make-mock/route");
     const { GET: jobGet } = await import("@/app/api/c/[course]/jobs/[id]/route");
+    const { POST: cancelPost } = await import("@/app/api/c/[course]/jobs/[id]/cancel/route");
     const params = <T,>(p: T) => ({ params: Promise.resolve(p) });
+    // Cancelling a queued job is hosted only: the local app has no queue.
+    expect((await cancelPost(post({}), params({ course: COURSE_NAME, id: "x" }))).status).toBe(404);
     expect((await prepPost(post({}), params({ course: "missing" }))).status).toBe(404);
     expect((await mockPost(post({}), params({ course: "../" + COURSE_NAME }))).status).toBe(404);
 

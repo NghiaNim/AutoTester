@@ -4,7 +4,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 /**
  * An in-memory stand-in for the parts of supabase-js the hosted course store uses: `from(table)` queries and the
  * `courses` Storage bucket. It applies the rules of supabase/migrations/0001_app.sql: a user client sees only its own
- * rows and objects under `<user id>/`, may write courses but never jobs, attempts or spend; the service client sees all.
+ * rows and objects under `<user id>/` (never an answer key, `key.*`), may rename and delete courses but never create
+ * them or write jobs, attempts or spend, and never touches the service-only tables; the service client sees all.
  * No network.
  */
 export type Role = { kind: "service" } | { kind: "user"; uid: string } | { kind: "anon" };
@@ -12,11 +13,16 @@ type Row = Record<string, unknown>;
 type Result = { data: unknown; error: { message: string; code?: string; statusCode?: string } | null };
 export type Obj = { bytes: Uint8Array; contentType: string; updated_at: string };
 
-const USER_WRITABLE = new Set(["courses"]);
-const KEYS: Record<string, string[]> = { courses: ["id"], jobs: ["id"], attempts: ["course_id", "mock_n"], spend: ["user_id"] };
+/** What a user client may do to each table besides select (the owner policies). */
+const USER_OPS: Record<string, string[]> = { courses: ["update", "delete"] };
+/** Tables with RLS on and no policies: only the service client reaches them. */
+const SERVICE_ONLY = new Set(["upload_signs", "daily_spend", "spend_ledger"]);
+const KEYS: Record<string, string[]> = { courses: ["id"], jobs: ["id"], attempts: ["course_id", "mock_n"], spend: ["user_id"], upload_signs: ["id"], daily_spend: ["day"], spend_ledger: ["email_hash"] };
+/** The Storage select policy: no user reads an answer key (`key.pdf`, `key.json`). */
+const isKey = (name: string) => (name.split("/").pop() ?? "").startsWith("key.");
 
 export class FakeSupabase {
-  tables: Record<string, Row[]> = { courses: [], jobs: [], attempts: [], spend: [] };
+  tables: Record<string, Row[]> = { courses: [], jobs: [], attempts: [], spend: [], upload_signs: [], daily_spend: [], spend_ledger: [] };
   objects = new Map<string, Obj>();
   /** Signed upload URLs handed out (createSignedUploadUrl): token -> object name. */
   signed = new Map<string, string>();
@@ -61,8 +67,18 @@ export class FakeSupabase {
     if (table === "courses") return { id: randomUUID(), created_at: now };
     if (table === "jobs") return { id: randomUUID(), status: "queued", attempts: 0, lines: [], error: null, spent_usd: 0, cap_usd: null, input: {}, claimed_by: null, heartbeat_at: null, created_at: now, finished_at: null };
     if (table === "attempts") return { started_at: now, extra_time_factor: 1, time_up_at: null };
+    if (table === "upload_signs") return { created_at: now, finished_at: null };
     return {};
   }
+}
+
+/** Numbers compare as numbers; ISO timestamps (and other text) as instants when both parse, else as text. */
+function compare(a: unknown, b: unknown): number {
+  if (typeof a === "number" && typeof b === "number") return a - b;
+  const ta = Date.parse(String(a));
+  const tb = Date.parse(String(b));
+  if (!Number.isNaN(ta) && !Number.isNaN(tb)) return ta - tb;
+  return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0;
 }
 
 const denied = (table: string): Result => ({ data: null, error: { message: `permission denied for table ${table}`, code: "42501" } });
@@ -115,6 +131,18 @@ class Query implements PromiseLike<Result> {
     this.filters.push((r) => values.includes(r[column]));
     return this;
   }
+  gt(column: string, value: string | number): this {
+    this.filters.push((r) => r[column] !== null && r[column] !== undefined && compare(r[column], value) > 0);
+    return this;
+  }
+  gte(column: string, value: string | number): this {
+    this.filters.push((r) => r[column] !== null && r[column] !== undefined && compare(r[column], value) >= 0);
+    return this;
+  }
+  lt(column: string, value: string | number): this {
+    this.filters.push((r) => r[column] !== null && r[column] !== undefined && compare(r[column], value) < 0);
+    return this;
+  }
   is(column: string, value: null): this {
     this.filters.push((r) => (r[column] ?? null) === value);
     return this;
@@ -141,7 +169,7 @@ class Query implements PromiseLike<Result> {
 
   private visible(r: Row): boolean {
     if (this.role.kind === "service") return true;
-    if (this.role.kind === "anon") return false;
+    if (this.role.kind === "anon" || SERVICE_ONLY.has(this.table)) return false;
     return r.user_id === this.role.uid;
   }
 
@@ -165,7 +193,7 @@ class Query implements PromiseLike<Result> {
       return this.shape(out);
     }
     if (this.role.kind !== "service") {
-      if (this.role.kind === "anon" || !USER_WRITABLE.has(this.table)) return denied(this.table);
+      if (this.role.kind === "anon" || !(USER_OPS[this.table] ?? []).includes(this.op)) return denied(this.table);
       if (this.op !== "delete" && this.payload.user_id !== undefined && this.payload.user_id !== this.role.uid) return denied(this.table);
     }
     this.db.writes.push({ role: this.role.kind, table: this.table, op: this.op });
@@ -203,7 +231,7 @@ class Bucket {
     if (this.bucket !== "courses") return false;
     if (this.role.kind === "service") return true;
     if (this.role.kind === "anon") return false;
-    return name.startsWith(`${this.role.uid}/`);
+    return name.startsWith(`${this.role.uid}/`) && !isKey(name);
   }
 
   /** Users may only read the bucket (select policy); every write needs the service client. */
@@ -257,6 +285,7 @@ class Bucket {
     const items = new Map<string, { name: string; id: string | null; updated_at: string | null; metadata: { size: number } | null }>();
     for (const [name, o] of this.db.objects) {
       if (!name.startsWith(prefix)) continue;
+      if (this.role.kind !== "service" && isKey(name)) continue;
       const rest = name.slice(prefix.length);
       const [head, ...more] = rest.split("/");
       if (more.length === 0) items.set(head, { name: head, id: `id-${name}`, updated_at: o.updated_at, metadata: { size: o.bytes.length } });

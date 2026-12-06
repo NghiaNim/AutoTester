@@ -69,14 +69,16 @@ const J1 = "33333333-3333-4333-8333-333333333333";
 const JB = "44444444-4444-4444-8444-444444444444";
 const R1 = "55555555-5555-4555-8555-555555555555";
 
-function store(uid: string | null, getUser: () => Promise<string | null> = async () => uid) {
+function store(uid: string | null, getUser: () => Promise<string | null> = async () => uid, extra: Partial<HostedContext> = {}) {
   const ctx: HostedContext = {
     getUser,
     userDb: () => fake.client(uid ? { kind: "user", uid } : { kind: "anon" }),
     serviceDb: () => fake.client({ kind: "service" }),
     userCapUsd: 5,
     jobCapUsd: 2,
+    maxCallUsd: 0.1,
     now: () => clock.now,
+    ...extra,
   };
   return supabaseStore(ctx);
 }
@@ -490,5 +492,135 @@ describe("hosted store: uploads, read, confirm and grade", () => {
     expect(saved.readings.find((r) => r.number === 2)).toMatchObject({ transcription: "my answer", confidence: 1 });
     expect(JSON.parse(fake.text(at(A, CA, "study/.generated.json"))!)).toEqual({ "style.json": "def" });
     expect(fake.tables.jobs.find((j) => j.kind === "grade")).toMatchObject({ input: { n: 1 } });
+  });
+});
+
+describe("hosted store: the worker's budget rule is checked before queueing", () => {
+  it("refuses to queue a job whose budget is under 4 x MAX_CALL_USD + $0.05, as the worker would", async () => {
+    const s = (spent: number) => {
+      fake.tables.spend = [{ user_id: A, total_usd: spent }];
+      return store(A, async () => A, { maxCallUsd: 0.25 });
+    };
+    const refused = await s(4.25).prep(post({}), CA);
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { error: string }).error).toMatch(/\$1\.05/);
+    expect(fake.tables.jobs).toHaveLength(0);
+    expect(await s(4.25).spendCap()).toEqual({ error: expect.stringMatching(/\$1\.05/) });
+    // $1.10 left is enough.
+    expect(await s(3.9).spendCap()).toEqual({ usd: 1.1 });
+    expect((await s(3.9).makeMock(post({}), CA)).status).toBe(202);
+  });
+});
+
+describe("hosted store: answer keys", () => {
+  it("users cannot read key.pdf from Storage; the server serves it once the mock is graded and the pages still know it is there", async () => {
+    const user = fake.client({ kind: "user", uid: A }).storage.from("courses");
+    expect((await user.download(at(A, CA, "study/mock-1/key.pdf"))).error).not.toBeNull();
+    const listed = ((await user.list(`${A}/${CA}/study/mock-1`)).data as { name: string }[]).map((i) => i.name);
+    expect(listed).not.toContain("key.pdf");
+    expect((await store(A).file(CA, "1", "key.pdf")).status).toBe(404);
+    expect((await store(A).mockPage(CA, "1"))?.summary.has_key_pdf).toBe(true);
+    grade(A, CA);
+    const key = await store(A).file(CA, "1", "key.pdf");
+    expect(key.status).toBe(200);
+    expect(await key.text()).toBe("%PDF-key");
+    expect(await store(A).mockPage(CA, "1")).toMatchObject({ key: true, report: true });
+    expect(await store(A).reportPage(CA, "1")).toMatchObject({ key: true });
+    expect((await store(B).file(CA, "1", "key.pdf")).status).toBe(404);
+  });
+});
+
+describe("hosted store: the score sheet", () => {
+  it("is not offered in hosted mode (no job makes it there); the local app still offers it", async () => {
+    expect((await store(A).mockPage(CA, "1"))?.score_sheet).toBe(false);
+  });
+});
+
+describe("hosted store: cancelling a queued job", () => {
+  it("the owner can stop a job no worker has claimed yet; a running, finished or someone else's job is not touched", async () => {
+    fake.tables.jobs.push({ ...fake.defaults("jobs"), id: J1, user_id: A, course_id: CA, kind: "prep", status: "queued" });
+    fake.tables.jobs.push({ ...fake.defaults("jobs"), id: JB, user_id: B, course_id: CB, kind: "prep", status: "queued" });
+    expect((await store(A).cancelJob(post({}, { "sec-fetch-site": "cross-site" }), CA, J1)).status).toBe(403);
+    expect((await store(null).cancelJob(post({}), CA, J1)).status).toBe(401);
+    expect((await store(A).cancelJob(post({}), CB, JB)).status).toBe(404);
+    expect((await store(A).cancelJob(post({}), CA, JB)).status).toBe(404);
+    const res = await store(A).cancelJob(post({}), CA, J1);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ id: J1, status: "stopped" });
+    expect(fake.tables.jobs.find((j) => j.id === J1)).toMatchObject({ status: "stopped", finished_at: T0.toISOString() });
+    expect(fake.writes.filter((w) => w.table === "jobs" && w.op === "update").every((w) => w.role === "service")).toBe(true);
+    expect(fake.tables.jobs.find((j) => j.id === JB)?.status).toBe("queued");
+    // A queued job shows as waiting; the page can now start another one.
+    expect((await store(A).prep(post({}), CA)).status).toBe(202);
+    const running = fake.tables.jobs.find((j) => j.status === "queued" && j.user_id === A)!;
+    running.status = "running";
+    const late = await store(A).cancelJob(post({}), CA, String(running.id));
+    expect(late.status).toBe(409);
+    expect(((await late.json()) as { error: string }).error).toMatch(/already started/);
+    expect(running.status).toBe("running");
+  });
+
+  it("the job a page polls says whether it is still waiting for a worker", async () => {
+    fake.tables.jobs.push({ ...fake.defaults("jobs"), id: J1, user_id: A, course_id: CA, kind: "prep", status: "queued" });
+    expect(await (await store(A).job(CA, J1)).json()).toMatchObject({ status: "running", queued: true });
+    fake.tables.jobs[0].status = "running";
+    expect(await (await store(A).job(CA, J1)).json()).not.toHaveProperty("queued");
+  });
+});
+
+describe("hosted store: upload limits", () => {
+  const photoName = (i: number) => `study/mock-1/uploads/${T0.getTime()}-${i}.png`;
+
+  it("takes at most 60 photos per mock, checked at sign and again at finish", async () => {
+    for (let i = 0; i < 59; i++) fake.put(at(A, CA, photoName(i)), "png");
+    const bytes = await pagePhoto(EXAM_ID, 1);
+    const signed = await signPhoto(A, { name: "IMG.png", size: bytes.length, type: "image/png" });
+    expect(signed.status).toBe(200);
+    expect(fake.putSigned(signed.url!, bytes)).toBe(200);
+    fake.put(at(A, CA, photoName(59)), "png");
+    const late = await store(A).finishUpload(post({ id: signed.id }), CA, "1");
+    expect(late.status).toBe(409);
+    expect(((await late.json()) as { error: string }).error).toMatch(/60 photos/);
+    expect(pendingNames(A)).toEqual([]);
+    expect((await signPhoto(A, { name: "IMG.png", size: 10, type: "image/png" })).status).toBe(409);
+  });
+
+  it("records every sign in a service-only table, and finish takes only an upload the server signed", async () => {
+    const bytes = await pagePhoto(EXAM_ID, 1);
+    const signed = await signPhoto(A, { name: "IMG.png", size: bytes.length, type: "image/png" });
+    expect(fake.tables.upload_signs).toEqual([expect.objectContaining({ id: signed.id, user_id: A, course_id: CA, size: bytes.length, finished_at: null })]);
+    expect(fake.writes.filter((w) => w.table === "upload_signs").every((w) => w.role === "service")).toBe(true);
+    expect((await fake.client({ kind: "user", uid: A }).from("upload_signs").select()).data).toEqual([]);
+    fake.putSigned(signed.url!, bytes);
+    expect((await store(A).finishUpload(post({ id: signed.id }), CA, "1")).status).toBe(200);
+    expect(fake.tables.upload_signs[0].finished_at).toBe(T0.toISOString());
+    // An object at a pending path with no sign of the server's is not taken.
+    const forged = "99999999-9999-4999-8999-999999999999";
+    fake.put(`${A}/pending/${CA}/${forged}/photo-1.png`, bytes);
+    expect((await store(A).finishUpload(post({ id: forged }), CA, "1")).status).toBe(404);
+  });
+
+  it("caps unfinished uploads at 300 MB per course and signs at 200 per user per hour", async () => {
+    const MB = 1024 * 1024;
+    const sign = (over: Partial<Record<string, unknown>>) => fake.tables.upload_signs.push({ id: crypto.randomUUID(), user_id: A, course_id: CA, size: 55 * MB, created_at: T0.toISOString(), finished_at: null, ...over });
+    for (let i = 0; i < 5; i++) sign({});
+    // Signed over 3 hours ago and never finished: no longer counted (and cleared).
+    sign({ created_at: new Date(T0.getTime() - 4 * 60 * MIN).toISOString() });
+    expect((await signPhoto(A, { name: "IMG.png", size: 20 * MB, type: "image/png" })).status).toBe(200);
+    const full = await signPhoto(A, { name: "IMG.png", size: 10 * MB, type: "image/png" });
+    expect(full.status).toBe(429);
+    expect(full.error).toMatch(/300 MB/);
+    // Another course of the same user has its own room.
+    fake.tables.courses.push({ id: R1, user_id: A, name: "Chem", created_at: T0.toISOString() });
+    fake.put(at(A, R1, "study/mock-1/exam.json"), JSON.stringify(exam));
+    expect((await store(A).signUpload(post({ name: "IMG.png", size: 10 * MB, type: "image/png" }), R1, "1")).status).toBe(200);
+
+    fake.tables.upload_signs = [];
+    for (let i = 0; i < 200; i++) sign({ size: 1, finished_at: T0.toISOString(), created_at: new Date(T0.getTime() - 30 * MIN).toISOString() });
+    const busy = await signPhoto(A, { name: "IMG.png", size: 10, type: "image/png" });
+    expect(busy.status).toBe(429);
+    expect(busy.error).toMatch(/hour/);
+    for (const row of fake.tables.upload_signs) row.created_at = new Date(T0.getTime() - 61 * MIN).toISOString();
+    expect((await signPhoto(A, { name: "IMG.png", size: 10, type: "image/png" })).status).toBe(200);
   });
 });

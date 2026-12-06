@@ -15,8 +15,7 @@ export interface CourseFiles {
   remove(name: string): Promise<void>;
 }
 
-/** The marker the app sets in a course when its files change; prep redoes every output while it exists. */
-export const REDO_MARKER = "study/.redo-pending";
+export { REDO_MARKER } from "@/lib/study/workspace";
 
 /**
  * Which course files a job needs, as a test on names below the course folder. Each job gets only these, so a job never

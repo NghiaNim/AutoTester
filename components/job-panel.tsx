@@ -19,10 +19,11 @@ function spent(job: Job): string {
 }
 
 function jobState(job: Job): string {
+  if (job.queued) return "Waiting for a worker to start it. This page updates by itself; you can leave it and come back.";
   if (job.status === "running") return "Running. This page updates by itself; you can leave it and come back.";
   if (job.status === "done") return `Done — ${spent(job)}.`;
   if (job.status === "failed") return `Failed — ${spent(job)}. ${job.error ?? ""}`.trim();
-  return "Stopped — run it again; answers already paid for are cached.";
+  return job.error ? `Stopped — ${job.error}` : "Stopped — run it again; answers already paid for are cached.";
 }
 
 /** A job just started from this page, shown until the first poll answers. */
@@ -62,13 +63,54 @@ export function useJob(course: string, initial: Job | null) {
   return [job, setJob, running] as const;
 }
 
+/** Hosted: a job still waiting for a worker can be cancelled; the page then shows it stopped and offers the step again. */
+function CancelQueued({ job, course, onChange }: { job: Job; course: string; onChange: (job: Job) => void }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function cancel() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/c/${encodeURIComponent(course)}/jobs/${encodeURIComponent(job.id)}/cancel`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      });
+      const body = (await res.json().catch(() => ({}))) as Job & { error?: string };
+      if (!res.ok) setError(body.error ?? "The job could not be cancelled.");
+      else {
+        onChange(body);
+        router.refresh();
+      }
+    } catch {
+      setError("The job could not be cancelled. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="mt-2 flex flex-col gap-1">
+      <button type="button" onClick={cancel} disabled={busy} className="w-fit rounded border border-black/20 px-3 py-1 text-sm hover:bg-black/5 disabled:opacity-50 dark:border-white/25 dark:hover:bg-white/10">
+        {busy ? "Cancelling…" : "Cancel"}
+      </button>
+      {error && (
+        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** The running or last job: its title, state with spend against the cap, and its progress lines. */
-export function JobPanel({ job }: { job: Job }) {
+export function JobPanel({ job, course, onChange }: { job: Job; course?: string; onChange?: (job: Job) => void }) {
   const running = job.status === "running";
   return (
     <section aria-live="polite" aria-label="Job progress" className="rounded-lg border border-black/10 p-4 dark:border-white/15">
       <h2 className="text-lg font-semibold">{running ? JOB_TITLE[job.kind] : `Last step: ${JOB_TITLE[job.kind].toLowerCase()}`}</h2>
       <p className={`mt-1 text-sm ${job.status === "failed" ? "text-red-700 dark:text-red-400" : ""}`}>{jobState(job)}</p>
+      {job.queued && course && onChange && <CancelQueued job={job} course={course} onChange={onChange} />}
       {job.lines.length > 0 && (
         <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap rounded bg-black/5 p-3 text-xs leading-5 dark:bg-white/10">{job.lines.slice(-200).join("\n")}</pre>
       )}

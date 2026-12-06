@@ -155,7 +155,7 @@ export function ReviewForm({ course, n, items, stale, graded, job: initialJob, c
           <p className="text-sm opacity-75">Saves your answers as checked, then grades the mock. Grading costs money; it stops at the spend cap.</p>
         </div>
       )}
-      {job && <JobPanel job={job} />}
+      {job && <JobPanel job={job} course={course} onChange={setJob} />}
     </form>
   );
 }

@@ -11,7 +11,8 @@ import { supabaseStore } from "@/lib/app/store/supabase";
 import type { HostedContext } from "@/lib/app/store/supabase";
 import { classify } from "@/lib/study/course";
 import { prep } from "@/lib/study/commands";
-import { ok } from "@/lib/utils/result";
+import { err, ok } from "@/lib/utils/result";
+import type { Result } from "@/lib/utils/result";
 import { FakeSupabase } from "./helpers/fake-supabase";
 import { COURSE_NAME, FAKE_STYLE, makeCourse, studyIo } from "./helpers/study-course";
 
@@ -223,6 +224,44 @@ describe("local prep after changed files", () => {
   });
 });
 
+describe("local prep redo marker", () => {
+  it("a change to the files sets study/.redo-pending; prep redoes while it is there and clears it only when it finishes", async () => {
+    (globalThis as Record<string, unknown>).__studyAppJobs = undefined;
+    const made = await makeCourse();
+    try {
+      const root = path.dirname(made.dir);
+      const HOST = "localhost:3000";
+      const marker = path.join(made.dir, "study", ".redo-pending");
+      const store = folderStore({ root, capRoot: root });
+      expect((await store.addFile(await filesRequest(HOST, { bytes: PDF, name: "Final 2026.pdf" }, "exam"), COURSE_NAME)).status).toBe(200);
+      expect(existsSync(marker)).toBe(true);
+      // A partial run wrote course.json; the marker keeps the next prep redoing.
+      await writeFile(path.join(made.dir, "course.json"), JSON.stringify({ schema_version: 1, name: COURSE_NAME, samples: ["2024-final.pdf"], materials: ["week1-slides.pdf"] }));
+      const seen: (boolean | undefined)[] = [];
+      let result = err("prep failed", 502) as Result<unknown>;
+      const env = { root, makeIo: () => ok({ deps: studyIo().io.deps, cap_usd: 4.5 }), commands: { prep: async (_dir: string, _io: unknown, opts: { redo?: boolean }) => (seen.push(opts.redo), result) } };
+      const post = () => new Request(`http://${HOST}/api/c/x/prep`, { method: "POST", headers: { host: HOST, "content-type": "application/json" }, body: "{}" });
+      const run = async () => {
+        const res = await prepAction(post(), COURSE_NAME, env as never);
+        expect(res.status).toBe(202);
+        const { id } = (await res.json()) as { id: string };
+        await vi.waitFor(async () => expect(((await jobAction(COURSE_NAME, id, env as never).json()) as { status: string }).status).not.toBe("running"));
+      };
+      await run();
+      expect(seen).toEqual([true]);
+      expect(existsSync(marker)).toBe(true);
+      result = ok(null);
+      await run();
+      expect(seen).toEqual([true, true]);
+      expect(existsSync(marker)).toBe(false);
+      await run();
+      expect(seen).toEqual([true, true, false]);
+    } finally {
+      await made.cleanup();
+    }
+  });
+});
+
 describe("hosted mode", () => {
   let fake: FakeSupabase;
   const HOST = "study.example.com";
@@ -235,6 +274,7 @@ describe("hosted mode", () => {
       serviceDb: () => fake.client({ kind: "service" }),
       userCapUsd: 5,
       jobCapUsd: 2,
+      maxCallUsd: 0.1,
     };
     return supabaseStore(ctx);
   }
@@ -260,12 +300,15 @@ describe("hosted mode", () => {
     fake.put(`${B}/${CB}/exam-old.pdf`, "%PDF-b");
   });
 
-  it("creates a course row as the user, at most 50 per user", async () => {
+  it("the server creates the course row after counting the user's courses, at most 50 per user; users cannot insert one", async () => {
     const res = await read(await store(A).createCourse(post({ name: "  Organic Chemistry  " })));
     expect(res.status).toBe(201);
     const row = fake.tables.courses.find((r) => r.id === res.id)!;
     expect(row).toMatchObject({ user_id: A, name: "Organic Chemistry" });
-    expect(fake.writes.find((w) => w.table === "courses")?.role).toBe("user");
+    expect(fake.writes.find((w) => w.table === "courses")?.role).toBe("service");
+    // No insert policy: a user calling the database directly cannot get past the count.
+    const direct = await fake.client({ kind: "user", uid: A }).from("courses").insert({ user_id: A, name: "Sneaky" });
+    expect(direct.error).not.toBeNull();
     expect((await store(null).createCourse(post({ name: "x" }))).status).toBe(401);
     expect((await store(A).createCourse(post({ name: "   " }))).status).toBe(400);
     expect((await store(A).createCourse(post({ name: "x" }, { origin: "https://evil.example" }))).status).toBe(403);
@@ -416,6 +459,26 @@ describe("hosted mode", () => {
     fake.put(`${A}/${CA}/course.json`, "{}");
     await add(A, CA, PDF, "slides.pdf", "lecture");
     expect(fake.objects.has(`${A}/${CA}/course.json`)).toBe(false);
+  });
+
+  it("a change to the files sets study/.redo-pending; prep redoes while it is there, even after a partial run wrote course.json", async () => {
+    await add(A, CA, PDF, "2023.pdf", "exam");
+    expect(fake.objects.has(`${A}/${CA}/study/.redo-pending`)).toBe(true);
+    // A partial prep wrote course.json, then failed: the marker is still there, so the next prep still redoes.
+    fake.put(`${A}/${CA}/course.json`, JSON.stringify({ schema_version: 1, name: "Physics", samples: ["exam-2023.pdf"], materials: [] }));
+    expect((await store(A).prep(post({}), CA)).status).toBe(202);
+    expect(fake.tables.jobs[0]).toMatchObject({ kind: "prep", input: { redo: true } });
+    // The worker clears the marker after a prep that finished; then prep keeps its outputs.
+    fake.tables.jobs[0].status = "done";
+    fake.objects.delete(`${A}/${CA}/study/.redo-pending`);
+    expect((await store(A).prep(post({}), CA)).status).toBe(202);
+    expect(fake.tables.jobs[1]).toMatchObject({ kind: "prep", input: {} });
+    fake.tables.jobs[1].status = "done";
+    // Removing a file sets it again.
+    expect((await store(A).removeFile(post({ name: "exam-2023.pdf" }), CA)).status).toBe(200);
+    expect(fake.objects.has(`${A}/${CA}/study/.redo-pending`)).toBe(true);
+    // The marker is not a course file.
+    expect((await store(A).courseFiles(CA))!.files).toEqual([]);
   });
 
   it("files are read-only while a job runs and once the course has been read", async () => {

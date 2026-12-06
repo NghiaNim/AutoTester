@@ -55,6 +55,8 @@ export interface CourseStore {
   prep(request: Request, course: string): Promise<Response>;
   makeMock(request: Request, course: string): Promise<Response>;
   job(course: string, id: string): Promise<Response>;
+  /** Hosted: stops a job no worker has claimed yet (queued -> stopped); 409 once it runs. Local mode answers 404. */
+  cancelJob(request: Request, course: string, id: string): Promise<Response>;
   read(request: Request, course: string, rawN: string): Promise<Response>;
   grade(request: Request, course: string, rawN: string): Promise<Response>;
   confirm(request: Request, course: string, rawN: string): Promise<Response>;
