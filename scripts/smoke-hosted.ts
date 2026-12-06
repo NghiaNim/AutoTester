@@ -2,14 +2,8 @@
  * Free checks against a deployed site: npm run smoke -- https://your-site.example.com
  * No sign-in, no model calls, nothing written. Exits 1 if any check fails.
  */
-import { missingSecurityHeaders, normalizeBase, refusesOpenRedirect, sendsToLogin } from "../lib/app/smoke";
-
-const API_ROUTES: Array<[string, string]> = [
-  ["GET", "/api/courses"],
-  ["POST", "/api/courses"],
-  ["GET", "/api/time"],
-  ["POST", "/api/account/delete"],
-];
+import { randomUUID } from "node:crypto";
+import { missingSecurityHeaders, normalizeBase, refusesOpenRedirect, sendsToLogin, smokeRoutes } from "../lib/app/smoke";
 
 async function hit(base: string, method: string, path: string) {
   return fetch(`${base}${path}`, { method, redirect: "manual", body: method === "POST" ? "{}" : undefined, headers: method === "POST" ? { "content-type": "application/json" } : {} });
@@ -33,9 +27,9 @@ async function main() {
   const login = await hit(base, "GET", "/login");
   report(login.status === 200, "login page opens", `status ${login.status}`);
 
-  for (const [method, path] of API_ROUTES) {
+  for (const { method, path, status } of smokeRoutes(randomUUID)) {
     const res = await hit(base, method, path);
-    report(res.status === 401, `${method} ${path} answers 401 without a session`, `status ${res.status}`);
+    report(res.status === status, `${method} ${path} answers ${status} without a session`, `status ${res.status}`);
   }
 
   for (const next of ["//evil.example", "https://evil.example", "/\\evil.example"]) {

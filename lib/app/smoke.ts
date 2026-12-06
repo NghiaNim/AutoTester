@@ -40,3 +40,19 @@ export function missingSecurityHeaders(headers: Headers): string[] {
   if (!headers.get("x-frame-options") && !/frame-ancestors/i.test(headers.get("content-security-policy") ?? "")) missing.push("x-frame-options");
   return missing;
 }
+
+/** One route the smoke check calls without a session, and the status it must answer. */
+export type SmokeRoute = { method: "GET" | "POST"; path: string; status: number };
+
+/**
+ * The API routes the smoke check probes signed out: the clock is public (200); creating a course, deleting data and a
+ * job's status (with random ids, so it can only ever be a 401, never someone's job) need a session (401).
+ */
+export function smokeRoutes(randomId: () => string): SmokeRoute[] {
+  return [
+    { method: "POST", path: "/api/courses", status: 401 },
+    { method: "GET", path: "/api/time", status: 200 },
+    { method: "POST", path: "/api/account/delete", status: 401 },
+    { method: "GET", path: `/api/c/${randomId()}/jobs/${randomId()}`, status: 401 },
+  ];
+}

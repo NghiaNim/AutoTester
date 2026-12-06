@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { missingSecurityHeaders, normalizeBase, refusesOpenRedirect, sendsToLogin } from "@/lib/app/smoke";
+import { missingSecurityHeaders, normalizeBase, refusesOpenRedirect, sendsToLogin, smokeRoutes } from "@/lib/app/smoke";
 
 describe("smoke check helpers", () => {
   it("normalizes the site address", () => {
@@ -30,5 +30,19 @@ describe("smoke check helpers", () => {
     const good = new Headers({ "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY" });
     expect(missingSecurityHeaders(good)).toEqual([]);
     expect(missingSecurityHeaders(new Headers({ "x-content-type-options": "sniff" }))).toEqual(["x-content-type-options: nosniff", "referrer-policy", "x-frame-options"]);
+  });
+
+  it("probes routes that exist: the clock answers 200, signed-out posts and an authenticated GET answer 401", () => {
+    const ids = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
+    let i = 0;
+    const routes = smokeRoutes(() => ids[i++]);
+    expect(routes).toEqual([
+      { method: "POST", path: "/api/courses", status: 401 },
+      { method: "GET", path: "/api/time", status: 200 },
+      { method: "POST", path: "/api/account/delete", status: 401 },
+      { method: "GET", path: `/api/c/${ids[0]}/jobs/${ids[1]}`, status: 401 },
+    ]);
+    // There is no GET /api/courses (the course list is a page), so it is not probed.
+    expect(routes.some((r) => r.method === "GET" && r.path === "/api/courses")).toBe(false);
   });
 });
