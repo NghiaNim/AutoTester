@@ -9,6 +9,11 @@ import { Result, err, ok } from "@/lib/utils/result";
 const MAX_EDGE_PX = 1650;
 const SCALE = 150 / 72;
 
+/** Longest a whole PDF may take to render; Chrome is closed after it. */
+export const RASTERIZE_TIMEOUT_MS = 120_000;
+/** Largest PDF taken: the app's course-file limit (lib/app/course-files.ts). */
+export const MAX_PDF_BYTES = 50 * 1024 * 1024;
+
 /** A made-up origin whose requests are answered from pdfjs-dist on disk; nothing leaves the machine. */
 const ORIGIN = "http://pdfjs.invalid";
 
@@ -78,7 +83,7 @@ async function render(browser: Browser, pdf: Uint8Array, maxPages: number): Prom
         } catch {
           return request.respond({ status: 404, body: "" });
         }
-      })().catch(() => undefined);
+      })().catch(() => request.respond({ status: 404, body: "" }).catch(() => undefined));
     });
     await page.goto(`${ORIGIN}/`, { waitUntil: "load" });
     return (await page.evaluate(`(${RENDER})(${JSON.stringify([maxPages, SCALE, MAX_EDGE_PX])})`)) as { pages: number; images: string[] };
@@ -91,9 +96,25 @@ async function render(browser: Browser, pdf: Uint8Array, maxPages: number): Prom
  * Renders every page of a PDF to a PNG, in page order, with pdf.js in headless Chrome (the Chrome the exam renders use).
  * For model services that take images but not PDF files. Refuses a PDF with more than `maxPages` pages.
  */
-export async function rasterizePdf(pdf: Uint8Array, maxPages: number): Promise<Result<Uint8Array[]>> {
-  const result = await withChrome((browser) => render(browser, pdf, maxPages));
-  if (result.error !== null) return err(`the PDF could not be turned into page images: ${result.error}`, 422);
+export async function rasterizePdf(pdf: Uint8Array, maxPages: number, limits: { timeoutMs?: number; maxBytes?: number } = {}): Promise<Result<Uint8Array[]>> {
+  const timeoutMs = limits.timeoutMs ?? RASTERIZE_TIMEOUT_MS;
+  const maxBytes = limits.maxBytes ?? MAX_PDF_BYTES;
+  const mb = (n: number) => (n / 1024 / 1024).toFixed(1);
+  if (pdf.byteLength > maxBytes) return err(`the PDF is ${mb(pdf.byteLength)} MB; at most ${mb(maxBytes)} MB can be turned into page images`, 413);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const TIMED_OUT = "timed out";
+  const result = await withChrome((browser) =>
+    Promise.race([
+      render(browser, pdf, maxPages),
+      // On time-out withChrome closes the browser, which ends the render still running.
+      new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(TIMED_OUT)), timeoutMs))),
+    ]),
+  ).finally(() => clearTimeout(timer));
+  if (result.error !== null) {
+    if (result.error.startsWith("Chrome not found")) return err("PDF pages cannot be read here: Google Chrome is needed and was not found on this computer.", 500);
+    if (result.error.endsWith(TIMED_OUT)) return err(`turning the PDF into page images took longer than ${Math.round(timeoutMs / 1000)} s`, 504);
+    return err(`the PDF could not be turned into page images: ${result.error}`, 422);
+  }
   const { pages, images } = result.data;
   if (pages > maxPages) return err(`the PDF has ${pages} pages; at most ${maxPages} can be sent in one request`, 413);
   return ok(images.map((b64) => new Uint8Array(Buffer.from(b64, "base64"))));

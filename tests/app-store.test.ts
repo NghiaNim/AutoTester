@@ -314,6 +314,14 @@ describe("hosted store: course screen and paid jobs", () => {
     const form = new Request(`https://${HOST}/x`, { method: "POST", headers: { host: HOST, "content-type": "text/plain" }, body: "{}" });
     expect((await store(B).prep(form, CB)).status).toBe(415);
   });
+
+  it("Origin: null (a same-origin form under a strict Referrer-Policy) passes only with Sec-Fetch-Site: same-origin", async () => {
+    expect((await store(A).prep(post({}, { origin: "null" }), CA)).status).toBe(403);
+    expect((await store(A).prep(post({}, { origin: "null", "sec-fetch-site": "cross-site" }), CA)).status).toBe(403);
+    expect((await store(A).prep(post({}, { origin: "null", "sec-fetch-site": "same-site" }), CA)).status).toBe(403);
+    expect(fake.tables.jobs).toHaveLength(0);
+    expect((await store(A).prep(post({}, { origin: "null", "sec-fetch-site": "same-origin" }), CA)).status).toBe(202);
+  });
 });
 
 describe("hosted store: sitting a mock", () => {

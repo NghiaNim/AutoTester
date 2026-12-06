@@ -7,14 +7,17 @@ import { azureJsonSchema, createAzureClient } from "@/lib/openrouter/azure";
 const ROOT = path.resolve(__dirname, "..");
 
 /** Every `schema: Name` handed to structured() in lib/ and evals/, resolved to the zod schema it names. */
-async function responseSchemas(): Promise<{ where: string; schema: z.ZodType }[]> {
+async function responseSchemas(): Promise<{ schemas: { where: string; schema: z.ZodType }[]; sites: number }> {
   const files: string[] = [];
   for (const dir of ["lib", "evals"]) {
     for (const entry of await readdir(path.join(ROOT, dir), { recursive: true })) if (entry.endsWith(".ts")) files.push(path.join(dir, entry));
   }
   const out: { where: string; schema: z.ZodType }[] = [];
+  let sites = 0;
   for (const file of files) {
     const src = await readFile(path.join(ROOT, file), "utf8");
+    // Every structured() call names its schema; a call whose `schema:` the pattern below misses shows up as a mismatch.
+    sites += [...src.matchAll(/^\s+schema_name: ["`]/gm)].length;
     for (const m of src.matchAll(/^\s+schema: ([A-Z]\w*),$/gm)) {
       const name = m[1]!;
       const own = (await import(path.join(ROOT, file))) as Record<string, unknown>;
@@ -27,7 +30,7 @@ async function responseSchemas(): Promise<{ where: string; schema: z.ZodType }[]
       out.push({ where: `${file}: ${name}`, schema: schema as z.ZodType });
     }
   }
-  return out;
+  return { schemas: out, sites };
 }
 
 function typelessBranches(node: unknown, at = "$"): string[] {
@@ -40,7 +43,9 @@ function typelessBranches(node: unknown, at = "$"): string[] {
 
 describe("Azure response schemas", () => {
   it("every anyOf branch of every response schema the app sends carries a type", async () => {
-    const schemas = await responseSchemas();
+    const { schemas, sites } = await responseSchemas();
+    expect(schemas.length).toBe(sites);
+    expect(sites).toBeGreaterThanOrEqual(21);
     const names = schemas.map((s) => s.where);
     expect(names.some((n) => n.endsWith("WrittenQuestionSchema"))).toBe(true);
     expect(names.some((n) => n.endsWith("OpenGradeSchema"))).toBe(true);

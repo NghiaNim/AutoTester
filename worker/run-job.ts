@@ -93,6 +93,7 @@ function guarded(inner: LlmClient, signal: AbortSignal, limit: number): LlmClien
     else active--;
   };
   return {
+    ...(inner.pdfPagesPerRequest === undefined ? {} : { pdfPagesPerRequest: inner.pdfPagesPerRequest }),
     spend: () => inner.spend(),
     async structured(request) {
       if (signal.aborted) return err(STOPPED, 499);

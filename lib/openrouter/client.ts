@@ -45,6 +45,8 @@ export type SpendSummary = {
 export interface LlmClient {
   structured<T>(request: StructuredRequest<T>): Promise<Result<{ value: T; meta: CallMeta }>>;
   spend(): SpendSummary;
+  /** Most PDF pages one request may carry, when the service has a limit (Azure sends pages as images). */
+  readonly pdfPagesPerRequest?: number;
 }
 
 export type OpenRouterOptions = {
@@ -135,6 +137,8 @@ export type Transport = {
    * exists, so the cache key comes from the body before it; an error stops the call.
    */
   prepare?(body: Record<string, unknown>): Promise<Result<Record<string, unknown>>>;
+  /** See LlmClient.pdfPagesPerRequest. */
+  pdfPagesPerRequest?: number;
   /** Refuses a request before any call, e.g. a model with no known price. */
   preflight?<T>(request: StructuredRequest<T>): string | null;
   /** The call's cost, or null when the response does not say (the call is then refused rather than counted as free). */
@@ -206,6 +210,7 @@ export function createClient(transport: Transport, options: ClientOptions): LlmC
   }
 
   return {
+    ...(transport.pdfPagesPerRequest === undefined ? {} : { pdfPagesPerRequest: transport.pdfPagesPerRequest }),
     spend: () => ({ ...summary, by_role: { ...summary.by_role } }),
 
     async structured<T>(request: StructuredRequest<T>) {

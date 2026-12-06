@@ -35,10 +35,7 @@ describe("Origin: null on form posts", () => {
     expect(actionForeign(req(LOCAL, { origin: "null" }), { root: "/tmp", lanHost: null })?.status).toBe(403);
   });
 
-  it("the hosted store's check uses the same rule", async () => {
-    const src = await readFile("lib/app/store/supabase.ts", "utf8");
-    expect(src).toMatch(/from "@\/lib\/app\/same-origin"/);
-  });
+  // The hosted store's guard is tested by behaviour in app-store.test.ts ("Origin: null ...").
 });
 
 describe("Referrer-Policy", () => {

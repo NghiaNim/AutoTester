@@ -164,6 +164,7 @@ export function createAzureClient(options: AzureOptions): LlmClient {
       headers: { "Content-Type": "application/json", "api-key": options.apiKey ?? "" },
       cacheTag: (request) => (request.user.some((part) => part.type === "file") ? PDF_AS_IMAGES : "azure"),
       prepare: (body) => pdfPartsToImages(body, options.rasterizePdf ?? chromeRasterize),
+      pdfPagesPerRequest: AZURE_MAX_PDF_PAGES,
       body<T>(request: StructuredRequest<T>) {
         const model = azureModelName(request.model);
         const maxTokens = request.max_tokens ?? 8000;

@@ -337,6 +337,11 @@ describe("Azure Foundry client: PDFs become page images", () => {
     expect(calls).toHaveLength(0);
   });
 
+  it("says how many PDF pages one request may carry; OpenRouter states no limit", () => {
+    expect(client(fakeFetch([good]).impl).pdfPagesPerRequest).toBe(AZURE_MAX_PDF_PAGES);
+    expect(createOpenRouterClient({ apiKey: "k" }).pdfPagesPerRequest).toBeUndefined();
+  });
+
   it("OpenRouter still sends the PDF as a file part", async () => {
     const or = fakeFetch([good]);
     await createOpenRouterClient({ apiKey: "k", fetchImpl: or.impl }).structured(pdfRequest);

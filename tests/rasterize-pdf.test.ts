@@ -1,7 +1,7 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import sharp from "sharp";
-import { describe, expect, it } from "vitest";
-import { rasterizePdf } from "@/lib/extract/rasterize-pdf";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { MAX_PDF_BYTES, RASTERIZE_TIMEOUT_MS, rasterizePdf } from "@/lib/extract/rasterize-pdf";
 import { chromePath } from "@/lib/render/chrome";
 
 async function pdfOf(pages: number): Promise<Uint8Array> {
@@ -49,5 +49,32 @@ describe.skipIf(chromePath() === null)("rasterizePdf in Chrome", () => {
   it("fails readably on bytes that are not a PDF", async () => {
     const result = await rasterizePdf(new TextEncoder().encode("not a pdf"), 20);
     expect(result.error).toMatch(/could not be turned into page images/);
+  }, 60_000);
+});
+
+describe("rasterizePdf limits", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("waits about two minutes at most and takes PDFs up to 50 MB", () => {
+    expect(RASTERIZE_TIMEOUT_MS).toBe(120_000);
+    expect(MAX_PDF_BYTES).toBe(50 * 1024 * 1024);
+  });
+
+  it("refuses a PDF over the size cap before starting Chrome", async () => {
+    vi.stubEnv("CHROME_PATH", "/nonexistent/chrome");
+    const result = await rasterizePdf(await pdfOf(1), 20, { maxBytes: 100 });
+    expect(result).toMatchObject({ status: 413 });
+    expect(result.error).toMatch(/^the PDF is \d+(\.\d+)? MB; at most 0(\.0+)? MB can be turned into page images$/);
+  });
+
+  it("says plainly when Chrome is missing", async () => {
+    vi.stubEnv("CHROME_PATH", "/nonexistent/chrome");
+    const result = await rasterizePdf(await pdfOf(1), 20);
+    expect(result).toMatchObject({ error: "PDF pages cannot be read here: Google Chrome is needed and was not found on this computer.", status: 500 });
+  });
+
+  it.skipIf(chromePath() === null)("gives up when rendering takes longer than the time limit", async () => {
+    const result = await rasterizePdf(await pdfOf(3), 20, { timeoutMs: 1 });
+    expect(result).toMatchObject({ error: expect.stringMatching(/took longer than/), status: 504 });
   }, 60_000);
 });

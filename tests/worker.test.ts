@@ -303,6 +303,16 @@ describe("runJob", () => {
     expect(uploads).toHaveLength(0);
   });
 
+  it("the model client a command gets keeps the service's PDF page limit", async () => {
+    const q = fakeQueue();
+    const { files } = fakeFiles({ [`${PREFIX}2024-final.pdf`]: "pdf" });
+    let seen: number | undefined;
+    const llm = Object.assign(fakeLlm({}), { pdfPagesPerRequest: 20 });
+    const result = await runJob(job("prep", {}), env(q.queue, files, llm, { commands: { prep: async (_dir, io) => ((seen = io.deps.llm.pdfPagesPerRequest), ok(null)) } }));
+    expect(result.status).toBe("done");
+    expect(seen).toBe(20);
+  });
+
   it("a failed command's CLI instructions are replaced with the app's retry sentence", async () => {
     const q = fakeQueue();
     const { files } = fakeFiles({ [`${PREFIX}2024-final.pdf`]: "pdf" });

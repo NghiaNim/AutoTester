@@ -196,4 +196,20 @@ describe("extractStyle v2", () => {
     expect(result.error).toBe("long-exam.pdf has 41 pages; past exams over 40 pages are not supported yet");
     expect(llm.requests).toHaveLength(0);
   });
+
+  it("with a model that reads at most 20 PDF pages per request (Azure), longer samples are refused up front, readably", async () => {
+    const pdf = (n: number) => makePdf(Array.from({ length: n }, (_, i) => `Page ${i + 1}`));
+    for (const samples of [[{ name: "final.pdf", pages: 25 }], [{ name: "a.pdf", pages: 12 }, { name: "b.pdf", pages: 12 }]]) {
+      const llm = Object.assign(fakeLlm({ style_profile: await draft() }), { pdfPagesPerRequest: 20 });
+      const files = await Promise.all(samples.map(async (s) => ({ name: s.name, mime: "application/pdf", bytes: await pdf(s.pages) })));
+      const result = await extractStyle(files, fakeDeps(llm));
+      const total = samples.reduce((t, s) => t + s.pages, 0);
+      expect(result).toMatchObject({ status: 413 });
+      expect(result.error).toBe(`The past exams have ${total} PDF pages in all; the model this app uses reads at most 20 at once. Use fewer or shorter past exams (only the pages with questions are needed).`);
+      expect(llm.requests).toHaveLength(0);
+    }
+    const llm = Object.assign(fakeLlm({ style_profile: await draft() }), { pdfPagesPerRequest: 20 });
+    const ok20 = await extractStyle([{ name: "a.pdf", mime: "application/pdf", bytes: await pdf(20) }], fakeDeps(llm));
+    expect(ok20.error).toBeNull();
+  });
 });
