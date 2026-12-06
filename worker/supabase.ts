@@ -56,10 +56,8 @@ export function supabaseQueue(db: SupabaseClient): JobQueue {
       if (error) throw new Error(`spend: ${error.message}`);
       return data ? Number((data as { total_usd: unknown }).total_usd) : 0;
     },
-    reserveSpend: (u, usd, cap) => rpc<boolean>(db, "reserve_spend", { u, usd, cap }),
-    async addSpend(user, usd) {
-      await rpc<null>(db, "add_spend", { user_id: user, usd });
-    },
+    reserveForJob: (job, worker, usd, cap) => rpc<boolean>(db, "reserve_spend_for_job", { job, worker, usd, cap }),
+    settleSpend: (job, worker, actual) => rpc<boolean>(db, "settle_job_spend", { job, worker, actual }),
   };
 }
 

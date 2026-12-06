@@ -16,8 +16,8 @@ export interface JobQueue {
   finish(job: string, worker: string, status: "done" | "failed" | "stopped", error: string | null): Promise<boolean>;
   /** The user's recorded spend so far (spend.total_usd), 0 when none. */
   userSpent(user: string): Promise<number>;
-  /** reserve_spend: adds `usd` only if the total stays within `capUsd`. */
-  reserveSpend(user: string, usd: number, capUsd: number): Promise<boolean>;
-  /** add_spend: adds `usd` (negative to give back part of a reservation). */
-  addSpend(user: string, usd: number): Promise<void>;
+  /** reserve_spend_for_job: reserves `usd` of the owner's cap for a job this worker holds (recorded on the job); false past the cap. */
+  reserveForJob(job: string, worker: string, usd: number, capUsd: number): Promise<boolean>;
+  /** settle_job_spend: replaces the job's reservation with `actualUsd`, once; false when not held or already settled. */
+  settleSpend(job: string, worker: string, actualUsd: number): Promise<boolean>;
 }

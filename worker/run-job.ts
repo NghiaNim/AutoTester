@@ -43,11 +43,22 @@ export type WorkerEnv = {
   flushMs?: number;
   /** Where the per-job temp folders go (default the OS temp folder). */
   tmpRoot?: string;
-  /** Smallest budget worth starting a job with (default $0.05). */
+  /** Smallest model-client budget worth starting a job with (default $0.05). */
   minJobUsd?: number;
+  /** Most one model call can cost (MAX_CALL_USD, default $0.25). */
+  maxCallUsd?: number;
+  /** Most model calls in flight at once (default 4, the pipeline's own concurrency); the client enforces it. */
+  callConcurrency?: number;
+  /** Aborted when the worker shuts down: the job stops at once, its spend is settled and it is left for the requeue. */
+  signal?: AbortSignal;
+  /** Wait between tries of the heartbeat that confirms the job before uploading (default 1 s). */
+  confirmRetryMs?: number;
+  /** Longest wait for the spend settlement (default 5 s). */
+  settleTimeoutMs?: number;
 };
 
-export type JobOutcome = { status: "done" | "failed" | "lost"; error: string | null };
+/** lost: this worker no longer holds the job; interrupted: the worker is shutting down. Neither finishes the job. */
+export type JobOutcome = { status: "done" | "failed" | "lost" | "interrupted"; error: string | null };
 
 const n = z.number().int().positive();
 const INPUTS = {
@@ -57,16 +68,38 @@ const INPUTS = {
   grade: z.strictObject({ n, timing: z.strictObject({ time_used_minutes: z.number().nonnegative().nullable(), minutes_late: z.number().nonnegative() }).optional() }),
 } as const;
 
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const cents = (usd: number) => Math.floor(usd * 100 + 1e-9) / 100;
 const usd = (v: number) => `$${v.toFixed(2)}`;
 const tidy = (v: number) => Math.round(v * 1e6) / 1e6;
 
-/** A model client that refuses every call once the job is stopped, so a command that lost its job ends at its next call. */
-function stoppable(inner: LlmClient, signal: AbortSignal): LlmClient {
+const STOPPED = "The job was stopped: this worker no longer holds it, or is shutting down";
+
+/**
+ * The job's model client: at most `limit` calls in flight (so the spend can pass the client's budget by at most
+ * `limit` calls), and every call refused once the job is stopped, so a command that lost its job ends at its next call.
+ */
+function guarded(inner: LlmClient, signal: AbortSignal, limit: number): LlmClient {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  const acquire = () => (active < limit ? (active++, Promise.resolve()) : new Promise<void>((resolve) => waiting.push(resolve)));
+  const release = () => {
+    const next = waiting.shift();
+    if (next) next();
+    else active--;
+  };
   return {
     spend: () => inner.spend(),
-    structured: (request) => (signal.aborted ? Promise.resolve(err("The job was stopped: this worker no longer holds it", 499)) : inner.structured(request)),
+    async structured(request) {
+      if (signal.aborted) return err(STOPPED, 499);
+      await acquire();
+      try {
+        return signal.aborted ? err(STOPPED, 499) : await inner.structured(request);
+      } finally {
+        release();
+      }
+    },
   };
 }
 
@@ -96,45 +129,72 @@ function dispatch(job: JobRow, input: unknown, dir: string, io: StudyIo, command
 }
 
 /**
- * Runs one claimed job end to end: checks its input and the user's spend cap, reserves the budget, mirrors the course
- * into a fresh temp folder, runs the lib/study command while streaming lines and spend and heartbeating, uploads the
- * changed outputs and finishes the row. If a heartbeat (or a line append) reports the job lost, the command is stopped
- * and nothing more is written to the job or to storage. The reservation is always settled to the actual spend.
+ * Runs one claimed job end to end: checks its input and the user's spend cap, reserves the budget on the job row,
+ * mirrors the course into a fresh temp folder, runs the lib/study command while streaming lines and spend and
+ * heartbeating, confirms it still holds the job, uploads the changed outputs and finishes the row.
+ *
+ * Lease: heartbeats run from before the download until the last upload. A heartbeat, append or finish that returns
+ * false means another worker may own the job now: the command is stopped and nothing more is written to the job or to
+ * storage. Before uploading, the job must be confirmed by a heartbeat that answers true (a throwing heartbeat is
+ * retried, never taken as a yes), and each upload checks the lease again.
+ *
+ * Spend: the reservation is settled to the actual spend on every path that reaches it (done, failed, lost, shutdown);
+ * a worker that dies before settling is covered by requeue_stale_jobs, which refunds reserved minus reported spend.
  */
 export async function runJob(job: JobRow, env: WorkerEnv): Promise<JobOutcome> {
   const { queue, worker } = env;
+  let settled = false;
   const fail = async (error: string): Promise<JobOutcome> => {
     // finish_job is false when this worker no longer holds the job (requeued or stopped meanwhile).
-    return (await queue.finish(job.id, worker, "failed", error)) ? { status: "failed", error } : { status: "lost", error: null };
+    const held = await queue.finish(job.id, worker, "failed", error).catch((e: unknown) => {
+      console.error(`job ${job.id}: could not be finished: ${message(e)}`);
+      return false;
+    });
+    return held ? { status: "failed", error } : { status: "lost", error: null };
   };
 
-  const schema = INPUTS[job.kind];
-  if (!schema) return fail(`Unknown job kind "${String(job.kind)}"`);
-  const parsed = schema.safeParse(job.input ?? {});
+  if (!Object.hasOwn(INPUTS, job.kind)) return fail(`Unknown job kind "${String(job.kind)}"`);
+  const parsed = INPUTS[job.kind].safeParse(job.input ?? {});
   if (!parsed.success) return fail(`The job's input is not valid: ${z.prettifyError(parsed.error)}`);
   const prefix = coursePrefix(job.user_id, job.course_id);
   if (prefix.error !== null) return fail(prefix.error);
 
-  // Spend: reserve the whole job budget up front (atomic against the cap), then settle it to what was spent.
-  const spent = await queue.userSpent(job.user_id);
-  const remaining = env.userCapUsd - spent;
-  const budget = cents(Math.min(env.jobCapUsd, job.cap_usd ?? Infinity, remaining));
-  if (budget < (env.minJobUsd ?? 0.05)) {
-    return fail(`Spend cap reached: ${usd(spent)} of your ${usd(env.userCapUsd)} spend cap is used, so this job was not started.`);
-  }
-  if (!(await queue.reserveSpend(job.user_id, budget, env.userCapUsd))) {
-    return fail(`Spend cap reached: other jobs have reserved the rest of your ${usd(env.userCapUsd)} spend cap. Wait for them to finish and try again.`);
+  // Spend: reserve the whole budget on the job row (atomic against the cap). The model client gets the reservation
+  // minus a margin for the calls that can be in flight when it reaches its budget, so the cap holds.
+  const margin = tidy((env.callConcurrency ?? 4) * (env.maxCallUsd ?? 0.25));
+  let budget: number;
+  try {
+    const spent = await queue.userSpent(job.user_id);
+    const remaining = Math.max(0, env.userCapUsd - spent);
+    budget = cents(Math.min(env.jobCapUsd, job.cap_usd ?? Infinity, remaining));
+    const need = margin + (env.minJobUsd ?? 0.05);
+    if (budget < need) {
+      return await fail(
+        `Spend cap reached: ${usd(remaining)} of your ${usd(env.userCapUsd)} spend cap is left, and a job needs at least ${usd(need)} (model calls running at once can cost up to ${usd(margin)}). This job was not started.`,
+      );
+    }
+    if (!(await queue.reserveForJob(job.id, worker, budget, env.userCapUsd))) {
+      return await fail(`Spend cap reached: other jobs have reserved the rest of your ${usd(env.userCapUsd)} spend cap. Wait for them to finish and try again.`);
+    }
+  } catch (e) {
+    return fail(`The spend cap could not be checked: ${message(e)}. Try again.`);
   }
 
   let deps: PipelineDeps | null = null;
   let dir: string | null = null;
   const timers: NodeJS.Timeout[] = [];
+  const controller = new AbortController();
+  const shutdown = env.signal;
+  const onShutdown = () => controller.abort();
+  shutdown?.addEventListener("abort", onShutdown, { once: true });
+  const interrupted = (): JobOutcome | null => (shutdown?.aborted ? { status: "interrupted", error: null } : null);
   try {
-    const made = env.makeDeps({ budgetUsd: budget, userId: job.user_id });
+    if (shutdown?.aborted) return { status: "interrupted", error: null };
+    const made = env.makeDeps({ budgetUsd: tidy(budget - margin), userId: job.user_id });
     if (made.error !== null) return await fail(made.error);
     deps = made.data;
-    const controller = new AbortController();
-    const llm = stoppable(deps.llm, controller.signal);
+
+    const llm = guarded(deps.llm, controller.signal, env.callConcurrency ?? 4);
     const buffer: string[] = [];
     let lost = false;
     let lastSent = -1;
@@ -144,9 +204,10 @@ export async function runJob(job: JobRow, env: WorkerEnv): Promise<JobOutcome> {
       controller.abort();
       timers.forEach(clearInterval);
     };
+    const stopped = () => lost || controller.signal.aborted;
     const flush = () => {
       flushing = flushing.then(async () => {
-        if (lost) return;
+        if (stopped()) return;
         const total = tidy(llm.spend().total_usd);
         if (buffer.length === 0 && total === lastSent) return;
         const lines = buffer.splice(0);
@@ -161,7 +222,7 @@ export async function runJob(job: JobRow, env: WorkerEnv): Promise<JobOutcome> {
       return flushing;
     };
     const beat = async () => {
-      if (lost) return;
+      if (stopped()) return;
       try {
         if (!(await queue.heartbeat(job.id, worker))) lose();
       } catch (e) {
@@ -169,43 +230,79 @@ export async function runJob(job: JobRow, env: WorkerEnv): Promise<JobOutcome> {
         console.error(`job ${job.id}: heartbeat failed: ${message(e)}`);
       }
     };
-    // Heartbeats start before the download, so a slow mirror of a large course is not taken for a dead worker.
+    /** True only when a heartbeat answers true; a throw is retried, a false or three throws lose the job. */
+    const confirm = async (): Promise<boolean> => {
+      for (let attempt = 1; attempt <= 3 && !stopped(); attempt++) {
+        try {
+          if (await queue.heartbeat(job.id, worker)) return true;
+          lose();
+          return false;
+        } catch (e) {
+          console.error(`job ${job.id}: confirming heartbeat failed (try ${attempt} of 3): ${message(e)}`);
+          if (attempt < 3) await sleep(env.confirmRetryMs ?? 1_000);
+        }
+      }
+      if (!stopped()) lose();
+      return false;
+    };
+
+    // Heartbeats start before the download, so a slow mirror of a large course is not taken for a dead worker,
+    // and run until the last upload.
     timers.push(setInterval(() => void beat(), env.heartbeatMs ?? 30_000));
     timers.push(setInterval(() => void flush(), env.flushMs ?? 2_000));
 
     dir = await mkdtemp(path.join(env.tmpRoot ?? tmpdir(), "mts-job-"));
     const course = path.join(dir, "course");
     const mirrored = await mirrorDown(env.files, prefix.data, course).catch((e: unknown) => err<Snapshot>(`The course files could not be fetched: ${message(e)}`, 502));
+    if (interrupted()) return interrupted()!;
     if (lost) return { status: "lost", error: null };
     if (mirrored.error !== null) return await fail(mirrored.error);
 
     const io: StudyIo = { deps: { ...deps, llm }, log: (line) => buffer.push(line) };
     const commands = { ...REAL_COMMANDS, ...env.commands };
-    let result: Result<unknown>;
-    try {
-      result = await dispatch(job, parsed.data, course, io, commands);
-    } catch (e) {
-      result = err(message(e), 500);
-    }
-    timers.forEach(clearInterval);
+    const running = dispatch(job, parsed.data, course, io, commands).catch((e: unknown) => err(message(e), 500));
+    // On shutdown, stop waiting for the command (it may be in a long render) so the spend is settled before exit.
+    const aborted = new Promise<null>((resolve) => {
+      if (shutdown?.aborted) resolve(null);
+      shutdown?.addEventListener("abort", () => resolve(null), { once: true });
+    });
+    const result = await Promise.race([running, aborted]);
+    if (result === null || interrupted()) return interrupted()!;
     await flush();
     if (lost) return { status: "lost", error: null };
 
-    // Keep the outputs of a failed run too: they are what a rerun resumes from. Confirm the job is still ours first.
-    await beat();
-    if (lost) return { status: "lost", error: null };
+    // Keep the outputs of a failed run too: they are what a rerun resumes from. Upload only while the lease holds.
+    if (!(await confirm())) return interrupted() ?? { status: "lost", error: null };
     try {
-      for (const { rel, bytes } of await changedOutputs(course, mirrored.data)) await env.files.upload(prefix.data + rel, bytes);
+      for (const { rel, bytes } of await changedOutputs(course, mirrored.data)) {
+        if (stopped()) return interrupted() ?? { status: "lost", error: null };
+        await env.files.upload(prefix.data + rel, bytes);
+      }
     } catch (e) {
       return await fail(`The results could not be saved: ${message(e)}`);
     }
+    if (stopped()) return interrupted() ?? { status: "lost", error: null };
+    timers.forEach(clearInterval);
+    await flush();
+    if (lost) return { status: "lost", error: null };
+    await settle();
     if (result.error !== null) return await fail(result.error);
-    return (await queue.finish(job.id, worker, "done", null)) ? { status: "done", error: null } : { status: "lost", error: null };
+    const held = await queue.finish(job.id, worker, "done", null).catch(() => false);
+    return held ? { status: "done", error: null } : { status: "lost", error: null };
   } finally {
     timers.forEach(clearInterval);
+    shutdown?.removeEventListener("abort", onShutdown);
+    await settle();
+    if (dir) await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+
+  /** Settles the reservation to the actual spend, once, within a short timeout. */
+  async function settle(): Promise<void> {
+    if (settled) return;
+    settled = true;
     const actual = deps ? tidy(deps.llm.spend().total_usd) : 0;
-    const delta = tidy(actual - budget);
-    if (delta !== 0) await queue.addSpend(job.user_id, delta).catch((e: unknown) => console.error(`job ${job.id}: spend not settled (${delta}): ${message(e)}`));
-    if (dir) await rm(dir, { recursive: true, force: true });
+    const timeout = new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), env.settleTimeoutMs ?? 5_000).unref());
+    const outcome = await Promise.race([queue.settleSpend(job.id, worker, actual), timeout]).catch((e: unknown) => `error: ${message(e)}`);
+    if (outcome !== true) console.error(`job ${job.id}: spend not settled (${outcome}); requeue refunds reserved minus reported spend`);
   }
 }

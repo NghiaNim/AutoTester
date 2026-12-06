@@ -1,3 +1,4 @@
+import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { loadModelConfig } from "@/lib/config/models";
 import { createFileCache } from "@/lib/openrouter/cache";
@@ -22,4 +23,20 @@ export function workerDeps(job: { budgetUsd: number; userId: string }, env: Env 
   if (models.error !== null) return err(models.error, models.status);
   const llm = createOpenRouterClient({ apiKey: env.OPENROUTER_KEY, cache: createFileCache(path.join(path.resolve(cacheDir), job.userId)), budgetUsd: job.budgetUsd, fetchImpl });
   return ok({ llm, models: models.data });
+}
+
+/** Writes and deletes a probe file in the cache folder, so an unwritable volume stops the worker before any paid call. */
+export async function probeCacheDir(dir: string): Promise<Result<string>> {
+  const probe = path.join(dir, `.probe-${process.pid}-${Date.now()}`);
+  try {
+    await mkdir(dir, { recursive: true });
+    await writeFile(probe, "ok");
+    await unlink(probe);
+    return ok(dir);
+  } catch (e) {
+    return err(
+      `CALL_CACHE_DIR (${dir}) is not writable by this process (${e instanceof Error ? e.message : String(e)}). Paid answers could not be cached, so the worker will not start. Give the worker's user ownership of the volume (see docs/hosting.md, "Worker").`,
+      500,
+    );
+  }
 }

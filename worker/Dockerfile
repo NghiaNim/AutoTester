@@ -18,7 +18,8 @@ COPY package.json package-lock.json ./
 RUN npm ci --include=dev --no-audit --no-fund
 
 COPY . .
-RUN mkdir -p /data/llm-cache && chown -R node:node /data
+RUN chmod 755 worker/entrypoint.sh && mkdir -p /data/llm-cache && chown -R node:node /data
 
-USER node
+# The entrypoint starts as root, gives node the mounted volume, then drops to node (setpriv, from util-linux).
+ENTRYPOINT ["/app/worker/entrypoint.sh"]
 CMD ["npx", "tsx", "worker/index.ts"]

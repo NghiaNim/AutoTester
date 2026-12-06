@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { LlmClient, StructuredRequest } from "@/lib/openrouter/client";
 import { chromeArgs } from "@/lib/render/chrome";
 import { err, ok } from "@/lib/utils/result";
-import { workerDeps } from "@/worker/deps";
+import { probeCacheDir, workerDeps } from "@/worker/deps";
 import { workOnce } from "@/worker/loop";
 import { runJob, type WorkerEnv } from "@/worker/run-job";
 import type { JobQueue, JobRow } from "@/worker/queue";
@@ -29,7 +29,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 type Call = { fn: string; args: unknown[] };
 
 /** An in-memory job queue that records every call; heartbeats answer `alive()`. */
-function fakeQueue(opts: { spent?: number; reserve?: boolean; alive?: () => boolean } = {}) {
+function fakeQueue(opts: { spent?: number; reserve?: boolean; alive?: () => boolean; heartbeat?: () => boolean; userSpentThrows?: boolean } = {}) {
   const calls: Call[] = [];
   const rec = (fn: string, ...args: unknown[]) => calls.push({ fn, args });
   const queue: JobQueue = {
@@ -37,7 +37,13 @@ function fakeQueue(opts: { spent?: number; reserve?: boolean; alive?: () => bool
       return null;
     },
     async heartbeat(job, worker) {
-      const alive = opts.alive ? opts.alive() : true;
+      let alive: boolean;
+      try {
+        alive = opts.heartbeat ? opts.heartbeat() : opts.alive ? opts.alive() : true;
+      } catch (e) {
+        rec("heartbeat", job, worker, "threw");
+        throw e;
+      }
       rec("heartbeat", job, worker, alive);
       return alive;
     },
@@ -52,14 +58,16 @@ function fakeQueue(opts: { spent?: number; reserve?: boolean; alive?: () => bool
     },
     async userSpent(user) {
       rec("userSpent", user);
+      if (opts.userSpentThrows) throw new Error("database unreachable");
       return opts.spent ?? 0;
     },
-    async reserveSpend(user, usd, cap) {
-      rec("reserveSpend", user, usd, cap);
+    async reserveForJob(job, worker, usd, cap) {
+      rec("reserveForJob", job, worker, usd, cap);
       return opts.reserve ?? true;
     },
-    async addSpend(user, usd) {
-      rec("addSpend", user, usd);
+    async settleSpend(job, worker, actual) {
+      rec("settleSpend", job, worker, actual);
+      return true;
     },
   };
   const of = (fn: string) => calls.filter((c) => c.fn === fn);
@@ -135,11 +143,12 @@ const request: StructuredRequest<Record<string, never>> = {
 
 describe("safeObjectName", () => {
   it("object names with .. are refused", () => {
-    for (const bad of ["../x.pdf", "study/../../x", "a..b", "/abs.pdf", "a\\b.pdf", "a\0b.pdf", ""]) {
+    for (const bad of ["../x.pdf", "study/../../x", "study/..", "/abs.pdf", "a\\b.pdf", "a\0b.pdf", "", "a//b", "./a"]) {
       expect(safeObjectName(bad).error, bad).not.toBeNull();
     }
     expect(safeObjectName("study/mock-1/exam.json").error).toBeNull();
     expect(safeObjectName("2024-final.pdf").error).toBeNull();
+    expect(safeObjectName("notes..v2.pdf").error).toBeNull();
   });
 });
 
@@ -162,7 +171,7 @@ describe("runJob", () => {
     expect(uploaded.every((u) => u === "course.json" || u.startsWith("study/"))).toBe(true);
     expect(store.size).toBeGreaterThan(Object.keys(objects).length);
     expect(q.lines()).toEqual(expect.arrayContaining([expect.stringMatching(/^ok style\.json/)]));
-    expect(q.of("reserveSpend")).toHaveLength(1);
+    expect(q.of("reserveForJob")).toHaveLength(1);
   });
 
   it("losing the heartbeat stops the job without finishing it", async () => {
@@ -292,7 +301,7 @@ describe("runJob", () => {
     const { files } = fakeFiles({});
     const result = await runJob(job("exam", { questions: "lots" }), env(q.queue, files, fakeLlm({})));
     expect(result.status).toBe("failed");
-    expect(q.of("reserveSpend")).toHaveLength(0);
+    expect(q.of("reserveForJob")).toHaveLength(0);
     expect(String(q.of("finish")[0]!.args[3])).toMatch(/input/i);
   });
 
@@ -341,6 +350,7 @@ describe("runJob", () => {
     await runJob(
       job("prep", {}),
       env(q.queue, files, llm, {
+        maxCallUsd: 0.1,
         makeDeps: ({ budgetUsd: b, userId }) => {
           expect(userId).toBe(USER);
           budget = b;
@@ -355,10 +365,10 @@ describe("runJob", () => {
         },
       }),
     );
-    // Remaining is $1 of the $5 cap, under the $2 per-job cap.
-    expect(budget).toBe(1);
-    expect(q.of("reserveSpend")[0]!.args).toEqual([USER, 1, 5]);
-    expect(q.of("addSpend")[0]!.args).toEqual([USER, -0.75]);
+    // Remaining is $1 of the $5 cap, under the $2 per-job cap; the client keeps 4 calls × $0.10 in hand.
+    expect(budget).toBe(0.6);
+    expect(q.of("reserveForJob")[0]!.args).toEqual([job("prep").id, WORKER, 1, 5]);
+    expect(q.of("settleSpend")[0]!.args).toEqual([job("prep").id, WORKER, 0.25]);
     expect(q.of("appendLines").at(-1)!.args[3]).toBe(0.25);
   });
 });
@@ -422,5 +432,187 @@ describe("chromeArgs", () => {
     expect(chromeArgs({ CHROME_NO_SANDBOX: "0" })).not.toContain("--no-sandbox");
     expect(chromeArgs({ CHROME_NO_SANDBOX: "1" })).toContain("--no-sandbox");
     expect(chromeArgs({ CHROME_NO_SANDBOX: "1" })).toContain("--no-first-run");
+  });
+});
+
+describe("runJob holds its lease through the upload", () => {
+  /** A command that writes `count` study files, then ends. */
+  const writes = (count: number) => async (dir: string) => {
+    const { mkdir, writeFile } = await import("node:fs/promises");
+    await mkdir(path.join(dir, "study"), { recursive: true });
+    for (let i = 0; i < count; i++) await writeFile(path.join(dir, "study", `out-${i}.json`), `{"i":${i}}`);
+    return ok(null);
+  };
+
+  it("a job lost between the command's end and the upload uploads nothing and is not finished", async () => {
+    let beats = 0;
+    // Every heartbeat while the command runs succeeds; the confirmation before the upload says the job is gone.
+    const q = fakeQueue({ heartbeat: () => ++beats < 1 });
+    const { files, uploads } = fakeFiles({ [`${PREFIX}2024-final.pdf`]: "pdf" });
+    const result = await runJob(job("prep", {}), env(q.queue, files, fakeLlm({}), { commands: { prep: writes(2) } }));
+    expect(result.status).toBe("lost");
+    expect(uploads).toHaveLength(0);
+    expect(q.of("finish")).toHaveLength(0);
+  });
+
+  it("a heartbeat that keeps throwing before the upload is not a confirmation: nothing is uploaded or finished", async () => {
+    const q = fakeQueue({
+      heartbeat: () => {
+        throw new Error("connection reset");
+      },
+    });
+    const { files, uploads } = fakeFiles({ [`${PREFIX}2024-final.pdf`]: "pdf" });
+    const result = await runJob(job("prep", {}), env(q.queue, files, fakeLlm({}), { confirmRetryMs: 1, commands: { prep: writes(2) } }));
+    expect(result.status).toBe("lost");
+    expect(uploads).toHaveLength(0);
+    expect(q.of("finish")).toHaveLength(0);
+    expect(q.of("heartbeat").length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("a heartbeat that throws once and then confirms lets the upload go ahead", async () => {
+    let beats = 0;
+    const q = fakeQueue({
+      heartbeat: () => {
+        if (++beats === 1) throw new Error("connection reset");
+        return true;
+      },
+    });
+    const { files, uploads } = fakeFiles({ [`${PREFIX}2024-final.pdf`]: "pdf" });
+    const result = await runJob(job("prep", {}), env(q.queue, files, fakeLlm({}), { confirmRetryMs: 1, commands: { prep: writes(1) } }));
+    expect(result.status).toBe("done");
+    expect(uploads).toHaveLength(1);
+  });
+
+  it("a job lost during a slow upload stops uploading at the next file", async () => {
+    let alive = true;
+    const q = fakeQueue({ alive: () => alive });
+    const made = fakeFiles({ [`${PREFIX}2024-final.pdf`]: "pdf" });
+    const files: CourseFiles = {
+      ...made.files,
+      async upload(name, bytes) {
+        await made.files.upload(name, bytes);
+        alive = false;
+        await sleep(40);
+      },
+    };
+    const result = await runJob(job("prep", {}), env(q.queue, files, fakeLlm({}), { heartbeatMs: 5, commands: { prep: writes(4) } }));
+    expect(result.status).toBe("lost");
+    expect(made.uploads).toHaveLength(1);
+    expect(q.of("finish")).toHaveLength(0);
+  });
+});
+
+describe("runJob spend", () => {
+  it("a shutdown stops the job without finishing it and settles the spend at once", async () => {
+    const q = fakeQueue();
+    const { files, uploads } = fakeFiles({ [`${PREFIX}2024-final.pdf`]: "pdf" });
+    const shutdown = new AbortController();
+    let total = 0;
+    const llm: LlmClient = {
+      spend: () => ({ total_usd: total, calls: 1, cached_calls: 0, by_role: {} }),
+      async structured<T>() {
+        total += 0.1;
+        return ok({ value: {} as T, meta: { role: "write" as const, model: "m", cost_usd: 0.1, cached: false } });
+      },
+    };
+    const result = await runJob(
+      job("prep", {}),
+      env(q.queue, files, llm, {
+        signal: shutdown.signal,
+        commands: {
+          prep: async (dir, io) => {
+            await io.deps.llm.structured(request);
+            shutdown.abort();
+            // A long render that ignores the shutdown: the worker must not wait for it.
+            await sleep(60_000);
+            return ok(null);
+          },
+        },
+      }),
+    );
+    expect(result.status).toBe("interrupted");
+    expect(q.of("finish")).toHaveLength(0);
+    expect(uploads).toHaveLength(0);
+    expect(q.of("settleSpend")[0]!.args).toEqual([job("prep").id, WORKER, 0.1]);
+  }, 10_000);
+
+  it("never has more model calls in flight than the margin allows for", async () => {
+    let inFlight = 0;
+    let most = 0;
+    const llm: LlmClient = {
+      spend: () => ({ total_usd: 0, calls: 0, cached_calls: 0, by_role: {} }),
+      async structured<T>() {
+        inFlight++;
+        most = Math.max(most, inFlight);
+        await sleep(5);
+        inFlight--;
+        return ok({ value: {} as T, meta: { role: "write" as const, model: "m", cost_usd: 0, cached: false } });
+      },
+    };
+    const q = fakeQueue();
+    const { files } = fakeFiles({ [`${PREFIX}2024-final.pdf`]: "pdf" });
+    const result = await runJob(
+      job("prep", {}),
+      env(q.queue, files, llm, {
+        callConcurrency: 4,
+        commands: {
+          prep: async (_dir, io) => {
+            await Promise.all(Array.from({ length: 12 }, () => io.deps.llm.structured(request)));
+            return ok(null);
+          },
+        },
+      }),
+    );
+    expect(result.status).toBe("done");
+    expect(most).toBe(4);
+  });
+
+  it("a reservation smaller than the in-flight margin is refused with a readable message", async () => {
+    // $0.80 left; 4 calls × $0.25 could be in flight, so even the whole remainder is not enough.
+    const q = fakeQueue({ spent: 4.2 });
+    const { files } = fakeFiles({ [`${PREFIX}2024-final.pdf`]: "pdf" });
+    const llm = fakeLlm({ ping: {} });
+    const result = await runJob(job("prep", {}), env(q.queue, files, llm, { maxCallUsd: 0.25 }));
+    expect(result.status).toBe("failed");
+    expect(result.error).toMatch(/\$0\.80/);
+    expect(result.error).toMatch(/\$1\.0\d/);
+    expect(q.of("reserveForJob")).toHaveLength(0);
+    expect(llm.requests).toHaveLength(0);
+  });
+
+  it("a spend lookup that throws finishes the job as failed instead of leaving it running", async () => {
+    const q = fakeQueue({ userSpentThrows: true });
+    const { files } = fakeFiles({});
+    const result = await runJob(job("prep", {}), env(q.queue, files, fakeLlm({})));
+    expect(result.status).toBe("failed");
+    expect(q.of("finish")[0]!.args.slice(2)).toEqual(["failed", expect.stringMatching(/database unreachable/)]);
+  });
+
+  it("a job kind inherited from Object.prototype is refused", async () => {
+    const q = fakeQueue();
+    const result = await runJob(job("toString" as JobRow["kind"], {}), env(q.queue, fakeFiles({}).files, fakeLlm({})));
+    expect(result.status).toBe("failed");
+    expect(result.error).toMatch(/unknown job kind/i);
+  });
+});
+
+describe("probeCacheDir", () => {
+  it("passes for a writable folder and leaves nothing behind", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "mts-probe-"));
+    cleanups.push(() => rm(dir, { recursive: true, force: true }));
+    expect((await probeCacheDir(dir)).error).toBeNull();
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it("fails with a clear message when the folder cannot be written", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "mts-probe-"));
+    cleanups.push(async () => {
+      await chmod(dir, 0o700);
+      await rm(dir, { recursive: true, force: true });
+    });
+    await chmod(dir, 0o500);
+    const probe = await probeCacheDir(dir);
+    expect(probe.error).toMatch(/CALL_CACHE_DIR/);
+    expect(probe.error).toMatch(/writ/i);
   });
 });

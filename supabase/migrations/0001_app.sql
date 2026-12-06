@@ -17,6 +17,8 @@ create table public.jobs (
   lines jsonb not null default '[]'::jsonb,
   error text,
   spent_usd numeric not null default 0,
+  -- What the worker reserved against the user's spend cap for this attempt; settled (or refunded on requeue) to 0.
+  reserved_usd numeric not null default 0,
   cap_usd numeric,
   input jsonb not null default '{}'::jsonb,
   claimed_by text,
@@ -87,19 +89,29 @@ security definer
 set search_path = ''
 as $$
 declare
-  n integer;
+  n integer := 0;
+  stale record;
 begin
-  with stale as (
+  for stale in
+    select j.id, j.user_id, greatest(j.reserved_usd - j.spent_usd, 0) as refund
+      from public.jobs j
+     where j.status = 'running'
+       and (j.heartbeat_at is null or j.heartbeat_at < now() - interval '2 minutes')
+       for update skip locked
+  loop
+    -- Give back the part of a dead worker's reservation it had not reported as spent.
+    if stale.refund > 0 then
+      update public.spend set total_usd = greatest(total_usd - stale.refund, 0) where user_id = stale.user_id;
+    end if;
     update public.jobs
        set status = case when attempts < 3 then 'queued' else 'failed' end,
            error = case when attempts < 3 then error else 'Worker stopped responding; gave up after 3 attempts' end,
            finished_at = case when attempts < 3 then null else now() end,
-           claimed_by = null
-     where status = 'running'
-       and (heartbeat_at is null or heartbeat_at < now() - interval '2 minutes')
-    returning 1
-  )
-  select count(*) into n from stale;
+           claimed_by = null,
+           reserved_usd = 0
+     where id = stale.id;
+    n := n + 1;
+  end loop;
   return n;
 end;
 $$;
@@ -211,6 +223,60 @@ begin
 end;
 $$;
 
+-- Reserves `usd` of the job owner's cap for a job this worker holds, and records it on the job; false past the cap.
+create or replace function public.reserve_spend_for_job(job uuid, worker text, usd numeric, cap numeric)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  owner uuid;
+  n integer;
+begin
+  select j.user_id into owner from public.jobs j
+   where j.id = job and j.claimed_by = worker and j.status = 'running'
+   for update;
+  if owner is null or usd < 0 then
+    return false;
+  end if;
+  insert into public.spend as s (user_id, total_usd)
+  select owner, usd where usd <= cap
+  on conflict (user_id) do update set total_usd = s.total_usd + excluded.total_usd
+    where s.total_usd + excluded.total_usd <= cap;
+  get diagnostics n = row_count;
+  if n = 0 then
+    return false;
+  end if;
+  update public.jobs j set reserved_usd = j.reserved_usd + usd where j.id = job;
+  return true;
+end;
+$$;
+
+-- Replaces the job's reservation with what it actually spent (once: the reservation is then 0). Any status, so a
+-- job stopped by its owner still settles; false when this worker does not hold it or nothing is reserved.
+create or replace function public.settle_job_spend(job uuid, worker text, actual numeric)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  owner uuid;
+  reserved numeric;
+begin
+  select j.user_id, j.reserved_usd into owner, reserved from public.jobs j
+   where j.id = job and j.claimed_by = worker and j.reserved_usd > 0
+   for update;
+  if owner is null then
+    return false;
+  end if;
+  update public.spend set total_usd = greatest(total_usd + (actual - reserved), 0) where user_id = owner;
+  update public.jobs j set reserved_usd = 0, spent_usd = actual where j.id = job;
+  return true;
+end;
+$$;
+
 revoke all on function public.requeue_stale_jobs() from public, anon, authenticated;
 grant execute on function public.requeue_stale_jobs() to service_role;
 revoke all on function public.claim_job(text) from public, anon, authenticated;
@@ -225,6 +291,10 @@ revoke all on function public.add_spend(uuid, numeric) from public, anon, authen
 grant execute on function public.add_spend(uuid, numeric) to service_role;
 revoke all on function public.reserve_spend(uuid, numeric, numeric) from public, anon, authenticated;
 grant execute on function public.reserve_spend(uuid, numeric, numeric) to service_role;
+revoke all on function public.reserve_spend_for_job(uuid, text, numeric, numeric) from public, anon, authenticated;
+grant execute on function public.reserve_spend_for_job(uuid, text, numeric, numeric) to service_role;
+revoke all on function public.settle_job_spend(uuid, text, numeric) from public, anon, authenticated;
+grant execute on function public.settle_job_spend(uuid, text, numeric) to service_role;
 
 -- Table privileges: users cannot write jobs, attempts or spend, and never touch llm_cache.
 revoke insert, update, delete on public.jobs from authenticated, anon;

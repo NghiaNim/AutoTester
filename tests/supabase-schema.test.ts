@@ -48,17 +48,47 @@ describe("hosted schema (static SQL checks)", () => {
   });
 
   it("locks job functions to the service role", () => {
-    for (const fn of ["claim_job(text)", "heartbeat(uuid, text)", "finish_job(uuid, text, text, text)", "append_job_lines(uuid, text, jsonb, numeric)", "reserve_spend(uuid, numeric, numeric)", "requeue_stale_jobs()", "add_spend(uuid, numeric)"]) {
+    for (const fn of [
+      "claim_job(text)",
+      "heartbeat(uuid, text)",
+      "finish_job(uuid, text, text, text)",
+      "append_job_lines(uuid, text, jsonb, numeric)",
+      "reserve_spend(uuid, numeric, numeric)",
+      "reserve_spend_for_job(uuid, text, numeric, numeric)",
+      "settle_job_spend(uuid, text, numeric)",
+      "requeue_stale_jobs()",
+      "add_spend(uuid, numeric)",
+    ]) {
       const f = fn.replace(/[()]/g, "\\$&");
       expect(sql, fn).toMatch(new RegExp(`revoke all on function public\\.${f}\\s+from public, anon, authenticated`));
       expect(sql, fn).toMatch(new RegExp(`grant execute on function public\\.${f}\\s+to service_role`));
     }
-    for (const name of ["claim_job", "heartbeat", "finish_job", "append_job_lines", "add_spend", "reserve_spend"]) {
+    for (const name of ["claim_job", "heartbeat", "finish_job", "append_job_lines", "add_spend", "reserve_spend", "reserve_spend_for_job", "settle_job_spend", "requeue_stale_jobs"]) {
       const body = sql.match(new RegExp(`create or replace function public\\.${name}[\\s\\S]*?\\$\\$;`))?.[0] ?? "";
       expect(body, name).toContain("security definer");
       expect(body, name).toContain("set search_path = ''");
     }
     expect(sql).toContain("for update skip locked");
+  });
+
+  it("records each job's reservation, so a crash or redeploy cannot leak it", () => {
+    expect(sql).toMatch(/reserved_usd numeric not null default 0/);
+    const body = (name: string) => sql.match(new RegExp(`create or replace function public\\.${name}\\b[\\s\\S]*?\\$\\$;`))?.[0] ?? "";
+    // Reserving for a job checks the caller holds it, stays within the cap and records the amount on the job.
+    const reserve = body("reserve_spend_for_job");
+    expect(reserve).toContain("claimed_by = worker");
+    expect(reserve).toMatch(/<= cap/);
+    expect(reserve).toMatch(/reserved_usd = [^;]*reserved_usd \+ usd/);
+    // Settling replaces the reservation with the actual spend once, and only for the worker that holds the job.
+    const settle = body("settle_job_spend");
+    expect(settle).toContain("claimed_by = worker");
+    expect(settle).toMatch(/reserved_usd = 0/);
+    expect(settle).toMatch(/actual - /);
+    // A stale job gives back what it reserved but had not spent, never less than nothing, and forgets the reservation.
+    const requeue = body("requeue_stale_jobs");
+    expect(requeue).toMatch(/greatest\(\s*\w*\.?reserved_usd - \w*\.?spent_usd,\s*0\s*\)/);
+    expect(requeue).toMatch(/reserved_usd = 0/);
+    expect(requeue).toMatch(/update public\.spend/);
   });
 
   it("requeues stale jobs after 2 minutes up to 3 attempts", () => {

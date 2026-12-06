@@ -15,10 +15,10 @@ export interface CourseFiles {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Why a path below a course prefix cannot be used: `..` anywhere, a leading `/`, a backslash, NUL, or an empty or `.` segment. */
+/** Why a path below a course prefix cannot be used: a `..` segment, a leading `/`, a backslash, NUL, or an empty or `.` segment. */
 export function safeObjectName(name: string): Result<string> {
   if (name === "") return err("An object has an empty name", 422);
-  if (name.includes("..")) return err(`Object name "${name}" contains "..", so it was refused`, 422);
+  if (name.split("/").includes("..")) return err(`Object name "${name}" has a ".." segment, so it was refused`, 422);
   if (name.startsWith("/")) return err(`Object name "${name}" starts with "/", so it was refused`, 422);
   if (name.includes("\\")) return err(`Object name "${name}" contains a backslash, so it was refused`, 422);
   if (name.includes("\0")) return err(`Object name "${JSON.stringify(name)}" contains NUL, so it was refused`, 422);
@@ -38,7 +38,7 @@ const sha256 = (data: Uint8Array) => createHash("sha256").update(data).digest("h
 function inside(dir: string, rel: string): string | null {
   const target = path.resolve(dir, ...rel.split("/"));
   const back = path.relative(dir, target);
-  return back === "" || back.startsWith("..") || path.isAbsolute(back) ? null : target;
+  return back === "" || back === ".." || back.startsWith(`..${path.sep}`) || path.isAbsolute(back) ? null : target;
 }
 
 /** Hash of every mirrored file, by its path below the course folder (always with `/`). */
