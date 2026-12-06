@@ -28,6 +28,29 @@ const failure = (error: string, status: number) => json({ error }, status);
  * fetch, an Origin that is not this server, or a body that is not JSON (a cross-site form or text/plain post needs no CORS preflight; JSON does).
  */
 export function untrustedPost(request: Request, env: ActionEnv): Response | null {
+  const foreign = foreignPost(request, env);
+  if (foreign) return foreign;
+  if (!/^application\/json\b/i.test(request.headers.get("content-type") ?? "")) return failure("Send the options as JSON.", 415);
+  return null;
+}
+
+/** The header the app's own upload code sends. An HTML form cannot set it, and a cross-site fetch that sets it needs a CORS preflight, which this server never grants. */
+export const UPLOAD_HEADER = "x-study-upload";
+
+/**
+ * Like untrustedPost, for a photo upload: multipart instead of JSON. A multipart form needs no preflight, so the request
+ * must also carry UPLOAD_HEADER, which only the app's own page sends.
+ */
+export function untrustedUpload(request: Request, env: ActionEnv): Response | null {
+  const foreign = foreignPost(request, env);
+  if (foreign) return foreign;
+  if (request.headers.get(UPLOAD_HEADER) !== "1") return failure("Upload photos from the app's own page.", 403);
+  if (!/^multipart\/form-data\b/i.test(request.headers.get("content-type") ?? "")) return failure("Send the photo as a file upload.", 415);
+  return null;
+}
+
+/** A Host that is not this computer, a cross-site fetch, or an Origin that is not this server. */
+function foreignPost(request: Request, env: ActionEnv): Response | null {
   const host = request.headers.get("host") ?? new URL(request.url).host;
   // A page whose name was re-pointed at this computer (DNS rebinding) is same-origin to the browser; its Host header gives it away.
   if (!knownHost(host, env.lanHost ?? null)) return failure("Open the app at the address it printed when it started.", 403);
@@ -42,7 +65,6 @@ export function untrustedPost(request: Request, env: ActionEnv): Response | null
     }
     if (from !== host) return failure("Start paid steps from the app's own page.", 403);
   }
-  if (!/^application\/json\b/i.test(request.headers.get("content-type") ?? "")) return failure("Send the options as JSON.", 415);
   return null;
 }
 

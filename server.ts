@@ -11,8 +11,8 @@ import type { Server } from "node:http";
 import { networkInterfaces } from "node:os";
 import { loadEnvConfig } from "@next/env";
 import next from "next";
-import { accessToken } from "@/lib/app/access";
-import { LAN_HOST_ENV, gate } from "@/lib/app/gate";
+import { accessToken, stampViewer } from "@/lib/app/access";
+import { LAN_HOST_ENV, PORT_ENV, gate } from "@/lib/app/gate";
 import type { GateRequest } from "@/lib/app/gate";
 
 const REFUSED = "Open the link or QR code shown on the computer running the app.\n";
@@ -40,6 +40,7 @@ async function main(): Promise<void> {
   const token = await accessToken(dir);
   const lan = lanAddress();
   // The routes check the Host header against the same names as the gate.
+  process.env[PORT_ENV] = String(port);
   if (lan) process.env[LAN_HOST_ENV] = lan;
   else delete process.env[LAN_HOST_ENV];
   const gateOptions = { lanHost: lan };
@@ -65,6 +66,8 @@ async function main(): Promise<void> {
       res.end();
       return;
     }
+    // Pages learn whether the viewer is this computer from the socket, never from the request (the submit page's QR carries the token).
+    stampViewer(req.headers, req.socket.remoteAddress);
     void handle(req, res);
   });
   server.on("upgrade", (req, socket, head) => {
@@ -77,8 +80,10 @@ async function main(): Promise<void> {
   server.listen(port, "0.0.0.0", () => {
     console.log("Study app ready.");
     console.log(`  On this computer: http://localhost:${port}`);
-    if (lan) console.log(`  On a phone or tablet on the same network: http://${lan}:${port}/?t=${token}`);
-    else console.log("  No network address found, so only this computer can open the app.");
+    if (lan) {
+      console.log(`  On a phone or tablet on the same network: http://${lan}:${port}/?t=${token}`);
+      console.log("  Or open a mock's Submit pages screen on this computer and scan its QR code with the phone.");
+    } else console.log("  No network address found, so only this computer can open the app.");
   });
 
   const stop = () => {

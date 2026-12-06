@@ -60,6 +60,11 @@ export default async function MockScreen({ params }: { params: Promise<{ course:
             {summary.result.max > 0 && ` (${Math.round((100 * summary.result.total) / summary.result.max)}%)`}
           </p>
           <ul className="mt-2 flex flex-col gap-1">
+            <li>
+              <Link className={link} href={`${base}/report`}>
+                Report screen
+              </Link>
+            </li>
             {page.report && (
               <li>
                 <a className={link} href={`${files}/report.html`} target="_blank" rel="noreferrer">
@@ -112,8 +117,11 @@ export default async function MockScreen({ params }: { params: Promise<{ course:
         ) : summary.status === "error" ? (
           <p className="mt-2 text-sm">Fix the problem above before starting.</p>
         ) : (
-          <div className="mt-2">
+          <div className="mt-2 flex flex-col gap-2">
             <MockStart course={id} n={page.n} minutes={summary.minutes} />
+            <Link href={`${base}/submit`} className={`text-sm ${link}`}>
+              Sat it without the timer? Submit pages
+            </Link>
           </div>
         )}
       </section>

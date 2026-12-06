@@ -1,68 +1,23 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { FormEvent } from "react";
+import { JobPanel, money, startedJob, useJob } from "@/components/job-panel";
 import type { CourseAction } from "@/lib/app/course-page";
 import type { Job } from "@/lib/app/jobs";
 
 type Props = { course: string; actions: CourseAction[]; cap: { usd: number } | { error: string }; job: Job | null };
 
-const POLL_MS = 2000;
-const money = (usd: number) => `$${usd.toFixed(2)}`;
-
-const JOB_TITLE: Record<Job["kind"], string> = {
-  prep: "Reading your course",
-  exam: "Making the next mock",
-  read: "Reading your answers",
-  grade: "Grading",
-};
-
-function spent(job: Job): string {
-  return job.cap_usd === null ? `spent ${money(job.spent_usd)}` : `spent ${money(job.spent_usd)} of ${money(job.cap_usd)}`;
-}
-
-function jobState(job: Job): string {
-  if (job.status === "running") return "Running. This page updates by itself; you can leave it and come back.";
-  if (job.status === "done") return `Done — ${spent(job)}.`;
-  if (job.status === "failed") return `Failed — ${spent(job)}. ${job.error ?? ""}`.trim();
-  return "Stopped — run it again; answers already paid for are cached.";
-}
-
 /** The course's paid buttons (each says it costs money and shows the cap) and the panel that follows the running job. */
 export function CourseActions({ course, actions, cap, job: initialJob }: Props) {
-  const router = useRouter();
-  const [job, setJob] = useState<Job | null>(initialJob);
+  const [job, setJob, running] = useJob(course, initialJob);
   const [starting, setStarting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [questions, setQuestions] = useState("");
   const [minutes, setMinutes] = useState("");
   const api = `/api/c/${encodeURIComponent(course)}`;
-  const jobId = job?.id ?? null;
-  const running = job?.status === "running";
   const capUsd = "usd" in cap ? cap.usd : null;
   const blocked = starting || running || capUsd === null;
-
-  useEffect(() => {
-    if (!jobId || !running) return;
-    let live = true;
-    const timer = setInterval(async () => {
-      try {
-        const res = await fetch(`${api}/jobs/${encodeURIComponent(jobId)}`, { cache: "no-store" });
-        if (!res.ok || !live) return;
-        const next = (await res.json()) as Job;
-        setJob(next);
-        // The step finished: show what it made (prepared course, new mock).
-        if (next.status !== "running") router.refresh();
-      } catch {
-        // The app may be restarting; the next poll tries again.
-      }
-    }, POLL_MS);
-    return () => {
-      live = false;
-      clearInterval(timer);
-    };
-  }, [api, jobId, running, router]);
 
   async function start(step: "prep" | "make-mock", options: Record<string, number>) {
     setStarting(true);
@@ -74,7 +29,7 @@ export function CourseActions({ course, actions, cap, job: initialJob }: Props) 
         setProblem(body.error ?? `The step could not start (error ${res.status}).`);
         return;
       }
-      setJob({ id: body.id, kind: step === "prep" ? "prep" : "exam", status: "running", started_at: "", finished_at: null, lines: [], error: null, spent_usd: 0, cap_usd: capUsd });
+      setJob(startedJob(body.id, step === "prep" ? "prep" : "exam", capUsd));
     } catch {
       setProblem("The app did not answer. Check that it is still running on the computer.");
     } finally {
@@ -156,19 +111,7 @@ export function CourseActions({ course, actions, cap, job: initialJob }: Props) 
         </p>
       )}
 
-      {job && (
-        <section aria-live="polite" aria-label="Job progress" className="rounded-lg border border-black/10 p-4 dark:border-white/15">
-          <h2 className="text-lg font-semibold">
-            {running ? JOB_TITLE[job.kind] : `Last step: ${JOB_TITLE[job.kind].toLowerCase()}`}
-          </h2>
-          <p className={`mt-1 text-sm ${job.status === "failed" ? "text-red-700 dark:text-red-400" : ""}`}>{jobState(job)}</p>
-          {job.lines.length > 0 && (
-            <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap rounded bg-black/5 p-3 text-xs leading-5 dark:bg-white/10">
-              {job.lines.slice(-200).join("\n")}
-            </pre>
-          )}
-        </section>
-      )}
+      {job && <JobPanel job={job} />}
     </section>
   );
 }

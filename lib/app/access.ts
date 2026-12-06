@@ -71,3 +71,15 @@ export function allowed(req: AccessRequest): boolean {
   if (!token) return false;
   return same(req.query.t, token) || same(cookieValue(req.cookie), token);
 }
+
+/** Set by the server on every request it passes on: "local" when the socket is this computer's, else "lan". */
+export const VIEWER_HEADER = "x-study-viewer";
+
+/**
+ * Marks who is asking, from the socket address (never from what the request says): any incoming copy of the header is
+ * replaced, so a phone on the network cannot claim to be this computer. Pages use it to keep the access token off a phone's screen.
+ */
+export function stampViewer(headers: Record<string, string | string[] | undefined>, remoteAddress: string | undefined): void {
+  for (const name of Object.keys(headers)) if (name.toLowerCase() === VIEWER_HEADER) delete headers[name];
+  headers[VIEWER_HEADER] = remoteAddress && LOCAL.has(remoteAddress) ? "local" : "lan";
+}

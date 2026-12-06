@@ -9,6 +9,8 @@ export type GateOptions = { lanHost: string | null };
 
 /** Set by server.ts to the LAN address it prints, so the routes accept the same host names as the gate. */
 export const LAN_HOST_ENV = "STUDY_APP_LAN_HOST";
+/** Set by server.ts to the port it listens on, for the phone link on the submit page. */
+export const PORT_ENV = "STUDY_APP_PORT";
 
 const THIRTY_DAYS = 60 * 60 * 24 * 30;
 const LOCAL_NAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
