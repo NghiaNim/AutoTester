@@ -131,7 +131,7 @@ describe("hosted schema (static SQL checks)", () => {
   it("keeps each attempt's timing on its row", () => {
     const table = sql.match(/create table public\.attempts \(([\s\S]*?)\n\);/)?.[1] ?? "";
     expect(table).toMatch(/exam_id text not null/);
-    expect(table).toMatch(/minutes integer not null/);
+    expect(table).toMatch(/minutes numeric not null/);
     expect(table).toMatch(/extra_time_factor numeric not null default 1 check \(extra_time_factor in \(1, 1\.25, 1\.5, 2\)\)/);
     expect(table).not.toMatch(/extra_time boolean/);
   });

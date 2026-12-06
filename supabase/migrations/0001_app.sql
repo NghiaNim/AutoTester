@@ -35,7 +35,7 @@ create table public.attempts (
   mock_n integer not null,
   user_id uuid not null references auth.users (id) on delete cascade,
   exam_id text not null,
-  minutes integer not null,
+  minutes numeric not null check (minutes > 0),
   extra_time_factor numeric not null default 1 check (extra_time_factor in (1, 1.25, 1.5, 2)),
   started_at timestamptz not null default now(),
   deadline timestamptz not null,
