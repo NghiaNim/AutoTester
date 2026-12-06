@@ -95,4 +95,25 @@ describe("background jobs", () => {
     const bad = jobStatus(dir, "../../x");
     expect(bad.error === null ? 0 : bad.status).toBe(404);
   });
+
+  it("two spellings of the same course folder share one job slot", async () => {
+    const g = gate();
+    const first = startJob(dir + "/", "prep", async () => (await g.wait, ok(1)), opts());
+    expect(first.error).toBeNull();
+    const second = startJob(dir, "exam", async () => ok(2), opts());
+    expect(second.error === null ? 0 : second.status).toBe(409);
+    const id = first.data!.id;
+    expect(jobStatus(dir, id).data?.status).toBe("running");
+    expect(jobStatus(dir + "/", id).data?.status).toBe("running");
+    g.open();
+    await vi.waitFor(() => expect(jobStatus(dir, id).data?.status).toBe("done"));
+  });
+
+  it("a deps factory that throws gives a readable error and leaves no job", () => {
+    const r = startJob(dir, "prep", async () => ok(1), { makeIo: () => { throw new Error("kaput"); } });
+    expect(r.error).toContain("could not start");
+    expect(r.error).toContain("kaput");
+    expect(currentJob(dir)).toBeNull();
+    expect(startJob(dir, "prep", async () => ok(1), opts()).error).toBeNull();
+  });
 });

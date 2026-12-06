@@ -57,7 +57,8 @@ function save(courseDir: string, job: Job): void {
   renameSync(tmp, file);
 }
 
-function load(courseDir: string, id: string): Job | null {
+function load(course: string, id: string): Job | null {
+  const courseDir = path.resolve(course);
   if (!GOOD_ID.test(id)) return null;
   try {
     const parsed = JobSchema.safeParse(JSON.parse(readFileSync(path.join(jobsDir(courseDir), `${id}.json`), "utf8")));
@@ -71,9 +72,15 @@ function load(courseDir: string, id: string): Job | null {
 }
 
 /** Starts a paid job in the background unless one is already running on this course. Returns at once with the job id. */
-export function startJob(courseDir: string, kind: JobKind, run: (io: StudyIo) => Promise<Result<unknown>>, opts: JobOptions = {}): Result<{ id: string }> {
+export function startJob(course: string, kind: JobKind, run: (io: StudyIo) => Promise<Result<unknown>>, opts: JobOptions = {}): Result<{ id: string }> {
+  const courseDir = path.resolve(course);
   if (live().has(courseDir)) return err("A job is already running on this course. Wait for it to finish.", 409);
-  const made = (opts.makeIo ?? defaultMakeIo)();
+  let made: Result<JobIo>;
+  try {
+    made = (opts.makeIo ?? defaultMakeIo)();
+  } catch (e) {
+    return err(`could not start: ${e instanceof Error ? e.message : String(e)}`, 500);
+  }
   if (made.error !== null) return err(made.error, made.status);
   const { deps, cap_usd } = made.data;
   const id = `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomBytes(3).toString("hex")}`;
@@ -132,7 +139,8 @@ export function jobStatus(courseDir: string, id: string): Result<Job> {
 }
 
 /** The most recently started job on the course (running or finished), or null when there is none. */
-export function currentJob(courseDir: string): Job | null {
+export function currentJob(course: string): Job | null {
+  const courseDir = path.resolve(course);
   let names: string[];
   try {
     names = readdirSync(jobsDir(courseDir));
