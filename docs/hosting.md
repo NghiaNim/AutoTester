@@ -8,14 +8,14 @@ Vercel serves the site; Supabase holds Auth, Postgres and private Storage; a wor
    **Email:** Supabase's built-in email sender is for testing only (a handful of emails an hour, and it may only deliver to your project's team). Before inviting anyone, set up custom SMTP (Authentication > Emails > SMTP Settings) with a mail provider (Resend, Postmark, SES, ...), then raise the email rate limit (Authentication > Rate Limits) to what you expect, for example 30 an hour. Without this, sign-in links stop arriving after the first few.
 2. **Storage CORS.** Browsers upload straight to Storage with signed URLs. Supabase's Storage API accepts cross-origin uploads from any origin by default, which is safe here because each URL is signed and single-use. If the dashboard shows an allowed-origins setting for Storage, add the site address.
 3. **Worker first** (so jobs have somewhere to run): deploy it (Worker deploy, below) with `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_KEY`, the model provider's variables (`AZURE_FOUNDRY_KEY` and `AZURE_FOUNDRY_OPENAI_ENDPOINT`, or `OPENROUTER_KEY`), the spend caps and `GLOBAL_DAILY_CAP_USD`.
-4. **Vercel project.** Import the repo (Framework: Next.js; Node 22; build command `next build`, the default; output default). `vercel.json` adds the security headers. Add the Vercel environment variables below (Production), including the same spend caps as the worker and `SIGNUPS` / `ALLOWED_EMAILS`, set `STUDY_MODE=hosted`, deploy. A deployment without `STUDY_MODE=hosted` refuses to start (the local app cannot run on Vercel). Set Functions region (Settings > Functions) near Supabase.
+4. **Vercel project.** Import the repo (Framework: Next.js; Node 22; build command `next build`, the default; output default). `vercel.json` adds the security headers. Add the Vercel environment variables below (Production), including the same spend caps as the worker and `ADMIN_EMAILS` / `SIGNUPS` / `ALLOWED_EMAILS`, set `STUDY_MODE=hosted`, deploy. A deployment without `STUDY_MODE=hosted` refuses to start (the local app cannot run on Vercel). Set Functions region (Settings > Functions) near Supabase.
 5. **Back to Supabase Auth:** Site URL = the Vercel address (or custom domain), Redirect URLs include `<site>/auth/callback`. Redeploy if you changed `NEXT_PUBLIC_SITE_URL` (it is read at build time).
 6. **Free smoke check:** `npm run smoke -- https://<your site>` (details below).
 7. **Click-through checklist** (below) once, with a real account. It spends a few dollars.
 
 ### Vercel environment variables
 
-Server only (never `NEXT_PUBLIC_`): `SUPABASE_KEY`, `USER_SPEND_CAP_USD`, `JOB_SPEND_CAP_USD`, `MAX_CALL_USD` (the same values as the worker: the site uses them to show what is left and to refuse a paid step the worker would refuse), `SIGNUPS`, `ALLOWED_EMAILS`. Public (shipped to the browser): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_AUTH_GOOGLE` (optional). Plus `STUDY_MODE=hosted`. The Vercel site needs no model keys (`AZURE_FOUNDRY_*`, `OPENROUTER_KEY`, `LLM_PROVIDER`, `AZURE_PRICES`, `MODEL_<ROLE>`): only the worker calls models. The `NEXT_PUBLIC_*` values are inlined at build time, so redeploy after changing them.
+Server only (never `NEXT_PUBLIC_`): `SUPABASE_KEY`, `USER_SPEND_CAP_USD`, `JOB_SPEND_CAP_USD`, `MAX_CALL_USD` (the same values as the worker: the site uses them to show what is left and to refuse a paid step the worker would refuse), `ADMIN_EMAILS`, `SIGNUPS`, `ALLOWED_EMAILS`. Public (shipped to the browser): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_AUTH_GOOGLE` (optional). Plus `STUDY_MODE=hosted`. The Vercel site needs no model keys (`AZURE_FOUNDRY_*`, `OPENROUTER_KEY`, `LLM_PROVIDER`, `AZURE_PRICES`, `MODEL_<ROLE>`): only the worker calls models. The `NEXT_PUBLIC_*` values are inlined at build time, so redeploy after changing them.
 
 Routes that check or delete stored files (`files/finish`, `uploads/finish`, account and course delete) set `export const maxDuration = 60`; Vercel's plan may cap it lower. Everything long runs on the worker, not in a function. Browser uploads go straight to Storage, so `experimental.proxyClientMaxBodySize` in `next.config.ts` matters only for the local app's multipart uploads.
 
@@ -26,7 +26,8 @@ Set `USER_SPEND_CAP_USD`, `JOB_SPEND_CAP_USD` and `MAX_CALL_USD` to the same val
 - **Per account, for good.** `USER_SPEND_CAP_USD` is the most one account may ever spend. "Delete my data" does not reset it: the spend is kept in `spend_ledger` under a sha256 of the lowercased email, and a new account with that email starts from it.
 - **Per job.** `JOB_SPEND_CAP_USD`, or what is left of the account's cap if less. A job needs at least 4 x `MAX_CALL_USD` + $0.05 ($0.45 with the values above): up to 4 model calls run at once, each up to `MAX_CALL_USD`. Both the site (before queueing) and the worker (before spending) apply this one rule (`lib/app/spend-rule.ts`) and refuse with a readable message.
 - **Everyone, per day.** `GLOBAL_DAILY_CAP_USD` (default 25) is the most all accounts together may reserve or spend in one UTC day. `reserve_spend_for_job` checks it atomically (`daily_spend`); a job past it fails with "the app's daily spending limit ... is reached for today".
-- **Who may sign up.** `SIGNUPS=invite` (the default) lets only the addresses in `ALLOWED_EMAILS` (comma-separated, any case) ask for a sign-in link or finish signing in; everyone else sees "This app is invite-only for now". `SIGNUPS=open` lets anyone in, each with their own per-account cap, all under the daily cap.
+- **Who may sign up.** `SIGNUPS=invite` (the default) lets in only admins (`ADMIN_EMAILS`), addresses the owner invited on `/admin` (the `invites` table) and the bootstrap list `ALLOWED_EMAILS` (comma-separated, any case); everyone else sees "This app is invite-only for now. Ask the owner for an invite." `SIGNUPS=open` lets anyone in, each with their own per-account cap, all under the daily cap.
+- **Per invite.** An invite may set its own cap (USD); it replaces `USER_SPEND_CAP_USD` for that address, on the site and in the worker (`invite_cap_for_user`). Empty means the default cap.
 
 ### Worker deploy
 
@@ -55,10 +56,12 @@ Keep exactly one worker replica: the cache volume is not shared and spend settle
 
 ## Apply the database migration
 
-Migration: `supabase/migrations/0001_app.sql` (tables, row-level security, job queue functions, the private `courses` storage bucket and its policies). Apply it once to a fresh Supabase project, either way:
+Migrations, in order: `supabase/migrations/0001_app.sql` (tables, row-level security, job queue functions, the private `courses` storage bucket and its policies) and `0002_invites.sql` (the `invites` table and `invite_cap_for_user`). Apply them to a fresh Supabase project, either way:
 
-- Dashboard: open SQL Editor, paste the file, run.
+- Dashboard: open SQL Editor, paste each file in order, run.
 - CLI: `supabase link --project-ref <ref>` then `supabase db push`.
+
+Production already has 0001. To add 0002 there: `supabase link --project-ref <ref>` then `supabase db push`, which applies only the migrations the project has not run yet (check with `supabase migration list` first). Do not edit an applied migration; add a new numbered file instead. Until 0002 is applied, invited addresses cannot sign in (the invite lookup fails and the page says to try again); admins and `ALLOWED_EMAILS` still can.
 
 ## Storage
 
@@ -84,8 +87,9 @@ The migration creates the bucket `courses` as private (50 MB per object, only th
 | `JOB_SPEND_CAP_USD` | Vercel, worker | most one job may spend, default 2 (a job row's `cap_usd` can lower it) |
 | `MAX_CALL_USD` | Vercel, worker | most one model call can cost, default 0.25; a job needs 4 x this + $0.05 left |
 | `GLOBAL_DAILY_CAP_USD` | worker | most all accounts together may reserve or spend per UTC day, default 25 |
-| `SIGNUPS` | Vercel | `invite` (default): only `ALLOWED_EMAILS` may sign in; `open`: anyone |
-| `ALLOWED_EMAILS` | Vercel | comma-separated addresses allowed in invite mode, any case |
+| `ADMIN_EMAILS` | Vercel | comma-separated admin addresses, any case: they may always sign in and open `/admin`; no database row can make an admin |
+| `SIGNUPS` | Vercel | `invite` (default): only admins, invited addresses and `ALLOWED_EMAILS` may sign in; `open`: anyone |
+| `ALLOWED_EMAILS` | Vercel | bootstrap list: comma-separated addresses allowed in invite mode, any case |
 | `CALL_CACHE_DIR` | worker | paid-answer cache on a persistent volume; the image sets `/data/llm-cache` |
 | `WORKER_NAME`, `WORKER_IDLE_MS` | worker | optional: name prefix in `claimed_by`, poll interval (default 3000) |
 | `MODEL_<ROLE>` | worker | optional model overrides, as for the local app |
@@ -101,16 +105,18 @@ With `LLM_PROVIDER=azure` (the default once `AZURE_FOUNDRY_KEY` is set) every ro
 
 ### What the migration creates
 
-Tables users can read (their own rows, through RLS; never write except renaming and deleting their courses): `courses`, `jobs`, `attempts`, `spend`. Service-only tables (RLS on, no policies, no grants): `llm_cache` (kept for later), `delete_requests` (the worker drains it and removes `CALL_CACHE_DIR/<user id>/`), `upload_signs` (every upload URL the server signs: finish needs one; limits of 300 MB unfinished per course and 200 signs per user per hour), `daily_spend` (the global daily cap), `spend_ledger` (spend by email hash, outlives deleted accounts).
+Tables users can read (their own rows, through RLS; never write except renaming and deleting their courses): `courses`, `jobs`, `attempts`, `spend`. Service-only tables (RLS on, no policies, no grants): `llm_cache` (kept for later), `delete_requests` (the worker drains it and removes `CALL_CACHE_DIR/<user id>/`), `upload_signs` (every upload URL the server signs: finish needs one; limits of 300 MB unfinished per course and 200 signs per user per hour), `daily_spend` (the global daily cap), `spend_ledger` (spend by email hash, outlives deleted accounts), and from 0002 `invites` (invited addresses, lowercased, with an optional note and cap override).
 
-Functions, all `security definer` with an empty `search_path` and callable only with the service key: `claim_job`, `heartbeat`, `requeue_stale_jobs`, `finish_job`, `append_job_lines`, `add_spend`, `reserve_spend_for_job` (per-account and daily cap; answers `ok`, `user_cap`, `daily_cap` or `refused`), `settle_job_spend`, `record_spend_ledger`. Trigger: `seed_spend_from_ledger` on `auth.users` insert starts a returning email's `spend` from its ledger total.
+Functions, all `security definer` with an empty `search_path` and callable only with the service key: `claim_job`, `heartbeat`, `requeue_stale_jobs`, `finish_job`, `append_job_lines`, `add_spend`, `reserve_spend_for_job` (per-account and daily cap; answers `ok`, `user_cap`, `daily_cap` or `refused`), `settle_job_spend`, `record_spend_ledger`, and from 0002 `invite_cap_for_user` (an invite's cap override by user id). Trigger: `seed_spend_from_ledger` on `auth.users` insert starts a returning email's `spend` from its ledger total.
 
 ## Sign-in (Supabase Auth)
 
 Hosted mode serves Next directly (`next build` / `next start`, or Vercel). `server.ts` (`npm run app`) is the local app only: it adds the LAN gate and access token, which hosted mode replaces with sign-in.
 
 - `/login` emails a magic link (`signInWithOtp`); with `NEXT_PUBLIC_AUTH_GOOGLE=1` it also offers Google (`signInWithOAuth`). Both return to `/auth/callback`, which exchanges the code (or an email template's `token_hash` + `type`) for a session cookie and goes to `next`. `next` must be a path on this site; anything else (`//host`, `https://host`, backslashes) goes to `/`.
-- Invite mode (`SIGNUPS` unset or `invite`): `/auth/login` sends no link to an address missing from `ALLOWED_EMAILS`, and `/auth/callback` signs an unlisted user straight back out (this covers Google too); both show "This app is invite-only for now".
+- Invite mode (`SIGNUPS` unset or `invite`): only admins (`ADMIN_EMAILS`), invited addresses and `ALLOWED_EMAILS` get in. `/auth/login` checks before asking Supabase for anything, so an uninvited address gets no link and no account. `/auth/callback` checks again (this covers Google): an uninvited user is signed straight back out, and an account Google just made for them is deleted when it holds no courses or jobs. Both show "This app is invite-only for now. Ask the owner for an invite."
+- Revoking: every signed-in request (pages and API) checks again in `proxy.ts`, with no cache across requests. Removing someone's invite signs them out on their next request (a page goes to the invite-only message, an API call gets 403). If the invite list cannot be read, that request gets 503 and the session is kept.
+- Inviting (the owner's flow): sign in with an `ADMIN_EMAILS` address, click Admin in the header, add the person's email (optional note and cap override), then copy the invite message ("You're invited to Mock Test Studio: open https://<site>/login and sign in with <email>.") and send it yourself. `/admin` also lists who has signed up, their last sign-in and spend. `/admin` and `/api/admin/*` are a 404 for everyone else; the add and remove routes are POST only with the same cross-site checks as the other forms.
 - Sign out is a POST to `/auth/sign-out`. The header shows the signed-in email and Sign out.
 - `proxy.ts` (Next 16's proxy, formerly middleware) refreshes the session on every request and writes refreshed cookies to the browser and to the request the page sees. A page without a session redirects to `/login?next=<path>`; API routes answer 401 themselves. In local mode the proxy does nothing.
 - Supabase dashboard, Authentication > URL Configuration: set Site URL to `NEXT_PUBLIC_SITE_URL` and add `<NEXT_PUBLIC_SITE_URL>/auth/callback` to Redirect URLs (plus `http://localhost:3000/auth/callback` for a local hosted-mode test). For Google, add the Google provider's client id and secret under Authentication > Providers.
