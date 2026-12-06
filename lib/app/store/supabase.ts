@@ -2,6 +2,24 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { UPLOAD_HEADER } from "@/lib/app/actions";
+import {
+  COURSE_LIMIT_BYTES,
+  COURSE_MIME,
+  CONFIRM_DELETE,
+  DeleteOptions,
+  FILE_LIMIT_BYTES,
+  JOB_RUNNING,
+  NameOptions,
+  READ_ALREADY,
+  RemoveFileOptions,
+  displayName,
+  kindsOf,
+  prepProblem,
+  readUpload,
+  serverFileName,
+  uploadShape,
+} from "@/lib/app/course-files";
+import type { CourseFilesView } from "@/lib/app/course-files";
 import type { CoursePage } from "@/lib/app/course-page";
 import type { CourseOverview, CourseSummary, MockStatus, MockSummary } from "@/lib/app/courses";
 import type { Job, JobKind } from "@/lib/app/jobs";
@@ -32,6 +50,8 @@ import type { Checklist, Ext, ReportPage, ReviewPage, SubmitPage, UploadEntry } 
 import type { CourseStore, SpendCap } from "@/lib/app/store/types";
 import { identifyPages } from "@/lib/pipeline/read-submission";
 import type { InputFile } from "@/lib/pipeline";
+import { CourseSchema } from "@/lib/study/course";
+import type { Course as CourseJson } from "@/lib/study/course";
 import { MaterialTopicSchema, ReadingSetSchema, RenderedExamSchema, StyleProfileSchema } from "@/lib/schemas";
 import type { ReadingSet } from "@/lib/schemas";
 import type { Attempt, AttemptStore } from "@/lib/timer/store";
@@ -101,6 +121,23 @@ class CourseFiles {
     }
   }
 
+  /** Every object below the course folder, as names relative to it (folders are walked, a page at a time). */
+  async walk(rel = ""): Promise<string[]> {
+    const out: string[] = [];
+    for (const [name, item] of await this.list(rel)) {
+      if (item.folder) out.push(...(await this.walk(`${rel}${name}/`)));
+      else out.push(rel + name);
+    }
+    return out;
+  }
+
+  async removeMany(rels: string[]): Promise<void> {
+    for (let i = 0; i < rels.length; i += 100) {
+      const { error } = await this.bucket().remove(rels.slice(i, i + 100).map((r) => this.prefix + r));
+      if (error) throw new Error(error.message);
+    }
+  }
+
   async bytes(rel: string): Promise<Uint8Array | null> {
     const { data, error } = await this.bucket().download(this.prefix + rel);
     if (error || !data) return null;
@@ -151,6 +188,8 @@ const MockOptions = z.object({ questions: z.number().int().min(1).max(200).optio
 const NAME_PARTS = /^(\d{13})-(\d{1,4})\.(jpg|png|heic|pdf)$/;
 
 const isFile = (items: Map<string, Item>, name: string) => items.has(name) && !items.get(name)!.folder;
+/** A name relative to a course folder that stays inside it: no empty, `.` or `..` segment, no backslash or NUL. */
+const insideCourse = (rel: string) => !/[\\\0]/.test(rel) && rel.split("/").every((p) => p !== "" && p !== "." && p !== "..");
 const inputN = (row: Row) => {
   const n = (row.input as { n?: unknown } | null)?.n;
   return typeof n === "number" ? n : undefined;
@@ -742,7 +781,160 @@ class HostedStore implements CourseStore {
     if (found instanceof Response) return found;
     const options = await readJsonBody(request, PrepOptions);
     if ("error" in options) return failure(options.error, 400);
+    // Without a course.json, prep discovers the files by name; refuse before the paid job when it would find too few.
+    try {
+      const top = await found.c.files.list("");
+      if (!isFile(top, "course.json")) {
+        const problem = prepProblem([...top].filter(([, item]) => !item.folder).map(([name]) => name));
+        if (problem) return failure(problem, 422);
+      }
+    } catch (e) {
+      return failure(message(e), 500);
+    }
     return this.startJob(found.uid, found.c, "prep", {});
+  }
+
+  // ---------- the course itself: create, rename, delete, and its files ----------
+
+  /** The course's own files: the top level of its folder, without course.json or hidden names. */
+  private async ownFiles(c: Course): Promise<{ files: { name: string; size: number }[]; courseJson: boolean }> {
+    const top = await c.files.list("");
+    const files = [...top].filter(([name, item]) => !item.folder && name !== "course.json" && !name.startsWith(".")).map(([name, item]) => ({ name, size: item.size ?? 0 }));
+    return { files: files.sort((a, b) => a.name.localeCompare(b.name)), courseJson: isFile(top, "course.json") };
+  }
+
+  private async courseJson(c: Course): Promise<CourseJson | null> {
+    const parsed = CourseSchema.safeParse(await c.files.json("course.json"));
+    return parsed.success ? parsed.data : null;
+  }
+
+  /** Why the files cannot change now: a job on the course, or it has been read. Null when they can. */
+  private async filesLock(uid: string, c: Course): Promise<string | null> {
+    if (await this.activeJob(this.ctx.userDb(), uid, c)) return JOB_RUNNING;
+    if ((await this.readyForMocks(uid, c)).ready) return READ_ALREADY;
+    return null;
+  }
+
+  /** Only the worker writes course.json (from prep's discovery), so a change to the files drops it and prep discovers again. */
+  private async forgetDiscovery(c: Course, had: boolean): Promise<void> {
+    if (had) await c.files.remove("course.json");
+  }
+
+  async courseFiles(course: string): Promise<CourseFilesView | null> {
+    const uid = await this.pageUser();
+    if (!uid) return null;
+    const c = await this.course(uid, course);
+    if (!c) return null;
+    const { files } = await this.ownFiles(c);
+    const locked = await this.filesLock(uid, c);
+    return {
+      files: kindsOf(files, await this.courseJson(c)),
+      editable: locked === null,
+      locked,
+      total_bytes: files.reduce((t, f) => t + f.size, 0),
+      limits: { file_bytes: FILE_LIMIT_BYTES, course_bytes: COURSE_LIMIT_BYTES },
+    };
+  }
+
+  /** A courses row written as the user (RLS: user_id must be theirs). */
+  async createCourse(request: Request): Promise<Response> {
+    const uid = await this.routeUser();
+    if (uid instanceof Response) return uid;
+    const refused = untrustedPost(request);
+    if (refused) return refused;
+    const body = await readJsonBody(request, NameOptions);
+    if ("error" in body) return failure(body.error, 400);
+    const named = displayName(body.data.name);
+    if ("error" in named) return failure(named.error, 400);
+    const { data, error } = await this.ctx.userDb().from("courses").insert({ user_id: uid, name: named.name }).select("id").single();
+    if (error || !data) return failure(`The course could not be made: ${error?.message ?? "no row came back"}`, 500);
+    return json({ id: String((data as Row).id), name: named.name }, 201);
+  }
+
+  async renameCourse(request: Request, course: string): Promise<Response> {
+    const found = await this.routeCourse(course, untrustedPost(request));
+    if (found instanceof Response) return found;
+    const body = await readJsonBody(request, NameOptions);
+    if ("error" in body) return failure(body.error, 400);
+    const named = displayName(body.data.name);
+    if ("error" in named) return failure(named.error, 400);
+    const { data, error } = await this.ctx.userDb().from("courses").update({ name: named.name }).eq("id", found.c.id).eq("user_id", found.uid).select("id");
+    if (error) return failure(`The course could not be renamed: ${error.message}`, 500);
+    if (!Array.isArray(data) || data.length !== 1) return failure(NO_COURSE, 404);
+    return json({ id: found.c.id, name: named.name }, 200);
+  }
+
+  /**
+   * After the confirm step and with no job on the course: removes every Storage object under `<uid>/<course>/` through
+   * the Storage API, then the row (its jobs and attempts go with it). All as the user, so RLS and the Storage policies
+   * apply. A failure part-way leaves the row, so pressing delete again finishes the job.
+   */
+  async deleteCourse(request: Request, course: string): Promise<Response> {
+    const found = await this.routeCourse(course, untrustedPost(request));
+    if (found instanceof Response) return found;
+    const { uid, c } = found;
+    const body = await readJsonBody(request, DeleteOptions);
+    if ("error" in body) return failure(body.error, 400);
+    if (body.data.confirm?.trim().toLowerCase() !== CONFIRM_DELETE) return failure(`Type “${CONFIRM_DELETE}” to confirm.`, 400);
+    try {
+      if (await this.activeJob(this.ctx.userDb(), uid, c)) return failure(BUSY, 409);
+      await c.files.removeMany((await c.files.walk()).filter(insideCourse));
+      const { error } = await this.ctx.userDb().from("courses").delete().eq("id", c.id).eq("user_id", uid);
+      if (error) throw new Error(error.message);
+    } catch (e) {
+      return failure(`The course could not be deleted: ${message(e)}. Try again.`, 500);
+    }
+    return json({ deleted: true }, 200);
+  }
+
+  /** One past exam or lecture file, under a server-made name that never replaces an existing object. */
+  async addFile(request: Request, course: string): Promise<Response> {
+    const found = await this.routeCourse(course, crossSite(request) ?? uploadShape(request));
+    if (found instanceof Response) return found;
+    const { uid, c } = found;
+    let own: Awaited<ReturnType<HostedStore["ownFiles"]>>;
+    try {
+      const locked = await this.filesLock(uid, c);
+      if (locked) return failure(locked, 409);
+      own = await this.ownFiles(c);
+    } catch (e) {
+      return failure(message(e), 500);
+    }
+    const upload = await readUpload(request, COURSE_LIMIT_BYTES - own.files.reduce((t, f) => t + f.size, 0));
+    if (upload instanceof Response) return upload;
+    try {
+      for (let n = 1; n < 1000; n++) {
+        const name = serverFileName(upload.kind, upload.original, upload.type, n);
+        if ((await c.files.put(name, upload.bytes, COURSE_MIME[upload.type], false)) === "saved") {
+          await this.forgetDiscovery(c, own.courseJson);
+          return json({ file: name }, 200);
+        }
+      }
+    } catch (e) {
+      return failure(`The file could not be saved: ${message(e)}`, 500);
+    }
+    return failure("Too many files have that name. Rename the file and add it again.", 409);
+  }
+
+  /** Removes one listed file of the course (a single Storage delete). */
+  async removeFile(request: Request, course: string): Promise<Response> {
+    const found = await this.routeCourse(course, untrustedPost(request));
+    if (found instanceof Response) return found;
+    const { uid, c } = found;
+    const body = await readJsonBody(request, RemoveFileOptions);
+    if ("error" in body) return failure(body.error, 400);
+    try {
+      const locked = await this.filesLock(uid, c);
+      if (locked) return failure(locked, 409);
+      const own = await this.ownFiles(c);
+      const name = body.data.name;
+      if (!insideCourse(name) || !own.files.some((f) => f.name === name)) return failure("No such file.", 404);
+      await c.files.remove(name);
+      await this.forgetDiscovery(c, own.courseJson);
+      return json({ removed: name }, 200);
+    } catch (e) {
+      return failure(`The file could not be removed: ${message(e)}`, 500);
+    }
   }
 
   async makeMock(request: Request, course: string): Promise<Response> {

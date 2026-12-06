@@ -1,10 +1,14 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { z } from "zod";
+import { prepProblem } from "@/lib/app/course-files";
 import { readyForMocks } from "@/lib/app/course-page";
 import { courseDir, studyRoot } from "@/lib/app/courses";
 import { LAN_HOST_ENV, knownHost } from "@/lib/app/gate";
 import { jobStatus, startJob } from "@/lib/app/jobs";
 import type { JobOptions } from "@/lib/app/jobs";
 import { exam, prep } from "@/lib/study/commands";
+import { discoverCourse } from "@/lib/study/course";
 import { Result, err, ok } from "@/lib/utils/result";
 
 type Commands = { prep: typeof prep; exam: typeof exam };
@@ -50,7 +54,7 @@ export function untrustedUpload(request: Request, env: ActionEnv): Response | nu
 }
 
 /** A Host that is not this computer, a cross-site fetch, or an Origin that is not this server. */
-function foreignPost(request: Request, env: ActionEnv): Response | null {
+export function foreignPost(request: Request, env: ActionEnv): Response | null {
   const host = request.headers.get("host") ?? new URL(request.url).host;
   // A page whose name was re-pointed at this computer (DNS rebinding) is same-origin to the browser; its Host header gives it away.
   if (!knownHost(host, env.lanHost ?? null)) return failure("Open the app at the address it printed when it started.", 403);
@@ -99,6 +103,12 @@ export async function prepAction(request: Request, course: string, env: ActionEn
   if (!dir) return failure(NO_COURSE, 404);
   const options = await readOptions(request, PrepOptions);
   if (options.error !== null) return failure(options.error, options.status);
+  // Without a course.json, prep discovers the files by name; refuse before the paid job when it would find too few.
+  if (!existsSync(path.join(dir, "course.json"))) {
+    const found = await discoverCourse(dir);
+    const problem = prepProblem([...found.samples, ...found.materials]);
+    if (problem) return failure(problem, 422);
+  }
   const run = env.commands?.prep ?? prep;
   return started(startJob(dir, "prep", (io) => run(dir, io, { redo: false }), { makeIo: env.makeIo }));
 }

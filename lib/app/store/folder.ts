@@ -1,4 +1,5 @@
 import { jobAction, makeMockAction, prepAction } from "@/lib/app/actions";
+import { addFileAction, courseFilesView, createCourseAction, deleteCourseAction, removeFileAction, renameCourseAction } from "@/lib/app/course-files";
 import { coursePage } from "@/lib/app/course-page";
 import { listCourses } from "@/lib/app/courses";
 import { mockPage, startAction, timeUpAction } from "@/lib/app/mock";
@@ -25,6 +26,12 @@ export function folderStore(env: FolderEnv): CourseStore {
       const cap = readSpendCap(capRoot);
       return cap.error === null ? { usd: cap.data } : { error: cap.error };
     },
+    courseFiles: (course) => courseFilesView(root, course),
+    createCourse: (request) => createCourseAction(request, env),
+    renameCourse: (request, course) => renameCourseAction(request, course, env),
+    deleteCourse: (request, course) => deleteCourseAction(request, course, env),
+    addFile: (request, course) => addFileAction(request, course, env),
+    removeFile: (request, course) => removeFileAction(request, course, env),
     prep: (request, course) => prepAction(request, course, env),
     makeMock: (request, course) => makeMockAction(request, course, env),
     job: async (course, id) => jobAction(course, id, env),

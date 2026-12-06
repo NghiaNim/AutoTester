@@ -2,6 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { CourseActions } from "@/components/course-actions";
+import { CourseFiles } from "@/components/course-files";
+import { CourseManage } from "@/components/course-manage";
+import type { CourseFilesView } from "@/lib/app/course-files";
 import { courseIdFromPageParam, styleSummary } from "@/lib/app/course-page";
 import type { CoursePage } from "@/lib/app/course-page";
 import type { MockStatus, MockSummary } from "@/lib/app/courses";
@@ -14,14 +17,18 @@ export const instant = false;
 export default async function CourseScreen({ params }: { params: Promise<{ course: string }> }) {
   const { course } = await params;
   await connection();
-  const page = await pageStore().coursePage(courseIdFromPageParam(course));
+  const store = pageStore();
+  const id = courseIdFromPageParam(course);
+  const page = await store.coursePage(id);
   if (!page) notFound();
+  const files = await store.courseFiles(id);
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-8 sm:py-12">
       <Link href="/" className="text-sm text-blue-700 hover:underline dark:text-blue-400">
         ← All courses
       </Link>
-      <Course page={page} />
+      <Course page={page} files={files} />
+      <CourseManage course={page.id} name={page.name ?? page.id} local={store.mode === "local"} />
     </main>
   );
 }
@@ -108,7 +115,7 @@ function TestShape({ page }: { page: CoursePage & { overview: NonNullable<Course
   );
 }
 
-function Course({ page }: { page: CoursePage }) {
+function Course({ page, files }: { page: CoursePage; files: CourseFilesView | null }) {
   const overview = page.overview;
   const halfRead = overview !== null && page.actions.includes("prep");
   // Weights only say something when topics differ.
@@ -129,6 +136,8 @@ function Course({ page }: { page: CoursePage }) {
           Reading this course stopped before it finished. Press “Read my course” to finish; the parts already made are kept and not paid for again.
         </p>
       )}
+
+      {files && !overview && <CourseFiles course={page.id} view={files} />}
 
       <CourseActions course={page.id} actions={page.actions} cap={page.cap} job={page.job} />
 
@@ -153,6 +162,8 @@ function Course({ page }: { page: CoursePage }) {
           </section>
 
           <TestShape page={{ ...page, overview }} />
+
+          {files && <CourseFiles course={page.id} view={files} />}
 
           <section className={card} aria-label="Topics">
             <h2 className="text-lg font-semibold">Topics</h2>

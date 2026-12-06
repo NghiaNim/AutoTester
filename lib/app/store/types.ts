@@ -1,3 +1,4 @@
+import type { CourseFilesView } from "@/lib/app/course-files";
 import type { CoursePage } from "@/lib/app/course-page";
 import type { CourseSummary } from "@/lib/app/courses";
 import type { MockPage } from "@/lib/app/mock";
@@ -30,6 +31,17 @@ export interface CourseStore {
   reviewPage(course: string, rawN: string): Promise<ReviewPage | null>;
   reportPage(course: string, rawN: string): Promise<ReportPage | null>;
   spendCap(): Promise<SpendCap>;
+  /** The course's own files (past exams, lecture files) and whether they can still be changed. */
+  courseFiles(course: string): Promise<CourseFilesView | null>;
+
+  // Routes: the course itself (free). Create answers 201 `{ id, name }`; rename 200 `{ id, name }` (a local id may change).
+  createCourse(request: Request): Promise<Response>;
+  renameCourse(request: Request, course: string): Promise<Response>;
+  /** Needs `{ confirm: "delete" }`. Local: the folder moves to STUDY_ROOT/.trash/. Hosted: Storage objects, then the row. */
+  deleteCourse(request: Request, course: string): Promise<Response>;
+  /** One past exam or lecture file (multipart: file, kind "exam" | "lecture"), saved under a server-made name. */
+  addFile(request: Request, course: string): Promise<Response>;
+  removeFile(request: Request, course: string): Promise<Response>;
 
   // Routes: paid jobs (start, status).
   prep(request: Request, course: string): Promise<Response>;

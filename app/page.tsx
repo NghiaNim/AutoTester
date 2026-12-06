@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import { NewCourse } from "@/components/new-course";
 import { studyRoot } from "@/lib/app/courses";
 import type { CourseSummary } from "@/lib/app/courses";
 import { pageStore } from "@/lib/app/store";
@@ -65,11 +66,13 @@ async function Courses() {
         </Link>
       </p>
     ) : null;
+  const create = <NewCourse local={store.mode === "local"} />;
   if (courses.length === 0 && store.mode === "hosted") {
     return (
       <>
         {account}
-        <p className="mt-6 leading-7">No courses yet.</p>
+        <p className="mt-6 leading-7">No courses yet. Make one: give it a name, then add your past exams and lecture files.</p>
+        {create}
       </>
     );
   }
@@ -78,6 +81,7 @@ async function Courses() {
     return (
       <div className="mt-6 flex flex-col gap-3 rounded-lg border border-black/10 p-4 leading-7 dark:border-white/15">
         <p className="font-medium">No courses yet.</p>
+        <p>Make one below, or put course folders there yourself.</p>
         <p>
           The app looks for courses in <code className="break-all rounded bg-black/5 px-1 dark:bg-white/10">{root}</code>. Each folder in
           there is one course: put a course&apos;s past exams and lecture files (PDF, Word, PowerPoint or photos) in its own folder.
@@ -86,6 +90,7 @@ async function Courses() {
           To use another folder, set <code className="rounded bg-black/5 px-1 dark:bg-white/10">STUDY_ROOT</code> in{" "}
           <code className="rounded bg-black/5 px-1 dark:bg-white/10">.env.local</code> to that folder and restart the app.
         </p>
+        {create}
       </div>
     );
   }
@@ -97,6 +102,7 @@ async function Courses() {
           <CourseRow key={course.id} course={course} />
         ))}
       </ul>
+      {create}
     </>
   );
 }
