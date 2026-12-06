@@ -27,7 +27,7 @@ const failure = (error: string, status: number) => json({ error }, status);
  * Refuses a POST another web site could have made from the owner's browser: a Host that is not this computer, a cross-site
  * fetch, an Origin that is not this server, or a body that is not JSON (a cross-site form or text/plain post needs no CORS preflight; JSON does).
  */
-function untrustedPost(request: Request, env: ActionEnv): Response | null {
+export function untrustedPost(request: Request, env: ActionEnv): Response | null {
   const host = request.headers.get("host") ?? new URL(request.url).host;
   // A page whose name was re-pointed at this computer (DNS rebinding) is same-origin to the browser; its Host header gives it away.
   if (!knownHost(host, env.lanHost ?? null)) return failure("Open the app at the address it printed when it started.", 403);

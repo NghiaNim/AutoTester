@@ -38,10 +38,12 @@ const STATUS: Record<MockStatus, string> = {
   error: "Problem",
 };
 
-function MockRow({ mock }: { mock: MockSummary }) {
+function MockRow({ course, mock }: { course: string; mock: MockSummary }) {
   return (
     <li className="flex flex-wrap items-baseline justify-between gap-2 border-t border-black/10 py-3 first:border-t-0 dark:border-white/15">
-      <span className="font-medium">Mock {mock.n}</span>
+      <Link href={`/c/${encodeURIComponent(course)}/m/${mock.n}`} className="font-medium text-blue-700 hover:underline dark:text-blue-400">
+        Mock {mock.n}
+      </Link>
       <span className="text-sm opacity-80">
         {mock.status === "error" ? (
           <span className="text-red-700 dark:text-red-400">
@@ -139,7 +141,7 @@ function Course({ page }: { page: CoursePage }) {
             ) : (
               <ul className="mt-2">
                 {overview.mocks.map((m) => (
-                  <MockRow key={m.n} mock={m} />
+                  <MockRow key={m.n} course={page.id} mock={m} />
                 ))}
                 {page.being_made && (
                   <li className="border-t border-black/10 py-3 text-sm opacity-80 first:border-t-0 dark:border-white/15">

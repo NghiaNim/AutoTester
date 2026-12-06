@@ -98,7 +98,7 @@ async function hasFiles(dir: string): Promise<boolean> {
   }
 }
 
-async function mockSummary(mockDir: string, n: number): Promise<MockSummary | null> {
+export async function mockSummary(mockDir: string, n: number): Promise<MockSummary | null> {
   const bad = (message: string): MockSummary => ({ n, status: "error", minutes: 0, total_points: 0, result: null, has_key_pdf: existsSync(path.join(mockDir, "key.pdf")), message });
   const exam = ExamFacts.safeParse(await readJson(path.join(mockDir, "exam.json")));
   if (!exam.success) return bad("exam.json is unreadable");
