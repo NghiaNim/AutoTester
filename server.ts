@@ -1,0 +1,85 @@
+/**
+ * The study app: `npm run app`. Serves the course screens on this computer and the local network.
+ *
+ * Every request passes the gate first, using the socket's own address (headers can be forged by anyone on the
+ * network): this computer always gets in; another device needs the access token from the printed link or its cookie.
+ */
+import { EventEmitter } from "node:events";
+import { createServer } from "node:http";
+import type { Server } from "node:http";
+import { networkInterfaces } from "node:os";
+import { loadEnvConfig } from "@next/env";
+import next from "next";
+import { accessToken } from "@/lib/app/access";
+import { gate } from "@/lib/app/gate";
+import type { GateRequest } from "@/lib/app/gate";
+
+const REFUSED = "Open the link or QR code shown on the computer running the app.\n";
+
+/** The first IPv4 address other devices on the network can reach, or null when offline. */
+function lanAddress(): string | null {
+  for (const list of Object.values(networkInterfaces())) {
+    for (const a of list ?? []) if (a.family === "IPv4" && !a.internal) return a.address;
+  }
+  return null;
+}
+
+const gateFor = (req: { url?: string; headers: { host?: string; cookie?: string }; socket: { remoteAddress?: string } }): GateRequest => ({
+  url: req.url,
+  host: req.headers.host,
+  remoteAddress: req.socket.remoteAddress,
+  cookie: req.headers.cookie,
+});
+
+async function main(): Promise<void> {
+  const dir = process.cwd();
+  const dev = process.env.NODE_ENV !== "production";
+  loadEnvConfig(dir, dev);
+  const port = Number.parseInt(process.env.PORT ?? "3000", 10);
+  const token = await accessToken(dir);
+  const lan = lanAddress();
+
+  // Next adds its websocket (live reload) listener to `httpServer`; giving it this emitter keeps those upgrades behind the gate too.
+  const upgrades = new EventEmitter();
+  const app = next({ dev, dir, port, hostname: lan ?? "localhost", httpServer: upgrades as unknown as Server });
+  const handle = app.getRequestHandler();
+  await app.prepare();
+
+  const server = createServer((req, res) => {
+    const verdict = gate(gateFor(req));
+    if (!verdict.allow) {
+      res.writeHead(403, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+      res.end(REFUSED);
+      return;
+    }
+    // Next starts the response inside handle(), so our own header goes first.
+    if (verdict.setCookie) res.setHeader("Set-Cookie", verdict.setCookie);
+    void handle(req, res);
+  });
+  server.on("upgrade", (req, socket, head) => {
+    if (!gate(gateFor(req)).allow) {
+      socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+      return;
+    }
+    upgrades.emit("upgrade", req, socket, head);
+  });
+  server.listen(port, "0.0.0.0", () => {
+    console.log("Study app ready.");
+    console.log(`  On this computer: http://localhost:${port}`);
+    if (lan) console.log(`  On a phone or tablet on the same network: http://${lan}:${port}/?t=${token}`);
+    else console.log("  No network address found, so only this computer can open the app.");
+  });
+
+  const stop = () => {
+    server.close();
+    void app.close().finally(() => process.exit(0));
+    setTimeout(() => process.exit(0), 3000).unref();
+  };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+}
+
+main().catch((e: unknown) => {
+  console.error(`The app could not start: ${e instanceof Error ? e.message : String(e)}`);
+  process.exit(1);
+});

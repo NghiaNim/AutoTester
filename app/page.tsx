@@ -1,14 +1,71 @@
-export default function Home() {
+import Link from "next/link";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import { listCourses, studyRoot } from "@/lib/app/courses";
+import type { CourseSummary } from "@/lib/app/courses";
+
+export default function CoursesScreen() {
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center gap-4 px-4 py-16">
-      <h1 className="text-3xl font-semibold tracking-tight">Mock Test Studio</h1>
-      <p className="text-base leading-7 opacity-80">
-        Turns your past tests and new study materials into printable, timed mock tests, then grades the
-        handwritten result.
-      </p>
-      <p className="text-sm leading-6 opacity-60">
-        The pipeline and its evals are being built first. The screens arrive in milestone M6; see PROGRESS.md.
-      </p>
+    <main className="mx-auto w-full max-w-3xl px-4 py-8 sm:py-12">
+      <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Your courses</h1>
+      <Suspense fallback={<p className="mt-6 opacity-70">Reading your course folders…</p>}>
+        <Courses />
+      </Suspense>
     </main>
+  );
+}
+
+function percent(total: number, max: number): string {
+  return max > 0 ? ` (${Math.round((100 * total) / max)}%)` : "";
+}
+
+function CourseRow({ course }: { course: CourseSummary }) {
+  const last = course.last_result;
+  return (
+    <li>
+      <Link
+        href={`/c/${encodeURIComponent(course.id)}`}
+        className="block rounded-lg border border-black/10 p-4 hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/5"
+      >
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <span className="text-lg font-medium">{course.id}</span>
+          <span className={`text-sm ${course.prepared ? "text-green-700 dark:text-green-400" : "opacity-70"}`}>
+            {course.prepared ? "Ready" : "Not read yet"}
+          </span>
+        </div>
+        <p className="mt-1 text-sm opacity-75">
+          {course.mocks === 0 ? "No mocks yet" : `${course.mocks} mock${course.mocks === 1 ? "" : "s"}`}
+          {last && ` · Last result: mock ${last.mock}, ${last.total} / ${last.max}${percent(last.total, last.max)}`}
+        </p>
+      </Link>
+    </li>
+  );
+}
+
+async function Courses() {
+  await connection();
+  const root = studyRoot(process.env, process.cwd());
+  const courses = await listCourses(root);
+  if (courses.length === 0) {
+    return (
+      <div className="mt-6 flex flex-col gap-3 rounded-lg border border-black/10 p-4 leading-7 dark:border-white/15">
+        <p className="font-medium">No courses yet.</p>
+        <p>
+          The app looks for courses in <code className="break-all rounded bg-black/5 px-1 dark:bg-white/10">{root}</code>. Each folder in
+          there is one course: put a course&apos;s past exams and lecture files (PDF, Word, PowerPoint or photos) in its own folder.
+        </p>
+        <p>
+          To use another folder, set <code className="rounded bg-black/5 px-1 dark:bg-white/10">STUDY_ROOT</code> in{" "}
+          <code className="rounded bg-black/5 px-1 dark:bg-white/10">.env.local</code> to that folder and restart the app.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <ul className="mt-6 flex flex-col gap-3">
+      {courses.map((course) => (
+        <CourseRow key={course.id} course={course} />
+      ))}
+    </ul>
   );
 }

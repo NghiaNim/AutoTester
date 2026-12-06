@@ -91,6 +91,20 @@ describe("courseOverview", () => {
   });
 });
 
+describe("mocks being made", () => {
+  it("a mock folder without exam.json (being made, or empty) is not listed and is not an error", async () => {
+    await put("c/study/style.json", FAKE_STYLE);
+    await put("c/study/materials.json", topics);
+    await put("c/study/mock-1/exam.json", { time_limit_minutes: 30, total_points: 20 });
+    await put("c/study/mock-2/blueprint.json", { version: 2 });
+    await put("c/study/mock-2/rounds.json", { 3: 2 });
+    await mkdir(path.join(root, "c/study/mock-3"), { recursive: true });
+    const res = await courseOverview(path.join(root, "c"));
+    expect(res.data!.mocks.map((m) => [m.n, m.status])).toEqual([[1, "ready"]]);
+    expect((await listCourses(root))[0]).toMatchObject({ id: "c", mocks: 1 });
+  });
+});
+
 describe("unreadable files", () => {
   it("a corrupt attempt.json gives status error, not ready", async () => {
     await put("c/study/style.json", FAKE_STYLE);

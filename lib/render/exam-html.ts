@@ -96,7 +96,13 @@ export function renderMarkdown(source: string, inline = false): string {
   return html.replace(/MTSMATH(\d+)X/g, (_m, i: string) => math[Number(i)] ?? "");
 }
 
-export const katexCss = pathToFileURL(path.join(path.dirname(createRequire(import.meta.url).resolve("katex")), "katex.min.css")).href;
+/** katex's own folder. Inside a Next.js server bundle require.resolve gives a module id, not a path; there the app runs from the package root. */
+function katexDir(): string {
+  const resolved: unknown = createRequire(import.meta.url).resolve("katex");
+  return typeof resolved === "string" ? path.dirname(resolved) : path.join(process.cwd(), "node_modules", "katex", "dist");
+}
+
+export const katexCss = pathToFileURL(path.join(katexDir(), "katex.min.css")).href;
 
 const pointsText = (points: number) => `(${points} point${points === 1 ? "" : "s"})`;
 
