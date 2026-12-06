@@ -10,7 +10,7 @@ Status: study MVP on the command line (`npm run study`, below), past milestone M
 npm install
 ```
 
-Create `.env.local` with `OPENROUTER_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_KEY`.
+Create `.env.local` with the model provider's variables (`AZURE_FOUNDRY_KEY` and `AZURE_FOUNDRY_OPENAI_ENDPOINT` for Azure AI Foundry, the default when the key is set, or `OPENROUTER_KEY`; see docs/hosting.md), `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_KEY`.
 
 Rendering and reading use Google Chrome. It is found at its usual install location; set `CHROME_PATH` to use another Chrome or Chromium.
 

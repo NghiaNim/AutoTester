@@ -7,7 +7,7 @@ Vercel serves the site; Supabase holds Auth, Postgres and private Storage; a wor
 1. **Supabase project.** Create a project (note its region; put Vercel's function region close to it). Apply the migration (next section), check the `courses` bucket is private, and set Auth URLs (Sign-in section) once you know the site address; you can set a placeholder and come back.
    **Email:** Supabase's built-in email sender is for testing only (a handful of emails an hour, and it may only deliver to your project's team). Before inviting anyone, set up custom SMTP (Authentication > Emails > SMTP Settings) with a mail provider (Resend, Postmark, SES, ...), then raise the email rate limit (Authentication > Rate Limits) to what you expect, for example 30 an hour. Without this, sign-in links stop arriving after the first few.
 2. **Storage CORS.** Browsers upload straight to Storage with signed URLs. Supabase's Storage API accepts cross-origin uploads from any origin by default, which is safe here because each URL is signed and single-use. If the dashboard shows an allowed-origins setting for Storage, add the site address.
-3. **Worker first** (so jobs have somewhere to run): deploy it (Worker deploy, below) with `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_KEY`, `OPENROUTER_KEY`, the spend caps and `GLOBAL_DAILY_CAP_USD`.
+3. **Worker first** (so jobs have somewhere to run): deploy it (Worker deploy, below) with `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_KEY`, the model provider's variables (`AZURE_FOUNDRY_KEY` and `AZURE_FOUNDRY_OPENAI_ENDPOINT`, or `OPENROUTER_KEY`), the spend caps and `GLOBAL_DAILY_CAP_USD`.
 4. **Vercel project.** Import the repo (Framework: Next.js; Node 22; build command `next build`, the default; output default). `vercel.json` adds the security headers. Add the Vercel environment variables below (Production), including the same spend caps as the worker and `SIGNUPS` / `ALLOWED_EMAILS`, set `STUDY_MODE=hosted`, deploy. A deployment without `STUDY_MODE=hosted` refuses to start (the local app cannot run on Vercel). Set Functions region (Settings > Functions) near Supabase.
 5. **Back to Supabase Auth:** Site URL = the Vercel address (or custom domain), Redirect URLs include `<site>/auth/callback`. Redeploy if you changed `NEXT_PUBLIC_SITE_URL` (it is read at build time).
 6. **Free smoke check:** `npm run smoke -- https://<your site>` (details below).
@@ -15,7 +15,7 @@ Vercel serves the site; Supabase holds Auth, Postgres and private Storage; a wor
 
 ### Vercel environment variables
 
-Server only (never `NEXT_PUBLIC_`): `SUPABASE_KEY`, `USER_SPEND_CAP_USD`, `JOB_SPEND_CAP_USD`, `MAX_CALL_USD` (the same values as the worker: the site uses them to show what is left and to refuse a paid step the worker would refuse), `SIGNUPS`, `ALLOWED_EMAILS`. Public (shipped to the browser): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_AUTH_GOOGLE` (optional). Plus `STUDY_MODE=hosted`. The Vercel site needs no `OPENROUTER_KEY`: only the worker calls models. The `NEXT_PUBLIC_*` values are inlined at build time, so redeploy after changing them.
+Server only (never `NEXT_PUBLIC_`): `SUPABASE_KEY`, `USER_SPEND_CAP_USD`, `JOB_SPEND_CAP_USD`, `MAX_CALL_USD` (the same values as the worker: the site uses them to show what is left and to refuse a paid step the worker would refuse), `SIGNUPS`, `ALLOWED_EMAILS`. Public (shipped to the browser): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_AUTH_GOOGLE` (optional). Plus `STUDY_MODE=hosted`. The Vercel site needs no model keys (`AZURE_FOUNDRY_*`, `OPENROUTER_KEY`, `LLM_PROVIDER`, `AZURE_PRICES`, `MODEL_<ROLE>`): only the worker calls models. The `NEXT_PUBLIC_*` values are inlined at build time, so redeploy after changing them.
 
 Routes that check or delete stored files (`files/finish`, `uploads/finish`, account and course delete) set `export const maxDuration = 60`; Vercel's plan may cap it lower. Everything long runs on the worker, not in a function. Browser uploads go straight to Storage, so `experimental.proxyClientMaxBodySize` in `next.config.ts` matters only for the local app's multipart uploads.
 
@@ -32,7 +32,7 @@ Set `USER_SPEND_CAP_USD`, `JOB_SPEND_CAP_USD` and `MAX_CALL_USD` to the same val
 
 Railway (recommended): New project > Deploy from GitHub repo; Settings: Dockerfile path `worker/Dockerfile`, root directory the repo root; add a Volume mounted at `/data`; Variables from the worker rows of the table below; replicas 1; no public domain or port needed. Set `RAILWAY_RUN_UID=0` so the entrypoint can own the volume. Logs: the service's Deployments > View logs; on start it logs `worker <name>: waiting for jobs (user cap ..., job cap ..., daily cap for everyone ..., max call ...)`. Healthy means that line and no cache-folder probe error.
 
-Fly.io: `fly launch --no-deploy --dockerfile worker/Dockerfile`; remove the `[http_service]` block from `fly.toml` (the worker serves nothing); `fly volumes create data --size 1`; mount it at `/data` in `fly.toml`; `fly secrets set SUPABASE_KEY=... OPENROUTER_KEY=... NEXT_PUBLIC_SUPABASE_URL=...` and the caps via `[env]`; `fly scale count 1`; `fly deploy`; `fly logs`.
+Fly.io: `fly launch --no-deploy --dockerfile worker/Dockerfile`; remove the `[http_service]` block from `fly.toml` (the worker serves nothing); `fly volumes create data --size 1`; mount it at `/data` in `fly.toml`; `fly secrets set SUPABASE_KEY=... AZURE_FOUNDRY_KEY=... AZURE_FOUNDRY_OPENAI_ENDPOINT=... NEXT_PUBLIC_SUPABASE_URL=...` (or `OPENROUTER_KEY=...` to stay on OpenRouter) and the caps via `[env]`; `fly scale count 1`; `fly deploy`; `fly logs`.
 
 Keep exactly one worker replica: the cache volume is not shared and spend settles per worker.
 
@@ -74,7 +74,12 @@ The migration creates the bucket `courses` as private (50 MB per object, only th
 | `NEXT_PUBLIC_SITE_URL` | Vercel | the site's address, e.g. `https://study.example.com`; sign-in links return to `<it>/auth/callback` |
 | `NEXT_PUBLIC_AUTH_GOOGLE` | Vercel | optional: `1` shows "Continue with Google" (set up the Google provider in Supabase first) |
 | `SUPABASE_KEY` | Vercel (server only), worker | service key; never exposed to the browser |
-| `OPENROUTER_KEY` | worker | model calls |
+| `LLM_PROVIDER` | worker | optional: `azure` or `openrouter`; default `azure` when `AZURE_FOUNDRY_KEY` is set, else `openrouter` |
+| `AZURE_FOUNDRY_KEY` | worker | Azure AI Foundry key, sent as the `api-key` header |
+| `AZURE_FOUNDRY_OPENAI_ENDPOINT` | worker | `https://<resource>.openai.azure.com/openai/v1`; calls go to `<it>/chat/completions` |
+| `AZURE_FOUNDRY_PROJECT_ENDPOINT` | none yet | the Foundry project; lists deployments (`GET <it>/deployments?api-version=v1`) |
+| `AZURE_PRICES` | worker | optional: JSON `{"<model>": [input, output]}` in USD per million tokens, overriding the built-in list estimates; an Azure model with no price is refused before the call |
+| `OPENROUTER_KEY` | worker | model calls when the provider is `openrouter` |
 | `USER_SPEND_CAP_USD` | Vercel, worker | per-account cap for good (deleting the account does not reset it), default 5 |
 | `JOB_SPEND_CAP_USD` | Vercel, worker | most one job may spend, default 2 (a job row's `cap_usd` can lower it) |
 | `MAX_CALL_USD` | Vercel, worker | most one model call can cost, default 0.25; a job needs 4 x this + $0.05 left |
@@ -84,6 +89,15 @@ The migration creates the bucket `courses` as private (50 MB per object, only th
 | `CALL_CACHE_DIR` | worker | paid-answer cache on a persistent volume; the image sets `/data/llm-cache` |
 | `WORKER_NAME`, `WORKER_IDLE_MS` | worker | optional: name prefix in `claimed_by`, poll interval (default 3000) |
 | `MODEL_<ROLE>` | worker | optional model overrides, as for the local app |
+
+### Azure AI Foundry models
+
+With `LLM_PROVIDER=azure` (the default once `AZURE_FOUNDRY_KEY` is set) the roles use a cheap preset: write, extract, read and grade on `deepseek/DeepSeek-V4.1-Flash`, solve and judge on `openai/gpt-5-mini` (a different family from the writer, as the spec requires). The part after the slash is the Azure deployment or model name. `MODEL_<ROLE>` overrides still work.
+
+- A model that needs a deployment answers "Deploy <model> in Azure AI Foundry (see docs/hosting.md)". Deploy it in the Foundry portal (Models + endpoints > Deploy model) under exactly that deployment name, or point `MODEL_<ROLE>` at an existing deployment.
+- `gpt-5-mini` runs without a deployment once the subscription's instant-inference quota is ready; until then calls answer "<model> is not ready yet". Retry later or deploy it.
+- Spend is computed from the reported tokens and a price table in `lib/openrouter/azure.ts` (list estimates: check the invoice). Set `AZURE_PRICES` for any other model.
+- `npm run azure:smoke -- --yes` makes one tiny paid call per preset model (under $0.01 in total) and prints tokens and cost.
 
 ### What the migration creates
 
