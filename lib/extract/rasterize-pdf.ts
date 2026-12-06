@@ -70,7 +70,7 @@ async function render(browser: Browser, pdf: Uint8Array, maxPages: number): Prom
         if (url.origin !== ORIGIN) return request.abort();
         if (url.pathname === "/") return request.respond({ status: 200, contentType: "text/html", body: "<!doctype html><title>pdf</title>" });
         if (url.pathname === "/input.pdf") return request.respond({ status: 200, contentType: "application/pdf", body: Buffer.from(pdf) });
-        const file = path.resolve(dir, `.${decodeURIComponent(url.pathname)}`);
+        const file = path.resolve(/*turbopackIgnore: true*/ dir, `.${decodeURIComponent(url.pathname)}`);
         if (!file.startsWith(dir + path.sep)) return request.respond({ status: 404, body: "" });
         try {
           const body = await readFile(file);
