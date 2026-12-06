@@ -143,11 +143,20 @@ describe("action route handlers", () => {
     expect((await makeMockAction(post({}, { origin: "http://evil.example" }), COURSE_NAME, e)).status).toBe(403);
     expect((await makeMockAction(post({}, { "sec-fetch-site": "cross-site" }), COURSE_NAME, e)).status).toBe(403);
     expect((await prepAction(post({}, { "content-type": "text/plain" }), COURSE_NAME, e)).status).toBe(415);
+    // a page whose name was re-pointed at this computer (DNS rebinding) is same-origin to the browser, so the Host decides
+    expect((await makeMockAction(post({}, { host: "evil.com:3000", origin: "http://evil.com:3000" }), COURSE_NAME, e)).status).toBe(403);
+    expect((await prepAction(post({}, { host: "evil.com:3000" }), COURSE_NAME, e)).status).toBe(403);
+    expect((await prepAction(post({}, { host: "192.168.1.20:3000" }), COURSE_NAME, e)).status).toBe(403);
     expect(exam).not.toHaveBeenCalled();
     expect(await jobFiles(dir)).toEqual([]);
     // the app's own page posting to itself is fine
     const same = await makeMockAction(post({}, { origin: "http://localhost:3000", "sec-fetch-site": "same-origin" }), COURSE_NAME, env(root, { commands: { exam: async () => ok({ number: 1, pdf: "p", pages: 1 }) } }));
     expect(same.status).toBe(202);
+    const sameId = ((await same.json()) as { id: string }).id;
+    await vi.waitFor(async () => expect(((await (await jobAction(COURSE_NAME, sameId, e)).json()) as { status: string }).status).toBe("done"));
+    // the phone, on the LAN address the server printed
+    const phone = await makeMockAction(post({}, { host: "192.168.1.20:3000", origin: "http://192.168.1.20:3000" }), COURSE_NAME, env(root, { lanHost: "192.168.1.20", commands: { exam: async () => ok({ number: 2, pdf: "p", pages: 1 }) } }));
+    expect(phone.status).toBe(202);
   });
 
   it("an unknown job id is 404", async () => {

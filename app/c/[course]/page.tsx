@@ -1,22 +1,27 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { Suspense } from "react";
 import { CourseActions } from "@/components/course-actions";
 import { courseIdFromPageParam, coursePage, styleSummary } from "@/lib/app/course-page";
 import type { CoursePage } from "@/lib/app/course-page";
 import { studyRoot } from "@/lib/app/courses";
 import type { MockStatus, MockSummary } from "@/lib/app/courses";
 
-export default function CourseScreen({ params }: { params: Promise<{ course: string }> }) {
+// The course is looked up before anything is sent, so an unknown or escaping id gets a real 404 status
+// (notFound() inside a Suspense boundary would come after a 200 shell). The screen reads local files, so blocking is quick.
+export const instant = false;
+
+export default async function CourseScreen({ params }: { params: Promise<{ course: string }> }) {
+  const { course } = await params;
+  await connection();
+  const page = await coursePage(studyRoot(process.env, process.cwd()), courseIdFromPageParam(course), process.cwd());
+  if (!page) notFound();
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-8 sm:py-12">
       <Link href="/" className="text-sm text-blue-700 hover:underline dark:text-blue-400">
         ← All courses
       </Link>
-      <Suspense fallback={<p className="mt-6 opacity-70">Reading the course folder…</p>}>
-        <Course params={params} />
-      </Suspense>
+      <Course page={page} />
     </main>
   );
 }
@@ -101,11 +106,7 @@ function TestShape({ page }: { page: CoursePage & { overview: NonNullable<Course
   );
 }
 
-async function Course({ params }: { params: Promise<{ course: string }> }) {
-  const { course } = await params;
-  await connection();
-  const page = await coursePage(studyRoot(process.env, process.cwd()), courseIdFromPageParam(course), process.cwd());
-  if (!page) notFound();
+function Course({ page }: { page: CoursePage }) {
   const overview = page.overview;
   const halfRead = overview !== null && page.actions.includes("prep");
   // Weights only say something when topics differ.

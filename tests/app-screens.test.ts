@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
+import { request } from "node:http";
 import type { ChildProcess } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { networkInterfaces } from "node:os";
 import path from "node:path";
-import type { Page } from "puppeteer-core";
+import type { ConsoleMessage, HTTPResponse, Page } from "puppeteer-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromePath, withChrome } from "@/lib/render/chrome";
 import { prep } from "@/lib/study/commands";
@@ -101,19 +102,28 @@ describe.skipIf(chromePath() === null)("the app's screens", () => {
   /** Opens a path, waits for `text`, and returns what went wrong in the browser (page errors, console errors, failed requests). */
   async function visit(page: Page, url: string, text: string): Promise<string[]> {
     const problems: string[] = [];
-    page.on("pageerror", (e) => problems.push(`page error: ${e instanceof Error ? e.message : String(e)}`));
-    page.on("console", (m) => {
+    const onError = (e: unknown) => problems.push(`page error: ${e instanceof Error ? e.message : String(e)}`);
+    const onConsole = (m: ConsoleMessage) => {
       if (m.type() === "error") problems.push(`console error: ${m.text()}`);
-    });
-    page.on("response", (r) => {
+    };
+    const onResponse = (r: HTTPResponse) => {
       if (r.url().startsWith(base) && r.status() >= 400) problems.push(`HTTP ${r.status()} ${r.url()}`);
-    });
-    const res = await page.goto(url, { waitUntil: "load", timeout: 120_000 });
-    expect(res?.status()).toBe(200);
-    await page.waitForFunction((t: string) => document.body.innerText.includes(t), { timeout: 60_000 }, text);
-    // let hydration finish and any late errors arrive
-    await new Promise((r) => setTimeout(r, 1500));
-    return problems;
+    };
+    page.on("pageerror", onError);
+    page.on("console", onConsole);
+    page.on("response", onResponse);
+    try {
+      const res = await page.goto(url, { waitUntil: "load", timeout: 120_000 });
+      expect(res?.status()).toBe(200);
+      await page.waitForFunction((t: string) => document.body.innerText.includes(t), { timeout: 60_000 }, text);
+      // let hydration finish and any late errors arrive
+      await new Promise((r) => setTimeout(r, 1500));
+      return problems;
+    } finally {
+      page.off("pageerror", onError);
+      page.off("console", onConsole);
+      page.off("response", onResponse);
+    }
   }
 
   it("screenshot smoke (Chrome) of both pages on a temp course renders without errors", async (ctx) => {
@@ -139,15 +149,17 @@ describe.skipIf(chromePath() === null)("the app's screens", () => {
       const unprepared = await page.evaluate(() => document.body.innerText);
       await page.screenshot({ path: path.join(SHOTS, "course-unprepared.png"), fullPage: true });
 
-      await page.goto(`${base}/c/..%2F${COURSE_NAME}`, { waitUntil: "load" });
+      const escapedRes = await page.goto(`${base}/c/..%2F${COURSE_NAME}`, { waitUntil: "load" });
       await page.waitForFunction(() => document.body.innerText.includes("could not be found"), { timeout: 60_000 });
       const escaped = await page.evaluate(() => document.body.innerText);
+      const escapedStatus = escapedRes?.status();
+      const missingStatus = (await page.goto(`${base}/c/no-such-course`, { waitUntil: "load" }))?.status();
 
       await page.setViewport({ width: 1100, height: 900, deviceScaleFactor: 1 });
       await page.goto(`${base}/c/${COURSE_NAME}`, { waitUntil: "load" });
       await page.waitForFunction(() => document.body.innerText.includes("The test"), { timeout: 60_000 });
       await page.screenshot({ path: path.join(SHOTS, "course-prepared-wide.png"), fullPage: true });
-      return { listProblems, preparedProblems, unpreparedProblems, list, prepared, unprepared, escaped };
+      return { listProblems, preparedProblems, unpreparedProblems, list, prepared, unprepared, escaped, escapedStatus, missingStatus };
     });
     expect(result.error).toBeNull();
     const r = result.data!;
@@ -169,6 +181,7 @@ describe.skipIf(chromePath() === null)("the app's screens", () => {
     expect(r.unprepared).toContain("Read my course — uses the model (spend cap $3.00)");
     expect(r.unprepared).not.toContain("Make the next mock");
     expect(r.escaped).not.toContain("Read my course");
+    expect([r.escapedStatus, r.missingStatus]).toEqual([404, 404]);
     for (const shot of ["courses.png", "course-prepared.png", "course-unprepared.png", "course-prepared-wide.png"]) {
       expect((await readFile(path.join(SHOTS, shot))).length).toBeGreaterThan(10_000);
     }
@@ -183,10 +196,28 @@ describe.skipIf(chromePath() === null)("the app's screens", () => {
     const start = await fetch(`${lan}/api/c/${COURSE_NAME}/make-mock`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
     expect(start.status).toBe(403);
     const token = (await readFile(path.join(REPO, ".cache", "app-token"), "utf8")).trim();
-    const withLink = await fetch(`${lan}/?t=${token}`);
-    expect(withLink.status).toBe(200);
+    const withLink = await fetch(`${lan}/c/${COURSE_NAME}?x=1&t=${token}`, { redirect: "manual" });
+    expect(withLink.status).toBe(302);
+    expect(withLink.headers.get("location")).toBe(`/c/${COURSE_NAME}?x=1`);
+    expect(withLink.headers.get("referrer-policy")).toBe("no-referrer");
     expect(withLink.headers.get("set-cookie")).toMatch(/^study_token=[0-9a-f]+; HttpOnly; SameSite=Lax; Path=\/; Max-Age=2592000$/);
     const withCookie = await fetch(`${lan}/c/${COURSE_NAME}`, { headers: { cookie: `study_token=${token}` } });
     expect(withCookie.status).toBe(200);
+  }, 120_000);
+
+  it("a page on another host name re-pointed at this computer (DNS rebinding) is refused", async (ctx) => {
+    if (blocked) ctx.skip(blocked);
+    const status = (host: string, method = "GET") =>
+      new Promise<number>((resolve, reject) => {
+        const req = request({ host: "127.0.0.1", port, path: method === "GET" ? `/c/${COURSE_NAME}` : `/api/c/${COURSE_NAME}/make-mock`, method, headers: { host, "content-type": "application/json" } }, (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        });
+        req.on("error", reject);
+        req.end(method === "GET" ? undefined : "{}");
+      });
+    expect(await status(`evil.example:${port}`)).toBe(403);
+    expect(await status(`evil.example:${port}`, "POST")).toBe(403);
+    expect(await status(`localhost:${port}`)).toBe(200);
   }, 120_000);
 });

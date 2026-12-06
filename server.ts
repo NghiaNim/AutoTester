@@ -1,8 +1,9 @@
 /**
  * The study app: `npm run app`. Serves the course screens on this computer and the local network.
  *
- * Every request passes the gate first, using the socket's own address (headers can be forged by anyone on the
- * network): this computer always gets in; another device needs the access token from the printed link or its cookie.
+ * Every request passes the gate first. It must name this computer (localhost or the printed LAN address), so a web page
+ * re-pointed here by DNS cannot use the app. Then, by the socket's own address (headers can be forged on the network):
+ * this computer always gets in; another device needs the access token from the printed link or its cookie.
  */
 import { EventEmitter } from "node:events";
 import { createServer } from "node:http";
@@ -11,7 +12,7 @@ import { networkInterfaces } from "node:os";
 import { loadEnvConfig } from "@next/env";
 import next from "next";
 import { accessToken } from "@/lib/app/access";
-import { gate } from "@/lib/app/gate";
+import { LAN_HOST_ENV, gate } from "@/lib/app/gate";
 import type { GateRequest } from "@/lib/app/gate";
 
 const REFUSED = "Open the link or QR code shown on the computer running the app.\n";
@@ -38,6 +39,10 @@ async function main(): Promise<void> {
   const port = Number.parseInt(process.env.PORT ?? "3000", 10);
   const token = await accessToken(dir);
   const lan = lanAddress();
+  // The routes check the Host header against the same names as the gate.
+  if (lan) process.env[LAN_HOST_ENV] = lan;
+  else delete process.env[LAN_HOST_ENV];
+  const gateOptions = { lanHost: lan };
 
   // Next adds its websocket (live reload) listener to `httpServer`; giving it this emitter keeps those upgrades behind the gate too.
   const upgrades = new EventEmitter();
@@ -46,18 +51,24 @@ async function main(): Promise<void> {
   await app.prepare();
 
   const server = createServer((req, res) => {
-    const verdict = gate(gateFor(req));
+    const verdict = gate(gateFor(req), gateOptions);
+    // The address may carry the token; never pass it on to another site.
+    res.setHeader("Referrer-Policy", "no-referrer");
     if (!verdict.allow) {
       res.writeHead(403, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
       res.end(REFUSED);
       return;
     }
-    // Next starts the response inside handle(), so our own header goes first.
-    if (verdict.setCookie) res.setHeader("Set-Cookie", verdict.setCookie);
+    if (verdict.setCookie && verdict.redirect) {
+      // Cookie set; load the same page again without the token in the address bar.
+      res.writeHead(302, { "Set-Cookie": verdict.setCookie, Location: verdict.redirect, "cache-control": "no-store" });
+      res.end();
+      return;
+    }
     void handle(req, res);
   });
   server.on("upgrade", (req, socket, head) => {
-    if (!gate(gateFor(req)).allow) {
+    if (!gate(gateFor(req), gateOptions).allow) {
       socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
       return;
     }

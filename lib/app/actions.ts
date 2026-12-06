@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { readyForMocks } from "@/lib/app/course-page";
 import { courseDir, studyRoot } from "@/lib/app/courses";
+import { LAN_HOST_ENV, knownHost } from "@/lib/app/gate";
 import { jobStatus, startJob } from "@/lib/app/jobs";
 import type { JobOptions } from "@/lib/app/jobs";
 import { exam, prep } from "@/lib/study/commands";
@@ -8,26 +9,31 @@ import { Result, err, ok } from "@/lib/utils/result";
 
 type Commands = { prep: typeof prep; exam: typeof exam };
 
-/** Where the actions find courses and what they run. Tests inject the commands and a scripted model; the app uses the real ones. */
-export type ActionEnv = { root: string; makeIo?: JobOptions["makeIo"]; commands?: Partial<Commands> };
+/**
+ * Where the actions find courses and what they run. Tests inject the commands and a scripted model; the app uses the real ones.
+ * `lanHost`: this computer's network address, the one other host name a request may name besides localhost.
+ */
+export type ActionEnv = { root: string; lanHost?: string | null; makeIo?: JobOptions["makeIo"]; commands?: Partial<Commands> };
 
 /** The real environment: courses under STUDY_ROOT, the real commands, the real model with the spend cap. */
 export function appEnv(): ActionEnv {
-  return { root: studyRoot(process.env, process.cwd()) };
+  return { root: studyRoot(process.env, process.cwd()), lanHost: process.env[LAN_HOST_ENV] || null };
 }
 
 const json = (body: unknown, status: number) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 const failure = (error: string, status: number) => json({ error }, status);
 
 /**
- * Refuses a POST another web site could have made from the owner's browser: a cross-site fetch, an Origin that is not
- * this server, or a body that is not JSON (a cross-site form or text/plain post needs no CORS preflight; JSON does).
+ * Refuses a POST another web site could have made from the owner's browser: a Host that is not this computer, a cross-site
+ * fetch, an Origin that is not this server, or a body that is not JSON (a cross-site form or text/plain post needs no CORS preflight; JSON does).
  */
-function untrustedPost(request: Request): Response | null {
+function untrustedPost(request: Request, env: ActionEnv): Response | null {
+  const host = request.headers.get("host") ?? new URL(request.url).host;
+  // A page whose name was re-pointed at this computer (DNS rebinding) is same-origin to the browser; its Host header gives it away.
+  if (!knownHost(host, env.lanHost ?? null)) return failure("Open the app at the address it printed when it started.", 403);
   if (request.headers.get("sec-fetch-site") === "cross-site") return failure("Start paid steps from the app's own page.", 403);
   const origin = request.headers.get("origin");
   if (origin !== null) {
-    const host = request.headers.get("host") ?? new URL(request.url).host;
     let from: string | null = null;
     try {
       from = new URL(origin).host;
@@ -65,7 +71,7 @@ const MockOptions = z.object({ questions: z.number().int().positive().optional()
 
 /** "Read my course": runs prep as a background job (paid). Returns `{ id }` (202) or `{ error }`. */
 export async function prepAction(request: Request, course: string, env: ActionEnv): Promise<Response> {
-  const refused = untrustedPost(request);
+  const refused = untrustedPost(request, env);
   if (refused) return refused;
   const dir = courseDir(env.root, course);
   if (!dir) return failure(NO_COURSE, 404);
@@ -77,7 +83,7 @@ export async function prepAction(request: Request, course: string, env: ActionEn
 
 /** "Make the next mock" with optional question count and minutes: runs exam as a background job (paid). */
 export async function makeMockAction(request: Request, course: string, env: ActionEnv): Promise<Response> {
-  const refused = untrustedPost(request);
+  const refused = untrustedPost(request, env);
   if (refused) return refused;
   const dir = courseDir(env.root, course);
   if (!dir) return failure(NO_COURSE, 404);
