@@ -206,6 +206,11 @@ class Bucket {
     return name.startsWith(`${this.role.uid}/`);
   }
 
+  /** Users may only read the bucket (select policy); every write needs the service client. */
+  private writable(name: string): boolean {
+    return this.bucket === "courses" && this.role.kind === "service" && name.length > 0;
+  }
+
   async download(name: string): Promise<Result> {
     const o = this.allowed(name) ? this.db.objects.get(name) : undefined;
     if (!o) return { data: null, error: { message: "Object not found", statusCode: "404" } };
@@ -213,7 +218,7 @@ class Bucket {
   }
 
   async upload(name: string, body: Uint8Array | Blob, opts: { upsert?: boolean; contentType?: string } = {}): Promise<Result> {
-    if (!this.allowed(name)) return { data: null, error: { message: "new row violates row-level security policy", statusCode: "403" } };
+    if (!this.writable(name)) return { data: null, error: { message: "new row violates row-level security policy", statusCode: "403" } };
     if (this.db.objects.has(name) && !opts.upsert) return { data: null, error: { message: "The resource already exists", statusCode: "409" } };
     const bytes = body instanceof Blob ? new Uint8Array(await body.arrayBuffer()) : new Uint8Array(body);
     this.db.objects.set(name, { bytes, contentType: opts.contentType ?? "application/octet-stream", updated_at: this.db.now() });
@@ -221,7 +226,7 @@ class Bucket {
   }
 
   async createSignedUploadUrl(name: string, opts: { upsert?: boolean } = {}): Promise<Result> {
-    if (!this.allowed(name) || opts.upsert) return { data: null, error: { message: "new row violates row-level security policy", statusCode: "403" } };
+    if (!this.writable(name) || opts.upsert) return { data: null, error: { message: "new row violates row-level security policy", statusCode: "403" } };
     const token = `t${this.db.signed.size + 1}`;
     this.db.signed.set(token, name);
     return { data: { signedUrl: `https://fake.supabase.co/storage/v1/object/upload/sign/${this.bucket}/${name}?token=${token}`, path: name, token }, error: null };
@@ -229,7 +234,7 @@ class Bucket {
 
   /** Renames one object; like Storage, never onto an object that exists. */
   async move(from: string, to: string): Promise<Result> {
-    if (!this.allowed(from) || !this.allowed(to)) return { data: null, error: { message: "new row violates row-level security policy", statusCode: "403" } };
+    if (!this.writable(from) || !this.writable(to)) return { data: null, error: { message: "new row violates row-level security policy", statusCode: "403" } };
     const o = this.db.objects.get(from);
     if (!o) return { data: null, error: { message: "Object not found", statusCode: "404" } };
     if (this.db.objects.has(to)) return { data: null, error: { message: "The resource already exists", statusCode: "409" } };
@@ -240,7 +245,8 @@ class Bucket {
 
   async remove(names: string[]): Promise<Result> {
     const gone: string[] = [];
-    for (const name of names) if (this.allowed(name) && this.db.objects.delete(name)) gone.push(name);
+    // Like Storage without a delete policy: a user's remove matches nothing (no error, nothing removed).
+    for (const name of names) if (this.writable(name) && this.db.objects.delete(name)) gone.push(name);
     return { data: gone.map((name) => ({ name })), error: null };
   }
 

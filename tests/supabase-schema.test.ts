@@ -112,15 +112,18 @@ describe("hosted schema (static SQL checks)", () => {
     expect(sql).toMatch(/attempts < 3/);
   });
 
-  it("creates a private courses bucket with prefix-scoped policies", () => {
+  it("creates a private courses bucket that users may only read, under their own prefix", () => {
     expect(sql).toMatch(/insert into storage\.buckets[^;]*'courses'[^;]*false/);
     expect(sql).not.toMatch(/'courses'[^;]*true\)/);
-    for (const op of ["select", "insert", "update", "delete"]) {
-      const m = sql.match(new RegExp(`create policy [^;]*on storage\\.objects\\s+for ${op}[^;]*;`));
-      expect(m, op).not.toBeNull();
-      expect(m![0], op).toContain("bucket_id = 'courses'");
-      expect(m![0], op).toContain("(storage.foldername(name))[1] = (select auth.uid())::text");
+    const select = sql.match(/create policy [^;]*on storage\.objects\s+for select[^;]*;/);
+    expect(select).not.toBeNull();
+    expect(select![0]).toContain("bucket_id = 'courses'");
+    expect(select![0]).toContain("(storage.foldername(name))[1] = (select auth.uid())::text");
+    // Only the server (service key) writes Storage: no insert, update, delete or all policy on storage.objects.
+    for (const op of ["insert", "update", "delete", "all"]) {
+      expect(sql, op).not.toMatch(new RegExp(`create policy [^;]*on storage\\.objects\\s+for ${op}\\b`));
     }
+    expect(sql).not.toMatch(/create policy [^;]*on storage\.objects(?![^;]*\bfor\s)/);
   });
 
   it("indexes jobs", () => {

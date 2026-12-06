@@ -344,6 +344,28 @@ describe("hosted mode", () => {
     expect(pendingNames(A)).toEqual([]);
   });
 
+  it("two finishes at the same moment cannot take the course over its size cap", async () => {
+    const half = new Uint8Array(4 * 1024);
+    half.set(PDF);
+    fake.put(`${A}/${CA}/lecture-huge.pdf`, new Uint8Array(COURSE_LIMIT_BYTES - half.length - 10));
+    const one = await sign(A, CA, "one.pdf", half.length, "lecture");
+    const two = await sign(A, CA, "two.pdf", half.length, "lecture");
+    fake.putSigned(one.url!, half);
+    fake.putSigned(two.url!, half);
+    const results = await Promise.all([store(A).finishFile(post({ id: one.id }), CA), store(A).finishFile(post({ id: two.id }), CA)]);
+    expect(results.map((r) => r.status)).toContain(413);
+    const total = courseNames(A, CA).reduce((t, k) => t + fake.objects.get(k)!.bytes.length, 0);
+    expect(total).toBeLessThanOrEqual(COURSE_LIMIT_BYTES);
+    expect(pendingNames(A)).toEqual([]);
+  });
+
+  it("users cannot write Storage themselves: every write in the flow is the server's", async () => {
+    const user = fake.client({ kind: "user", uid: A }).storage.from("courses");
+    expect((await user.upload(`${A}/${CA}/study/style.json`, new Uint8Array([1]))).error).not.toBeNull();
+    expect((await user.createSignedUploadUrl(`${A}/${CA}/exam-x.pdf`)).error).not.toBeNull();
+    expect((await add(A, CA, PDF, "Final.pdf")).status).toBe(200);
+  });
+
   it("another user cannot finish into your course, and unfinished uploads stay hidden from the course", async () => {
     const signed = await sign(A, CA, "Final.pdf", PDF.length);
     fake.putSigned(signed.url!, PDF);

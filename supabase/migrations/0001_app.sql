@@ -353,10 +353,7 @@ on conflict (id) do update set public = false, file_size_limit = excluded.file_s
 
 create policy courses_objects_select on storage.objects for select to authenticated
   using (bucket_id = 'courses' and (storage.foldername(name))[1] = (select auth.uid())::text);
-create policy courses_objects_insert on storage.objects for insert to authenticated
-  with check (bucket_id = 'courses' and (storage.foldername(name))[1] = (select auth.uid())::text);
-create policy courses_objects_update on storage.objects for update to authenticated
-  using (bucket_id = 'courses' and (storage.foldername(name))[1] = (select auth.uid())::text)
-  with check (bucket_id = 'courses' and (storage.foldername(name))[1] = (select auth.uid())::text);
-create policy courses_objects_delete on storage.objects for delete to authenticated
-  using (bucket_id = 'courses' and (storage.foldername(name))[1] = (select auth.uid())::text);
+-- Users may only read their own objects. There is deliberately no insert, update or delete policy: every write (the
+-- browser's uploads through URLs the server signs for a pending path it picks, moving a checked upload into place, the
+-- app's own files, removals, the worker's outputs) goes through the service key on the server, after the session and
+-- course ownership are checked. So nobody can plant or change files the worker trusts by calling Storage directly.

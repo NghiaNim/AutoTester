@@ -65,8 +65,9 @@ import { Result, err, ok } from "@/lib/utils/result";
 
 /**
  * What the hosted store runs on, for one request. Reads go through the user's own client, so row-level security and the
- * Storage policies decide what they can see. The service client is used only for the rows users cannot write (jobs,
- * attempts), and only after the course is checked to belong to the signed-in user.
+ * Storage policies decide what they can see. The service client is used only for what users cannot write (jobs and
+ * attempts rows, and every Storage object: users may only read the bucket), and only after the session is checked and
+ * the course is checked to belong to the signed-in user.
  */
 export type HostedContext = {
   /** The signed-in user's id from the request's session; null without one (401). Throws when the session cannot be checked (503). */
@@ -110,10 +111,25 @@ type Item = { folder: boolean; updated_at: string | null; size: number | null };
 
 /** One user's course folder in the `courses` bucket (`<user>/<course>/`), read and written with the user's own client. */
 class CourseFiles {
-  constructor(private readonly db: SupabaseClient, readonly prefix: string) {}
+  /**
+   * `db` reads as the user (the Storage select policy applies). Users have no write policy on the bucket, so every write
+   * goes through `write` (the service client); callers have already checked the session and that the course is the
+   * user's, and each write is checked here to stay inside `<uid>/`.
+   */
+  constructor(private readonly db: SupabaseClient, readonly prefix: string, private readonly write: () => SupabaseClient) {}
 
   private bucket() {
     return this.db.storage.from(BUCKET);
+  }
+
+  /** The service client's bucket, for a write to these full object names (each must stay under this user's folder). */
+  private writer(...names: string[]) {
+    const owner = this.prefix.slice(0, this.prefix.indexOf("/") + 1);
+    for (const name of names) {
+      const rest = name.startsWith(owner) ? name.slice(owner.length) : null;
+      if (owner.length < 2 || rest === null || !insideCourse(rest)) throw new Error(`Refused to write ${name}: it is outside your folder.`);
+    }
+    return this.write().storage.from(BUCKET);
   }
 
   /** The entries of one folder (`rel` "" or ending in "/"), by name. */
@@ -143,7 +159,8 @@ class CourseFiles {
 
   async removeMany(rels: string[]): Promise<void> {
     for (let i = 0; i < rels.length; i += 100) {
-      const { error } = await this.bucket().remove(rels.slice(i, i + 100).map((r) => this.prefix + r));
+      const names = rels.slice(i, i + 100).map((r) => this.prefix + r);
+      const { error } = await this.writer(...names).remove(names);
       if (error) throw new Error(error.message);
     }
   }
@@ -166,7 +183,7 @@ class CourseFiles {
 
   /** Writes one object; with `upsert` false an existing object is never replaced ("exists"). */
   async put(rel: string, bytes: Uint8Array, contentType: string, upsert: boolean): Promise<"saved" | "exists"> {
-    const { error } = await this.bucket().upload(this.prefix + rel, bytes, { upsert, contentType });
+    const { error } = await this.writer(this.prefix + rel).upload(this.prefix + rel, bytes, { upsert, contentType });
     if (!error) return "saved";
     if (!upsert && exists(error)) return "exists";
     throw new Error(error.message);
@@ -174,7 +191,7 @@ class CourseFiles {
 
   /** Moves one object of this folder to `to` (a full object name); Storage never moves onto an existing object ("exists"). */
   async moveTo(rel: string, to: string): Promise<"saved" | "exists"> {
-    const { error } = await this.bucket().move(this.prefix + rel, to);
+    const { error } = await this.writer(this.prefix + rel, to).move(this.prefix + rel, to);
     if (!error) return "saved";
     if (exists(error)) return "exists";
     throw new Error(error.message);
@@ -182,13 +199,13 @@ class CourseFiles {
 
   /** A signed URL the browser PUTs one object to, without a session (Storage: valid 2 hours, never replaces an object). */
   async signUpload(rel: string): Promise<string> {
-    const { data, error } = await this.bucket().createSignedUploadUrl(this.prefix + rel);
+    const { data, error } = await this.writer(this.prefix + rel).createSignedUploadUrl(this.prefix + rel);
     if (error || !data) throw new Error(`The upload could not be prepared: ${error?.message ?? "no URL came back"}`);
     return data.signedUrl;
   }
 
   async remove(rel: string): Promise<void> {
-    const { error } = await this.bucket().remove([this.prefix + rel]);
+    const { error } = await this.writer(this.prefix + rel).remove([this.prefix + rel]);
     if (error) throw new Error(error.message);
   }
 }
@@ -395,7 +412,7 @@ class HostedStore implements CourseStore {
     const { data, error } = await db.from("courses").select("id, name, user_id").eq("id", id).eq("user_id", uid).maybeSingle();
     const row = data as Row | null;
     if (error || !row || row.user_id !== uid) return null;
-    return { id, name: String(row.name), files: new CourseFiles(db, `${uid}/${id}/`) };
+    return { id, name: String(row.name), files: new CourseFiles(db, `${uid}/${id}/`, () => this.ctx.serviceDb()) };
   }
 
   private async mock(c: Course, rawN: string): Promise<Mock | null> {
@@ -659,7 +676,7 @@ class HostedStore implements CourseStore {
     for (const row of (data as Row[] | null) ?? []) {
       const id = String(row.id);
       if (row.user_id !== uid || !UUID.test(id)) continue;
-      const c: Course = { id, name: String(row.name), files: new CourseFiles(db, `${uid}/${id}/`) };
+      const c: Course = { id, name: String(row.name), files: new CourseFiles(db, `${uid}/${id}/`, () => this.ctx.serviceDb()) };
       const study = await c.files.list("study/");
       const mocks = await this.mocks(c, study);
       let last: CourseSummary["last_result"] = null;
@@ -945,7 +962,7 @@ class HostedStore implements CourseStore {
   // ---------- uploads straight to Storage: sign, the browser's PUT, finish ----------
 
   private pending(uid: string, c: Course): CourseFiles {
-    return new CourseFiles(this.ctx.userDb(), `${uid}/pending/${c.id}/`);
+    return new CourseFiles(this.ctx.userDb(), `${uid}/pending/${c.id}/`, () => this.ctx.serviceDb());
   }
 
   /** Clears uploads signed over 3 hours ago and never finished, then refuses when too many are still open. */
@@ -1040,6 +1057,13 @@ class HostedStore implements CourseStore {
       for (let n = 1; n < 1000; n++) {
         const name = n === 1 ? base : base.replace(/\.([a-z]+)$/, `-${n}.$1`);
         if ((await p.moveTo(obj.rel, c.files.prefix + name)) === "saved") {
+          // Two finishes at once each saw room for their own file: count again now both are in, and back this one out
+          // if the course went over the cap (at worst both back out; never over).
+          const after = await this.ownFiles(c);
+          if (after.files.reduce((t, f) => t + f.size, 0) > COURSE_LIMIT_BYTES) {
+            await c.files.remove(name);
+            return failure(COURSE_FULL, 413);
+          }
           await this.forgetDiscovery(c, own.courseJson);
           return json({ file: name }, 200);
         }
