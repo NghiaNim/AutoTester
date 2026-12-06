@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { inviteCap } from "@/lib/app/invites";
 import type { JobQueue, JobRow, Reservation } from "./queue";
 import type { CourseFiles } from "./storage";
 
@@ -56,6 +57,7 @@ export function supabaseQueue(db: SupabaseClient): JobQueue {
       if (error) throw new Error(`spend: ${error.message}`);
       return data ? Number((data as { total_usd: unknown }).total_usd) : 0;
     },
+    userCapUsd: (user) => inviteCap(db, user),
     async reserveForJob(job, worker, usd, cap, dailyCap) {
       const answer = await rpc<string>(db, "reserve_spend_for_job", { job, worker, usd, cap, daily_cap: dailyCap });
       if (answer === "ok" || answer === "user_cap" || answer === "daily_cap" || answer === "refused") return answer as Reservation;

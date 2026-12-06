@@ -10,7 +10,8 @@ const ERRORS: Record<string, string> = {
   link: "That sign-in link has expired or was already used. Ask for a new one below.",
   google: "Google sign-in could not start. Try again, or use an email link.",
   config: "Sign-in is not set up on this server yet (NEXT_PUBLIC_SITE_URL is missing).",
-  invite: "This app is invite-only for now.",
+  invite: "This app is invite-only for now. Ask the owner for an invite.",
+  check: "Your invite could not be checked just now. Try again in a moment.",
 };
 
 const field = "w-full rounded border border-black/20 px-3 py-2 dark:border-white/25 dark:bg-transparent";

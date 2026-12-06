@@ -247,6 +247,25 @@ describe("runJob", () => {
     }
   });
 
+  it("an invite's cap override replaces USER_SPEND_CAP_USD for that user when set", async () => {
+    // Spent $6 of the default $5 cap: over it, unless the invite raises this user's cap to $20.
+    const raised = fakeQueue({ spent: 6 });
+    const asked: string[] = [];
+    raised.queue.userCapUsd = async (user) => (asked.push(user), 20);
+    const { files } = fakeFiles({ [`${PREFIX}2024-final.pdf`]: "pdf" });
+    const result = await runJob(job("exam", {}), env(raised.queue, files, fakeLlm({}), { commands: { exam: async () => ok(null) } }));
+    expect(asked).toEqual([USER]);
+    expect(result.status).toBe("done");
+    expect(raised.of("reserveForJob")[0]!.args[3]).toBe(20);
+
+    // No override (null): the env cap applies, so the same spend is refused.
+    const plain = fakeQueue({ spent: 6 });
+    plain.queue.userCapUsd = async () => null;
+    const refused = await runJob(job("exam", {}), env(plain.queue, fakeFiles({ [`${PREFIX}2024-final.pdf`]: "pdf" }).files, fakeLlm({}), { commands: { exam: async () => ok(null) } }));
+    expect(refused.status).toBe("failed");
+    expect(String(plain.of("finish")[0]!.args[3])).toMatch(/\$5\.00 spend cap/);
+  });
+
   it("a job whose files include a name with .. fails without running or writing outside its folder", async () => {
     const q = fakeQueue();
     const { files } = fakeFiles({ [`${PREFIX}2024-final.pdf`]: "pdf", [`${PREFIX}study/../../escaped.txt`]: "x" });

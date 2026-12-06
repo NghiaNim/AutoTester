@@ -8,6 +8,8 @@
  */
 import { createServerClient, parseCookieHeader, serializeCookieHeader } from "@supabase/ssr";
 import type { CookieOptions } from "@supabase/ssr";
+import { envAllowed, envInviteBook, inviteOnly, mayUse } from "@/lib/app/invites";
+import type { OpenBook } from "@/lib/app/invites";
 import { studyMode } from "@/lib/app/store/types";
 
 type Env = Record<string, string | undefined>;
@@ -34,7 +36,17 @@ export type CookieJar = {
 };
 export type MakeAuth = (jar: CookieJar) => AuthApi;
 
-export type AuthDeps = { env?: Env; makeAuth?: MakeAuth };
+/** `invites`: the invite list (default: the invites table on the service client, or none without SUPABASE_KEY). */
+export type AuthDeps = { env?: Env; makeAuth?: MakeAuth; invites?: OpenBook };
+
+/** May this address use the app? "check" when the invite list could not be read. */
+async function access(env: Env, email: string | null | undefined, deps: AuthDeps): Promise<"yes" | "no" | "check"> {
+  try {
+    return (await mayUse(env, email, deps.invites ?? envInviteBook(env))) ? "yes" : "no";
+  } catch {
+    return "check";
+  }
+}
 
 export const LOGIN_PATH = "/login";
 export const CALLBACK_PATH = "/auth/callback";
@@ -64,21 +76,9 @@ export function googleEnabled(env: Env): boolean {
   return env.NEXT_PUBLIC_AUTH_GOOGLE?.trim() === "1";
 }
 
-/** SIGNUPS: `open` lets anyone sign in; anything else (the default, `invite`) only the addresses on ALLOWED_EMAILS. */
-export function inviteOnly(env: Env): boolean {
-  return env.SIGNUPS?.trim().toLowerCase() !== "open";
-}
-
-/** May this address sign in? Always when SIGNUPS=open; otherwise only when ALLOWED_EMAILS (comma-separated) lists it, in any case. */
-export function emailAllowed(env: Env, email: string | null | undefined): boolean {
-  if (!inviteOnly(env)) return true;
-  const wanted = email?.trim().toLowerCase();
-  if (!wanted) return false;
-  return (env.ALLOWED_EMAILS ?? "")
-    .split(",")
-    .map((e) => e.trim().toLowerCase())
-    .some((e) => e !== "" && e === wanted);
-}
+/** Allowed by the env alone (SIGNUPS=open, ADMIN_EMAILS or ALLOWED_EMAILS); the invites table is checked by `mayUse`. */
+export const emailAllowed = envAllowed;
+export { inviteOnly };
 
 const BASE = "http://next.invalid";
 
@@ -195,7 +195,9 @@ export async function sendLinkRoute(request: Request, deps: AuthDeps = {}): Prom
   const next = safeNext(fields.get("next"));
   const email = (fields.get("email") ?? "").trim();
   if (email.length > 254 || !EMAIL.test(email)) return redirect(loginPath(next, { error: "email" }));
-  if (!emailAllowed(env, email)) return redirect(loginPath(next, { error: "invite" }));
+  // Invite-only: checked before Supabase is asked for anything, so an uninvited address never gets a link or an account.
+  const may = await access(env, email, deps);
+  if (may !== "yes") return redirect(loginPath(next, { error: may === "no" ? "invite" : "check" }));
   const emailRedirectTo = callbackUrl(env, next);
   if (!emailRedirectTo) return redirect(loginPath(next, { error: "config" }));
   const jar = requestJar(request);
@@ -244,12 +246,22 @@ export async function callbackRoute(request: Request, deps: AuthDeps = {}): Prom
     ? await auth.exchangeCodeForSession(code)
     : await auth.verifyOtp({ type: type as "magiclink" | "email" | "signup", token_hash: tokenHash! });
   if (error) return redirect(loginPath(next, { error: "link" }), jar);
-  // Invite-only: Google, or a link sent before the list changed, can still make a session; end it here for an unlisted address.
+  // Invite-only: Google, or a link sent before an invite was removed, can still make a session; end it here for anyone not
+  // invited, and delete an account Google just made for them if it holds nothing.
   if (inviteOnly(env)) {
     const { data } = await auth.getUser();
-    if (!emailAllowed(env, data.user?.email)) {
+    const may = await access(env, data.user?.email, deps);
+    if (may !== "yes") {
       await auth.signOut({ scope: "local" });
-      return redirect(loginPath(next, { error: "invite" }), jar);
+      const uid = data.user?.id;
+      if (may === "no" && uid) {
+        try {
+          await (deps.invites ?? envInviteBook(env))()?.dropIfUnused(uid);
+        } catch {
+          // The session is already ended; an empty account left behind cannot sign in while uninvited.
+        }
+      }
+      return redirect(loginPath(next, { error: may === "no" ? "invite" : "check" }), jar);
     }
   }
   return redirect(next, jar);
@@ -273,14 +285,18 @@ export async function signOutRoute(request: Request, deps: AuthDeps = {}): Promi
  * mistake an outage for being signed out. Reading the claims also refreshes an expired session through the jar.
  */
 export async function sessionState(auth: AuthApi): Promise<"in" | "out" | "unknown"> {
+  return (await sessionClaims(auth)).state;
+}
+
+/** As sessionState, with the session's email when signed in. */
+export async function sessionClaims(auth: AuthApi): Promise<{ state: "in" | "out" | "unknown"; email: string | null }> {
   try {
     const { data, error } = await auth.getClaims();
-    if (data?.claims?.sub) return "in";
-    if (!error) return "out";
-    if (signedOutError(error)) return "out";
-    return "unknown";
+    if (data?.claims?.sub) return { state: "in", email: data.claims.email ?? null };
+    if (!error) return { state: "out", email: null };
+    return { state: signedOutError(error) ? "out" : "unknown", email: null };
   } catch (e) {
-    return e && typeof e === "object" && signedOutError(e as AuthError) ? "out" : "unknown";
+    return { state: e && typeof e === "object" && signedOutError(e as AuthError) ? "out" : "unknown", email: null };
   }
 }
 

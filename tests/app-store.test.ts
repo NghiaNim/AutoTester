@@ -510,6 +510,16 @@ describe("hosted store: the worker's budget rule is checked before queueing", ()
     expect(await s(3.9).spendCap()).toEqual({ usd: 1.1 });
     expect((await s(3.9).makeMock(post({}), CA)).status).toBe(202);
   });
+
+  it("an invite's cap override (userCapFor) replaces USER_SPEND_CAP_USD, so the web queues what the worker will run", async () => {
+    fake.tables.spend = [{ user_id: A, total_usd: 6 }];
+    const asked: string[] = [];
+    const raised = store(A, async () => A, { userCapFor: async (uid) => (asked.push(uid), 20) });
+    expect(await raised.spendCap()).toEqual({ usd: 2 });
+    expect((await raised.prep(post({}), CA)).status).toBe(202);
+    expect(asked).toContain(A);
+    expect(await store(A).spendCap()).toEqual({ error: expect.stringMatching(/\$5\.00 spend cap/) });
+  });
 });
 
 describe("hosted store: answer keys", () => {

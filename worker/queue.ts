@@ -17,6 +17,8 @@ export interface JobQueue {
   /** append_job_lines: adds lines and sets the job's spent_usd to `spentUsd` (the running total). */
   appendLines(job: string, worker: string, lines: string[], spentUsd: number): Promise<boolean>;
   finish(job: string, worker: string, status: "done" | "failed" | "stopped", error: string | null): Promise<boolean>;
+  /** The user's invite cap override (invites.cap_usd, supabase/migrations/0002_invites.sql); null when none is set. */
+  userCapUsd?(user: string): Promise<number | null>;
   /** The user's recorded spend so far (spend.total_usd), 0 when none. */
   userSpent(user: string): Promise<number>;
   /**

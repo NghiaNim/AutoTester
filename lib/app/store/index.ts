@@ -6,6 +6,7 @@ import { cookies } from "next/headers";
 import { appEnv } from "@/lib/app/actions";
 import { signedOutError, supabasePublicEnv } from "@/lib/app/auth";
 import type { CookieJar, CookieToSet } from "@/lib/app/auth";
+import { inviteCap } from "@/lib/app/invites";
 import { DEFAULT_MAX_CALL_USD } from "@/lib/app/spend-rule";
 import { folderStore } from "@/lib/app/store/folder";
 import { supabaseStore } from "@/lib/app/store/supabase";
@@ -60,13 +61,17 @@ export function hostedContext(readCookies: () => Cookie[] | Promise<Cookie[]>, e
   } as unknown as CookieJar;
   const makeUser = deps.userClient ?? ((j: CookieJar) => createServerClient(url, anon, { cookies: j }) as unknown as SupabaseClient);
   const userDb = () => (user ??= makeUser(jar));
+  const serviceDb = () => {
+    const key = env.SUPABASE_KEY?.trim();
+    if (!key) throw new Error("STUDY_MODE=hosted needs SUPABASE_KEY (the service key, server only) to save jobs and attempts.");
+    return (service ??= createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }));
+  };
+  const userCapUsd = positive(env, "USER_SPEND_CAP_USD", 5);
   return {
     userDb,
-    serviceDb: () => {
-      const key = env.SUPABASE_KEY?.trim();
-      if (!key) throw new Error("STUDY_MODE=hosted needs SUPABASE_KEY (the service key, server only) to save jobs and attempts.");
-      return (service ??= createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }));
-    },
+    serviceDb,
+    // An invite's cap override (supabase/migrations/0002_invites.sql) replaces USER_SPEND_CAP_USD, as in the worker.
+    userCapFor: async (uid) => (await inviteCap(serviceDb(), uid)) ?? userCapUsd,
     // No session, or a token Supabase rejects (400/401/403: missing, expired, revoked), is "not signed in" (401); any other
     // failure means the session could not be checked (503).
     getUser: async () => {
@@ -78,7 +83,7 @@ export function hostedContext(readCookies: () => Cookie[] | Promise<Cookie[]>, e
       }
       return data.user?.id ?? null;
     },
-    userCapUsd: positive(env, "USER_SPEND_CAP_USD", 5),
+    userCapUsd,
     jobCapUsd: positive(env, "JOB_SPEND_CAP_USD", 2),
     maxCallUsd: positive(env, "MAX_CALL_USD", DEFAULT_MAX_CALL_USD),
   };

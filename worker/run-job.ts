@@ -183,22 +183,24 @@ export async function runJob(job: JobRow, env: WorkerEnv): Promise<JobOutcome> {
   const dailyCap = env.dailyCapUsd ?? 25;
   let budget: number;
   try {
+    // An invite's cap override (set by the owner on /admin) replaces USER_SPEND_CAP_USD for this user.
+    const userCap = (await queue.userCapUsd?.(job.user_id)) ?? env.userCapUsd;
     const spent = await queue.userSpent(job.user_id);
-    const remaining = Math.max(0, env.userCapUsd - spent);
-    budget = jobBudget({ jobCapUsd: env.jobCapUsd, rowCapUsd: job.cap_usd, userCapUsd: env.userCapUsd, spentUsd: spent });
+    const remaining = Math.max(0, userCap - spent);
+    budget = jobBudget({ jobCapUsd: env.jobCapUsd, rowCapUsd: job.cap_usd, userCapUsd: userCap, spentUsd: spent });
     const need = minJobBudget(maxCall, concurrency, env.minJobUsd ?? MIN_JOB_USD);
     if (budget < need) {
       return await fail(
-        `Spend cap reached: ${usd(remaining)} of your ${usd(env.userCapUsd)} spend cap is left, and a job needs at least ${usd(need)} (model calls running at once can cost up to ${usd(margin)}). This job was not started.`,
+        `Spend cap reached: ${usd(remaining)} of your ${usd(userCap)} spend cap is left, and a job needs at least ${usd(need)} (model calls running at once can cost up to ${usd(margin)}). This job was not started.`,
       );
     }
-    const reservation = await queue.reserveForJob(job.id, worker, budget, env.userCapUsd, dailyCap);
+    const reservation = await queue.reserveForJob(job.id, worker, budget, userCap, dailyCap);
     if (reservation === "daily_cap") {
       return await fail("The app's daily spending limit for everyone is reached for today, so this job was not started. Try again tomorrow (the limit resets at midnight UTC).");
     }
     if (reservation === "refused") return await fail("This worker no longer holds the job, so its spend could not be reserved. Try again.");
     if (reservation !== "ok") {
-      return await fail(`Spend cap reached: other jobs have reserved the rest of your ${usd(env.userCapUsd)} spend cap. Wait for them to finish and try again.`);
+      return await fail(`Spend cap reached: other jobs have reserved the rest of your ${usd(userCap)} spend cap. Wait for them to finish and try again.`);
     }
     reserved = true;
   } catch (e) {

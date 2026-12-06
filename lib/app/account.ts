@@ -209,7 +209,7 @@ export async function accountPage(ctx: HostedContext): Promise<AccountPage | nul
   return {
     email: user.email ?? "",
     spentUsd: Number.isFinite(spentUsd) ? spentUsd : 0,
-    capUsd: ctx.userCapUsd,
+    capUsd: ctx.userCapFor ? await ctx.userCapFor(uid) : ctx.userCapUsd,
     courses: ((courses.data as { id: unknown; name: unknown; user_id: unknown }[] | null) ?? [])
       .filter((r) => r.user_id === uid)
       .map((r) => ({ id: String(r.id), name: String(r.name) })),

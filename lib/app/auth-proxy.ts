@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { LOGIN_PATH, isHosted, loginPath, safeNext, sessionState, supabaseAuth } from "@/lib/app/auth";
+import { LOGIN_PATH, isHosted, loginPath, safeNext, sessionClaims, supabaseAuth } from "@/lib/app/auth";
 import type { CookieToSet, MakeAuth } from "@/lib/app/auth";
+import { envInviteBook, inviteOnly, isAdmin, mayUse } from "@/lib/app/invites";
+import type { OpenBook } from "@/lib/app/invites";
 
 type Env = Record<string, string | undefined>;
 
@@ -10,6 +12,16 @@ function open(pathname: string): boolean {
   return pathname === LOGIN_PATH || pathname.startsWith(`${LOGIN_PATH}/`) || pathname === "/auth" || pathname.startsWith("/auth/");
 }
 
+/** The admin pages and routes: a 404 for anyone but an admin (ADMIN_EMAILS). */
+function adminPath(pathname: string): boolean {
+  return pathname === "/admin" || pathname.startsWith("/admin/") || pathname === "/api/admin" || pathname.startsWith("/api/admin/");
+}
+
+export const INVITE_ONLY = "This app is invite-only for now. Ask the owner for an invite.";
+
+const plain = (body: string, status: number) =>
+  new NextResponse(body, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+
 /**
  * The work of proxy.ts (Next 16's request proxy), hosted mode only; in local mode it returns undefined and touches nothing.
  *
@@ -17,8 +29,13 @@ function open(pathname: string): boolean {
  * own Supabase client sees them) and to the response (so the browser keeps them). A page without a session goes to
  * /login?next=<path>; API routes pass through and answer 401 themselves; a signed-in visit to /login goes on to `next`.
  * When Auth cannot be reached the request passes through, so the page shows its own error instead of a login loop.
+ *
+ * Invite-only (SIGNUPS unset or `invite`): every signed-in request outside /auth checks that the user is still allowed
+ * (admin, ALLOWED_EMAILS or an invites row), once per request and never cached across requests. Someone whose invite
+ * was removed is signed out here: a page goes to /login?error=invite, an API call gets 403. When the invite list cannot
+ * be read the request gets 503 and the session is kept. /admin and /api/admin are a 404 for anyone but an admin.
  */
-export async function authProxy(request: NextRequest, deps: { env?: Env; makeAuth?: MakeAuth } = {}): Promise<NextResponse | undefined> {
+export async function authProxy(request: NextRequest, deps: { env?: Env; makeAuth?: MakeAuth; invites?: OpenBook } = {}): Promise<NextResponse | undefined> {
   const env = deps.env ?? process.env;
   if (!isHosted(env)) return undefined;
 
@@ -32,11 +49,28 @@ export async function authProxy(request: NextRequest, deps: { env?: Env; makeAut
       Object.assign(headers, extra);
     },
   });
-  const state = await sessionState(auth);
+  const { state, email } = await sessionClaims(auth);
 
   const { pathname, search } = request.nextUrl;
+  const api = pathname.startsWith("/api/") || pathname === "/api";
   let response: NextResponse;
-  if (state === "out" && !pathname.startsWith("/api/") && pathname !== "/api" && !open(pathname)) {
+  let may: "yes" | "no" | "check" = "yes";
+  if (state === "in" && inviteOnly(env) && !(pathname === "/auth" || pathname.startsWith("/auth/"))) {
+    try {
+      may = (await mayUse(env, email, deps.invites ?? envInviteBook(env))) ? "yes" : "no";
+    } catch {
+      may = "check";
+    }
+  }
+  if (may === "no") {
+    // Removed from the invite list: end the session (its cookies are cleared through the jar onto this response).
+    await auth.signOut({ scope: "local" }).catch(() => undefined);
+    response = api ? plain(`${INVITE_ONLY}\n`, 403) : NextResponse.redirect(new URL(loginPath("/", { error: "invite" }), request.url));
+  } else if (may === "check") {
+    response = plain("Your invite could not be checked just now. Try again in a moment.\n", 503);
+  } else if (adminPath(pathname) && !(state === "in" && isAdmin(env, email))) {
+    response = plain("Not found.\n", 404);
+  } else if (state === "out" && !api && !open(pathname)) {
     response = NextResponse.redirect(new URL(loginPath(pathname + search), request.url));
   } else if (state === "in" && pathname === LOGIN_PATH) {
     response = NextResponse.redirect(new URL(safeNext(request.nextUrl.searchParams.get("next")), request.url));

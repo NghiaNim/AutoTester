@@ -80,6 +80,8 @@ export type HostedContext = {
   serviceDb(): SupabaseClient;
   /** USER_SPEND_CAP_USD: the most one user may spend in all. */
   userCapUsd: number;
+  /** This user's cap: an invite's cap override when set (invites.cap_usd), else userCapUsd. Absent: userCapUsd. */
+  userCapFor?(uid: string): Promise<number>;
   /** JOB_SPEND_CAP_USD: the most one job may spend. */
   jobCapUsd: number;
   /** MAX_CALL_USD: the most one model call can cost; a job needs 4 of them plus $0.05 left (lib/app/spend-rule.ts). */
@@ -667,6 +669,11 @@ class HostedStore implements CourseStore {
     return { ready: overview !== null && isFile(top, "course.json") && isFile(study, "past-questions.json"), overview };
   }
 
+  /** The user's spend cap: an invite's override when the context knows one, else USER_SPEND_CAP_USD. */
+  private async capFor(uid: string): Promise<number> {
+    return this.ctx.userCapFor ? this.ctx.userCapFor(uid) : this.ctx.userCapUsd;
+  }
+
   private async spent(db: SupabaseClient, uid: string): Promise<number> {
     const { data, error } = await db.from("spend").select("total_usd").eq("user_id", uid).maybeSingle();
     if (error) throw new Error(`Could not read your spend: ${error.message}`);
@@ -690,8 +697,14 @@ class HostedStore implements CourseStore {
     } catch (e) {
       return failure(message(e), 500);
     }
-    const budget = jobBudget({ jobCapUsd: this.ctx.jobCapUsd, userCapUsd: this.ctx.userCapUsd, spentUsd: spent });
-    const short = this.shortBudget(spent, budget);
+    let cap: number;
+    try {
+      cap = await this.capFor(uid);
+    } catch (e) {
+      return failure(message(e), 500);
+    }
+    const budget = jobBudget({ jobCapUsd: this.ctx.jobCapUsd, userCapUsd: cap, spentUsd: spent });
+    const short = this.shortBudget(spent, budget, cap);
     if (short) return failure(short, 409);
     const { data, error } = await service.from("jobs").insert({ user_id: uid, course_id: c.id, kind, input, cap_usd: budget, status: "queued" }).select("id").single();
     if (error?.code === "23505") return failure(BUSY, 409);
@@ -703,10 +716,10 @@ class HostedStore implements CourseStore {
    * Why no paid step can start with this budget, or null when it can: the worker's own rule (lib/app/spend-rule.ts), so a
    * job is never queued only to be refused there.
    */
-  private shortBudget(spent: number, budget: number): string | null {
+  private shortBudget(spent: number, budget: number, cap: number): string | null {
     const need = minJobBudget(this.ctx.maxCallUsd);
     if (budget >= need) return null;
-    return `Spend cap reached: ${usd(spent)} of your ${usd(this.ctx.userCapUsd)} spend cap is used, and a paid step needs at least ${usd(need)} left, so none can start.`;
+    return `Spend cap reached: ${usd(spent)} of your ${usd(cap)} spend cap is used, and a paid step needs at least ${usd(need)} left, so none can start.`;
   }
 
   private async startGrade(uid: string, c: Course, m: Mock, uploads: UploadEntry[]): Promise<Response> {
@@ -855,13 +868,15 @@ class HostedStore implements CourseStore {
     const uid = await this.pageUser();
     if (!uid) return { error: "Sign in to use the paid steps." };
     let spent: number;
+    let cap: number;
     try {
       spent = await this.spent(this.ctx.userDb(), uid);
+      cap = await this.capFor(uid);
     } catch (e) {
       return { error: message(e) };
     }
-    const left = jobBudget({ jobCapUsd: this.ctx.jobCapUsd, userCapUsd: this.ctx.userCapUsd, spentUsd: spent });
-    const short = this.shortBudget(spent, left);
+    const left = jobBudget({ jobCapUsd: this.ctx.jobCapUsd, userCapUsd: cap, spentUsd: spent });
+    const short = this.shortBudget(spent, left, cap);
     return short ? { error: short } : { usd: left };
   }
 
