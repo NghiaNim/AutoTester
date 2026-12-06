@@ -26,6 +26,13 @@ export async function pageSizeProblems(pdf: Uint8Array, paper: PaperSize): Promi
   return problems;
 }
 
+/** The PDF must have exactly the pages the layout manifest lists: the QR codes and the reader rely on that page map. */
+export async function pageCountProblems(pdf: Uint8Array, manifestPages: number): Promise<string[]> {
+  const count = (await PDFDocument.load(pdf)).getPageCount();
+  if (count === manifestPages) return [];
+  return [`the PDF has ${count} page${count === 1 ? "" : "s"}; the layout manifest says ${manifestPages}`];
+}
+
 /** Decodes every 150 dpi page image and compares it with the manifest's QR payload for that page. */
 export async function qrProblems(pngs: Uint8Array[], exam: RenderedExam): Promise<string[]> {
   const pages = exam.layout_manifest.pages;
