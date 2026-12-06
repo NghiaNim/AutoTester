@@ -1,5 +1,6 @@
-import { access } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import path from "node:path";
+import { MANIFEST_FILE, SubmissionManifestSchema } from "../lib/submissions";
 import { Blocked, EvalContext, EvalDef } from "../lib/types";
 
 /**
@@ -18,9 +19,19 @@ async function needExamSet(ctx: EvalContext): Promise<void> {
   await ctx.examSet();
 }
 
-async function needSubmissions(ctx: EvalContext): Promise<void> {
-  if (!(await exists(path.join(ctx.root, "fixtures", "submissions", "manifest.json")))) {
-    throw new Blocked("fixtures_missing", "filled-in submission fixtures are not built yet (M4)");
+/** The filled-in submissions and every page image their manifest names; `npm run fixtures:submissions` builds them. */
+export async function needSubmissions(ctx: EvalContext): Promise<void> {
+  const manifestFile = path.join(ctx.root, MANIFEST_FILE);
+  if (!(await exists(manifestFile))) {
+    throw new Blocked("fixtures_missing", `filled-in submission fixtures are not built yet (${MANIFEST_FILE}); run npm run fixtures:submissions`);
+  }
+  const parsed = SubmissionManifestSchema.safeParse(JSON.parse(await readFile(manifestFile, "utf8")));
+  if (!parsed.success) throw new Blocked("fixtures_missing", `${MANIFEST_FILE} does not parse; run npm run fixtures:submissions`);
+  const images = parsed.data.attempts.flatMap((a) => [...a.version_files.scan, ...a.version_files.photo]);
+  const missing: string[] = [];
+  for (const file of images) if (!(await exists(path.join(ctx.root, file)))) missing.push(file);
+  if (missing.length > 0) {
+    throw new Blocked("fixtures_missing", `${missing.length} of ${images.length} submission page images are not built (first: ${missing[0]}); run npm run fixtures:submissions`);
   }
 }
 
@@ -35,17 +46,6 @@ function pending(def: Omit<EvalDef, "run">, prerequisite: (ctx: EvalContext) => 
 }
 
 export const pendingGates: EvalDef[] = [
-  pending(
-    {
-      id: "E8",
-      title: "Reading",
-      kind: "gate",
-      milestone: "M4",
-      measure: "Page identification; missing, duplicate and foreign page detection; selected-option accuracy; changed answers; blank handling; short-answer transcription meaning.",
-      bar: "Page ID 100% on scans and at least 98% on photos. Detection 100%. Options at least 99% on scans and 97% on photos. Changed answers at least 90%. No blank earns points; at most 1% of real answers read as blank. Transcription at least 95%.",
-    },
-    needSubmissions,
-  ),
   pending(
     {
       id: "E9",

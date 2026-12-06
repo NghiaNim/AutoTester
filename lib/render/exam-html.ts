@@ -20,7 +20,19 @@ export function bodyHeight(paper: PaperSize): number {
 }
 
 export type Layout = StyleProfile["layout"];
-export type Marks = Record<number, { option?: string; text?: string }>;
+export type Marks = Record<
+  number,
+  {
+    /** The option circled. */
+    option?: string;
+    /** An option circled first, then struck through: a changed answer. */
+    crossed?: string;
+    /** Handwriting in the answer area (the first row when the question has parts). */
+    text?: string;
+    /** Handwriting per part label, each written in that part's own row. */
+    parts?: Record<string, string>;
+  }
+>;
 export type ExamHtmlOptions = {
   /** Block indices per page. Without it the blocks are laid out in one column for measuring. */
   pages?: number[][];
@@ -28,6 +40,8 @@ export type ExamHtmlOptions = {
   qr?: string[];
   /** Simulated pen marks: a circled option and/or handwriting in the answer area. */
   marks?: Marks;
+  /** The font family the handwriting is written in; without it, the default list in `styles`. */
+  handwritingFont?: string;
 };
 
 /** One unit of pagination: a section header (kept with the question after it) or a question. */
@@ -114,13 +128,19 @@ function circleMark(seed: number): string {
   return `<svg class="mark-circle" viewBox="0 0 40 32" style="transform: rotate(${tilt}deg)" aria-hidden="true"><path d="M21 3 C 33 3, 38 10, 37 17 C 36 26, 26 30, 18 29 C 8 28, 2 22, 3 14 C 4 7, 12 2, 24 4" fill="none" stroke="#1b2f8a" stroke-width="2.2" stroke-linecap="round"/></svg>`;
 }
 
+/** A circled option struck through with two strokes: the student's first choice, abandoned. */
+function crossedMark(seed: number): string {
+  const tilt = ((seed * 53) % 9) - 4;
+  return `<svg class="mark-crossed" viewBox="0 0 40 32" style="transform: rotate(${tilt}deg)" aria-hidden="true"><path d="M20 3 C 32 2, 38 9, 37 16 C 36 25, 27 30, 19 29 C 9 28, 3 23, 3 15 C 4 8, 11 3, 23 4" fill="none" stroke="#1b2f8a" stroke-width="2.2" stroke-linecap="round"/><path d="M2 29 L38 3 M3 4 L37 29" fill="none" stroke="#1b2f8a" stroke-width="2.6" stroke-linecap="round"/></svg>`;
+}
+
 const handwriting = (text: string) => `<div class="handwriting">${escapeHtml(text)}</div>`;
 
 function answerArea(q: ExamQuestion, mark: Marks[number] | undefined): string {
   const attrs = `class="answer-area __KIND__" data-q="${q.number}" data-part=""`;
   if (q.options) {
     const options = q.options
-      .map((o) => `<div class="option"><span class="opt-label">${escapeHtml(o.label)}.${mark?.option === o.label ? circleMark(q.number) : ""}</span><span class="opt-text">${renderMarkdown(o.text_md, true)}</span></div>`)
+      .map((o) => `<div class="option"><span class="opt-label">${escapeHtml(o.label)}.${mark?.crossed === o.label ? crossedMark(q.number) : ""}${mark?.option === o.label ? circleMark(q.number) : ""}</span><span class="opt-text">${renderMarkdown(o.text_md, true)}</span></div>`)
       .join("");
     return `<div ${attrs.replace("__KIND__", "options")}>${options}${mark?.text ? handwriting(mark.text) : ""}</div>`;
   }
@@ -148,7 +168,7 @@ function answerArea(q: ExamQuestion, mark: Marks[number] | undefined): string {
         (p, i) =>
           `<div ${partRowAttr(p.label)} style="height:${rowHeight}px${rowStyle}"><span class="part-label">${escapeHtml(p.label)}</span>${
             kind === "lines" ? '<div class="rule-line"></div>'.repeat(rowLines) : ""
-          }${i === 0 ? written : ""}</div>`,
+          }${i === 0 ? written : ""}${mark?.parts?.[p.label] ? handwriting(mark.parts[p.label]) : ""}</div>`,
       )
       .join("");
     const areaStyle = kind === "blank" ? ' style="height:auto;width:auto;border-bottom:none"' : "";
@@ -244,14 +264,15 @@ body { font-family: "Times New Roman", Times, serif; font-size: 15px; line-heigh
 .answer-area { position: relative; min-height: 24px; }
 .answer-area.options .option { display: flex; gap: 8px; padding: 2px 0; }
 .opt-label { position: relative; display: inline-block; min-width: 22px; }
-.mark-circle { position: absolute; left: -10px; top: -5px; width: 38px; height: 31px; overflow: visible; }
+.mark-circle, .mark-crossed { position: absolute; left: -10px; top: -5px; width: 38px; height: 31px; overflow: visible; }
 .matching { display: flex; gap: 40px; margin: 4px 0 6px; }
 .answer-area.lines { margin-top: 6px; }
 .rule-line { height: ${LINE_HEIGHT}px; box-sizing: border-box; border-bottom: 1px solid #888; }
 .answer-area.lines .handwriting { position: absolute; top: 0; left: 0; }
 .answer-area.box { margin-top: 6px; border: 1px solid #333; box-sizing: border-box; }
 .answer-area.blank { margin-top: 6px; height: 36px; width: 60%; border-bottom: 1px solid #333; }
-.handwriting { font-family: "Bradley Hand", "Noteworthy", "Marker Felt", "Comic Sans MS", cursive; font-size: 20px; line-height: ${LINE_HEIGHT}px; color: #1b2f8a; padding-left: 8px; }
+.handwriting { font-family: "Bradley Hand", "Noteworthy", "Marker Felt", "Comic Sans MS", cursive; font-size: 20px; line-height: ${LINE_HEIGHT}px; color: #1b2f8a; padding-left: 8px; white-space: pre-line; }
+.part-row .handwriting { padding-left: 40px; }
 .answer-area.options .handwriting { padding-left: 30px; }
 `;
 }
@@ -263,6 +284,7 @@ body { font-family: "Times New Roman", Times, serif; font-size: 15px; line-heigh
 export function examHtml(exam: Exam, layout: Layout, opts: ExamHtmlOptions): string {
   const blocks = examBlocks(exam);
   const marks = opts.marks ?? {};
+  const font = opts.handwritingFont ? `\n.handwriting { font-family: "${opts.handwritingFont.replace(/["\\<>;{}]/g, "")}", cursive; }` : "";
   const render = (index: number) => blockHtml(blocks[index]!, index, exam, layout, marks);
   let body: string;
   if (!opts.pages) {
@@ -276,5 +298,5 @@ export function examHtml(exam: Exam, layout: Layout, opts: ExamHtmlOptions): str
       )
       .join("");
   }
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; font-src file: data:; img-src data:"><title>${escapeHtml(exam.title)}</title><link rel="stylesheet" href="${katexCss}"><style>${styles(layout.paper_size)}</style></head><body>${body}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' file:; font-src file: data:; img-src data:"><title>${escapeHtml(exam.title)}</title><link rel="stylesheet" href="${katexCss}"><style>${styles(layout.paper_size)}${font}</style></head><body>${body}</body></html>`;
 }

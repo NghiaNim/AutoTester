@@ -413,7 +413,7 @@ export async function grade(courseDir: string, n: number, uploads: string[], io:
   } else {
     const photos = await loadPhotos(uploads);
     if (photos.error !== null) return photos;
-    const read = await step(io, "read photos", () => readSubmissionWithPages(mock.data, photos.data, io.deps));
+    const read = await step(io, "read photos", () => readSubmissionWithPages(mock.data, photos.data, io.deps, style.data.layout));
     if (read.error !== null) return read;
     readings = read.data.readings;
     pages = read.data.pages;

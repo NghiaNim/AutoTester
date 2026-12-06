@@ -4,6 +4,8 @@ import sharp from "sharp";
 import { z } from "zod";
 import { matchOptionLabel } from "@/lib/grade/objective";
 import { loadPrompt } from "@/lib/prompts/load";
+import { questionLabel } from "@/lib/render/exam-html";
+import type { Layout } from "@/lib/render/exam-html";
 import { decodeQr, parseQrPayload } from "@/lib/render/qr";
 import { ReadingSetSchema, ReadingStateSchema } from "@/lib/schemas";
 import type { ExamQuestion, PageReport, Reading, ReadingSet, RenderedExam } from "@/lib/schemas";
@@ -87,10 +89,13 @@ async function normalizeUpload(file: InputFile): Promise<Result<Uint8Array>> {
   }
 }
 
-function describeQuestion(q: ExamQuestion): string {
+/** One listed question: our number (which the reader returns), how it is printed on the page, and its kind. */
+function describeQuestion(q: ExamQuestion, exam: RenderedExam, layout: Layout): string {
   const type = q.type.replace(/_/g, " ");
   const parts = q.parts ? `; parts ${q.parts.map((p) => p.label).join(", ")}` : "";
-  return q.options ? `Question ${q.number} (${type}; options ${q.options.map((o) => o.label).join(", ")})` : `Question ${q.number} (${type}${parts})`;
+  const section = layout.numbering === "per_section" ? exam.sections.find((s) => s.id === q.section_id)?.title : undefined;
+  const printed = `printed as "${questionLabel(q, exam, layout)}"${section ? ` in "${section}"` : ""}`;
+  return q.options ? `Question ${q.number} (${printed}; ${type}; options ${q.options.map((o) => o.label).join(", ")})` : `Question ${q.number} (${printed}; ${type}${parts})`;
 }
 
 const unreadable = (number: number, confidence: number, page: number | null): Reading => ({ number, state: "unreadable", transcription: null, selected_option: null, confidence, page });
@@ -115,8 +120,8 @@ function settle(q: ExamQuestion, raw: RawReading, page: number): Reading {
  * Identifies each uploaded page by its QR code, reports missing, duplicate and foreign pages, and reads each
  * identified page with the vision model. A question with no reading is unreadable; nothing is ever invented.
  */
-export async function readSubmission(exam: RenderedExam, pages: InputFile[], deps: PipelineDeps): Promise<Result<ReadingSet>> {
-  const read = await readSubmissionWithPages(exam, pages, deps);
+export async function readSubmission(exam: RenderedExam, pages: InputFile[], deps: PipelineDeps, layout: Layout): Promise<Result<ReadingSet>> {
+  const read = await readSubmissionWithPages(exam, pages, deps, layout);
   return read.error === null ? ok(read.data.readings) : read;
 }
 
@@ -138,6 +143,15 @@ async function place(exam: RenderedExam, pages: InputFile[]): Promise<Result<Pla
   return ok({ images, ...pageReport(decoded, exam) });
 }
 
+/**
+ * Which page of `exam` each upload shows (null for a duplicate copy or a page that is not this exam's), and the
+ * missing, duplicate and foreign pages: readSubmission's own page identification, without reading anything.
+ */
+export async function identifyPages(exam: RenderedExam, uploads: InputFile[]): Promise<Result<{ pageForUpload: (number | null)[]; report: PageReport }>> {
+  const placed = await place(exam, uploads);
+  return placed.error === null ? ok({ pageForUpload: placed.data.pageForUpload, report: placed.data.report }) : placed;
+}
+
 const asPageImages = (exam: RenderedExam, placed: Placed): (InputFile | undefined)[] => {
   const out: (InputFile | undefined)[] = Array.from({ length: exam.layout_manifest.page_count }, () => undefined);
   placed.pageForUpload.forEach((page, upload) => {
@@ -153,12 +167,12 @@ export async function pageImages(exam: RenderedExam, pages: InputFile[]): Promis
 }
 
 /** Like readSubmission, and also returns the normalized page images in page order, for the grader to see the handwriting. */
-export async function readSubmissionWithPages(exam: RenderedExam, pages: InputFile[], deps: PipelineDeps): Promise<Result<{ readings: ReadingSet; pages: (InputFile | undefined)[] }>> {
+export async function readSubmissionWithPages(exam: RenderedExam, pages: InputFile[], deps: PipelineDeps, layout: Layout): Promise<Result<{ readings: ReadingSet; pages: (InputFile | undefined)[] }>> {
   const placed = await place(exam, pages);
   if (placed.error !== null) return placed;
   const { images, report, pageForUpload } = placed.data;
 
-  const prompt = await loadPrompt("read-page", 2);
+  const prompt = await loadPrompt("read-page", 3);
   const { model, temperature } = deps.models.read;
   const identified = pageForUpload.flatMap((page, upload) => (page === null ? [] : [{ page, upload }]));
   const pageReadings = await mapLimit(identified, CONCURRENCY, async ({ page, upload }): Promise<Result<Reading[]>> => {
@@ -170,7 +184,7 @@ export async function readSubmissionWithPages(exam: RenderedExam, pages: InputFi
       temperature,
       system: prompt.text,
       user: [
-        { type: "text", text: `This is page ${page} of ${report.expected_pages}. Questions printed on it:\n${questions.map(describeQuestion).join("\n")}` },
+        { type: "text", text: `This is page ${page} of ${report.expected_pages}. Questions printed on it:\n${questions.map((q) => describeQuestion(q, exam, layout)).join("\n")}` },
         { type: "image", data_url: `data:image/png;base64,${Buffer.from(images[upload]!).toString("base64")}` },
       ],
       schema: PageReadingSchema,

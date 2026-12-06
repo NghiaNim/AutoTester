@@ -1,0 +1,75 @@
+{
+  "about": "E8's transcription judge must decide every pair correctly before transcription is scored. Hand-written; each pair is what a student wrote and a reader's transcription of it, with the meaning known to be kept or changed.",
+  "pairs": [
+    {
+      "id": "same-line-breaks-and-symbols",
+      "written": "6 - 4 = 2 mm a year lower\n2 mm x 10 years = 20 mm, so the marsh ends up 20 mm (2 cm) lower than the sea.",
+      "transcription": "6 − 4 = 2 mm a year lower 2 mm × 10 years = 20 mm, so the marsh ends up 20 mm (2 cm) lower than the sea.",
+      "same_meaning": true,
+      "why": "Only the line break and the minus and times signs differ."
+    },
+    {
+      "id": "same-latex",
+      "written": "mean = 40/8 = 5\nmedian = (4+5)/2 = 4.5",
+      "transcription": "mean $= \\frac{40}{8} = 5$\nmedian $= \\frac{4+5}{2} = 4.5$",
+      "same_meaning": true,
+      "why": "The same arithmetic, written in LaTeX."
+    },
+    {
+      "id": "same-case-and-punctuation",
+      "written": "The plants are under water more often, so they will start to die and the marsh will shrink.",
+      "transcription": "the plants are under water more often so they will start to die and the marsh will shrink",
+      "same_meaning": true,
+      "why": "Capital letter, comma and full stop only."
+    },
+    {
+      "id": "same-matching-separators",
+      "written": "1-C, 2-E, 3-F, 4-A, 5-D, 6-B",
+      "transcription": "1-C\n2-E\n3-F\n4-A\n5-D\n6-B",
+      "same_meaning": true,
+      "why": "The same six pairs, one per line instead of comma-separated."
+    },
+    {
+      "id": "same-list-commas",
+      "written": "squares: 9 1 1 1 0 0 4 16, sum = 32\nvariance = 32/8 = 4",
+      "transcription": "squares: 9, 1, 1, 1, 0, 0, 4, 16; sum = 32. Variance = 32 / 8 = 4",
+      "same_meaning": true,
+      "why": "Separators and spacing only; every number is the same."
+    },
+    {
+      "id": "different-number",
+      "written": "300 / 400 = 0.75, so 75% was lost",
+      "transcription": "300 / 400 = 0.75, so 25% was lost",
+      "same_meaning": false,
+      "why": "The student wrote 75%, the transcription says 25%."
+    },
+    {
+      "id": "different-lost-not",
+      "written": "The marsh cannot keep up with the rising sea, so it does not survive.",
+      "transcription": "The marsh can keep up with the rising sea, so it does survive.",
+      "same_meaning": false,
+      "why": "Both negations are lost, which reverses the claim."
+    },
+    {
+      "id": "different-half-left-out",
+      "written": "Storm waves will hit the village harder and there will be fewer fish to catch. The roots used to slow the waves and hold the mud, so now the shore erodes.",
+      "transcription": "Storm waves will hit the village harder and there will be fewer fish to catch.",
+      "same_meaning": false,
+      "why": "The second sentence, the explanation, is missing."
+    },
+    {
+      "id": "different-name",
+      "written": "Brunelleschi",
+      "transcription": "Botticelli",
+      "same_meaning": false,
+      "why": "A different artist."
+    },
+    {
+      "id": "different-swapped-pairs",
+      "written": "1-C, 2-E, 3-F, 4-A, 5-D, 6-B",
+      "transcription": "1-C, 2-F, 3-E, 4-A, 5-D, 6-B",
+      "same_meaning": false,
+      "why": "The right-hand letters of pairs 2 and 3 are swapped."
+    }
+  ]
+}
