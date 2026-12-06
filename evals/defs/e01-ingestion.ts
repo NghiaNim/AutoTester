@@ -67,6 +67,8 @@ export const e01: EvalDef = {
       if (source.kind === "url") routes.set(`/bad/${source.id}`, { status: source.status, body: source.body, contentType: source.content_type });
     }
     const server = await startFixtureServer(routes);
+    // Records the fixed fixture URL; only the fetch goes to this run's random port.
+    const deps = { ...ctx.deps, fetchImpl: server.fetch };
 
     const failures: string[] = [];
     const found: Record<InputType, number> = { deck: 0, web: 0, pdf_deck: 0, scanned_pdf: 0 };
@@ -87,7 +89,7 @@ export const e01: EvalDef = {
         for (const type of types) {
           const inputs = await inputsFor(type);
           if (inputs === null) continue;
-          const text = textOf(need(await ingestMaterials(inputs, ctx.deps), "ingestMaterials"));
+          const text = textOf(need(await ingestMaterials(inputs, deps), "ingestMaterials"));
           for (const fact of pack.plantedFacts) {
             total[type] += 1;
             if (factSurvives(fact, text)) found[type] += 1;
@@ -111,7 +113,7 @@ export const e01: EvalDef = {
             : source.kind === "url"
               ? { kind: "url", url: server.url(`/bad/${source.id}`) }
               : { kind: "topic_list", text: source.text };
-        const result = await ingestMaterials([input], ctx.deps);
+        const result = await ingestMaterials([input], deps);
         if (result.error !== null && result.status === NOT_IMPLEMENTED_STATUS) {
           throw new Blocked("stage_not_implemented", result.error);
         }

@@ -3,6 +3,7 @@ import type { AnswerKey, CorrectAnswer, ExamQuestion, MaterialSet, StyleProfile 
 import type { PipelineDeps } from "@/lib/pipeline";
 import { NEAR_DUPLICATE, similarity } from "@/lib/pipeline/similarity";
 import { loadPrompt } from "@/lib/prompts/load";
+import { tagged } from "./tagged";
 import { need } from "./types";
 
 /** What E5 reads from an exam-set entry (an `ExamSetEntry` fits). */
@@ -64,7 +65,7 @@ function keyedAnswer(entry: GroundingEntry, q: ExamQuestion): string {
 }
 
 function chunkText(chunks: { id: string; text: string }[]): string {
-  return chunks.map((c) => `[${c.id}]\n${c.text}`).join("\n\n");
+  return chunks.map((c) => tagged("chunk", c.text, { id: c.id })).join("\n\n");
 }
 
 function citedChunks(entry: GroundingEntry, q: ExamQuestion) {
@@ -73,8 +74,8 @@ function citedChunks(entry: GroundingEntry, q: ExamQuestion) {
 }
 
 async function judge(entry: GroundingEntry, q: ExamQuestion, chunks: { id: string; text: string }[], deps: PipelineDeps, where: string) {
-  const prompt = await loadPrompt("judge-grounding", 1);
-  const text = `Source chunks:\n${chunkText(chunks)}\n\nQuestion:\n${questionText(q)}\n\nKeyed answer:\n${keyedAnswer(entry, q)}`;
+  const prompt = await loadPrompt("judge-grounding", 2);
+  const text = `Source chunks:\n${chunkText(chunks)}\n\nQuestion:\n${tagged("question", questionText(q))}\n\nKeyed answer:\n${tagged("keyed_answer", keyedAnswer(entry, q))}`;
   const result = await deps.llm.structured({
     role: "judge",
     model: deps.models.judge.model,
@@ -113,10 +114,10 @@ export async function groundingVerdicts(entries: GroundingEntry[], deps: Pipelin
 }
 
 async function classify(entry: GroundingEntry, q: ExamQuestion, deps: PipelineDeps) {
-  const prompt = await loadPrompt("classify-topic", 1);
+  const prompt = await loadPrompt("classify-topic", 2);
   const topics = entry.pack.topics.map((t) => `- ${t.id}: ${t.name}`).join("\n");
   const text =
-    `Topics:\n${topics}\n\nMaterials subject: ${entry.pack.manifest.materials.subject}\nSamples subject: ${entry.pack.manifest.sample_subject}\n\nQuestion:\n${questionText(q)}`;
+    `Topics:\n${topics}\n\nMaterials subject: ${entry.pack.manifest.materials.subject}\nSamples subject: ${entry.pack.manifest.sample_subject}\n\nQuestion:\n${tagged("question", questionText(q))}`;
   const result = await deps.llm.structured({
     role: "judge",
     model: deps.models.judge.model,
@@ -207,6 +208,8 @@ export async function judgeCheck(entries: GroundingEntry[], deps: PipelineDeps):
   const picked = Array.from({ length: Math.min(JUDGE_CHECK_SIZE, candidates.length) }, (_, i) => candidates[Math.floor(i * step)]!);
 
   const result: JudgeCheck = { own: { supported: 0, total: 0 }, foreign: { unsupported: 0, total: 0 }, failures: [] };
+  // Each pick of a pack is shown the next question of another pack, so the foreign side is not one question's chunks every time.
+  const othersSeen = new Map<string, number>();
   for (const { entry, q } of picked) {
     const where = `${label(entry)} question ${q.number}`;
     const own = await judge(entry, q, citedChunks(entry, q), deps, `judge check, own chunks, ${where}`);
@@ -214,7 +217,11 @@ export async function judgeCheck(entries: GroundingEntry[], deps: PipelineDeps):
     if (own.supported) result.own.supported += 1;
     else result.failures.push(`judge check: ${where} with its own chunks was judged unsupported (${own.reason})`);
 
-    const other = candidates.find((c) => c.entry.pack.manifest.id !== entry.pack.manifest.id);
+    const packId = entry.pack.manifest.id;
+    const others = candidates.filter((c) => c.entry.pack.manifest.id !== packId);
+    const turn = othersSeen.get(packId) ?? 0;
+    othersSeen.set(packId, turn + 1);
+    const other = others.length > 0 ? others[turn % others.length] : undefined;
     let foreign: { id: string; text: string }[];
     if (other) foreign = citedChunks(other.entry, other.q);
     else {

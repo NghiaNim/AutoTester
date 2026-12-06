@@ -1,3 +1,4 @@
+import { skippedNotes } from "../lib/exam-set";
 import { JUDGE_CHECK_SIZE, longestIsCorrectShare, optionFlags, optionJudgeCheck, positionShares, solveAll } from "../lib/key-checks";
 import { EvalDef, Measure, atLeast, atMost, every } from "../lib/types";
 
@@ -13,8 +14,9 @@ export const e06: EvalDef = {
   bar: "Agreement at least 98%. Flags at most 2%. In tests with 20 or more four-option questions, no position holds over 40% of keys, and the longest option is correct under 40% of the time.",
 
   async run(ctx) {
-    const entries = await ctx.examSet();
-    const failures: string[] = [];
+    const set = await ctx.examSet();
+    const entries = set.entries;
+    const failures: string[] = skippedNotes(set);
 
     // The option judge must pass its own check before the flag rate means anything.
     const check = await optionJudgeCheck(entries, ctx.deps);

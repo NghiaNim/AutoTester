@@ -2,8 +2,9 @@ import { z } from "zod";
 import type { PipelineDeps } from "@/lib/pipeline";
 import { writeExam } from "@/lib/pipeline";
 import { loadPrompt } from "@/lib/prompts/load";
+import { tagged } from "../lib/tagged";
 import type { Exam, StyleProfile } from "@/lib/schemas";
-import type { ExamSetEntry } from "../lib/exam-set";
+import { ExamSetEntry, skippedNotes } from "../lib/exam-set";
 import { gradeAll, isFlagged, loadScanPages } from "../lib/grading-score";
 import type { Graded } from "../lib/grading-score";
 import { readAttempts } from "../lib/reading-score";
@@ -103,7 +104,7 @@ const PreferenceSchema = z.object({ preferred: z.enum(["A", "B"]), reason: z.str
 
 /** The judge sees the pair in both orders, so a judge that always favours one position prefers neither version. */
 export async function judgePreference(full: string, ablation: string, deps: PipelineDeps): Promise<PreferenceVerdict[]> {
-  const prompt = await loadPrompt("judge-preference", 1);
+  const prompt = await loadPrompt("judge-preference", 2);
   const verdicts: PreferenceVerdict[] = [];
   for (const fullFirst of [true, false]) {
     const [a, b] = fullFirst ? [full, ablation] : [ablation, full];
@@ -112,7 +113,7 @@ export async function judgePreference(full: string, ablation: string, deps: Pipe
       model: deps.models.judge.model,
       temperature: deps.models.judge.temperature,
       system: prompt.text,
-      user: [{ type: "text", text: `Test A:\n${a}\n\n=====\n\nTest B:\n${b}` }],
+      user: [{ type: "text", text: `${tagged("test", a, { label: "A" })}\n\n${tagged("test", b, { label: "B" })}` }],
       schema: PreferenceSchema,
       schema_name: "preference_verdict",
       prompt_version: prompt.version,
@@ -168,26 +169,27 @@ const reportedDef = (id: string, title: string, measure: string, run: EvalDef["r
 
 export const reported: EvalDef[] = [
   reportedDef("R1", "Time to generate and grade", "Time to generate and time to grade a 40-question test. Flag anything over five minutes.", async (ctx) => {
-    const entries = await ctx.examSet();
+    const set = await ctx.examSet();
+    const entries = set.entries;
     const grade = await gradeRun(ctx);
     return { measures: generateGradeTimeMeasures(generateTimes(entries), gradeTimes(grade), {
       generate: { calls: sum(entries.map((e) => e.calls)), cached: sum(entries.map((e) => e.cached_calls)) },
       grade: { calls: grade.calls, cached: grade.cached_calls },
-    }), failures: [] };
+    }), failures: skippedNotes(set) };
   }),
   reportedDef("R2", "Spend per cycle", "Spend per generate-and-grade cycle.", async (ctx) => {
-    const entries = await ctx.examSet();
+    const set = await ctx.examSet();
     const grade = await gradeRun(ctx);
     return { measures: [
         spendMeasure(
-          entries.map((e) => ({ usd: e.spend_usd, calls: e.calls, cached: e.cached_calls })),
+          set.entries.map((e) => ({ usd: e.spend_usd, calls: e.calls, cached: e.cached_calls })),
           { usd: grade.spend_usd, calls: grade.calls, cached: grade.cached_calls, papers: grade.graded.length },
         ),
-      ], failures: [] };
+      ], failures: skippedNotes(set) };
   }),
   reportedDef("R3", "Regeneration share", "Share of questions regenerated during verification.", async (ctx) => {
-    const entries = await ctx.examSet();
-    return { measures: [regenerationMeasure(entries.map((e) => ({ regenerated: e.regenerated_questions, questions: e.exam.questions.length })))], failures: [] };
+    const set = await ctx.examSet();
+    return { measures: [regenerationMeasure(set.entries.map((e) => ({ regenerated: e.regenerated_questions, questions: e.exam.questions.length })))], failures: skippedNotes(set) };
   }),
   reportedDef("R4", "Review-flag rate", "Share of readings sent to review.", async (ctx) => {
     await needSubmissions(ctx);
@@ -198,12 +200,13 @@ export const reported: EvalDef[] = [
   }),
   reportedDef("R5", "Exemplar ablation", "How often a judge prefers the full pipeline over the same blueprint written without style exemplars.", async (ctx) => {
     // Each pack and form's first generation: the test written with no earlier version to avoid, so the only difference is the exemplars.
-    const entries = (await ctx.examSet()).filter((e) => e.generation === 1);
+    const set = await ctx.examSet();
+    const entries = set.entries.filter((e) => e.generation === 1);
     const pairs: PreferenceVerdict[][] = [];
     for (const entry of entries) {
       const written = need(await writeExam(entry.blueprint, { style: withoutExemplars(entry.style), materials: entry.materials, avoid: [] }, ctx.deps), "writeExam without exemplars");
       pairs.push(await judgePreference(examPlainText(entry.exam), examPlainText(written.exam), ctx.deps));
     }
-    return { measures: [preferenceMeasure(pairs.flat()), consistencyMeasure(pairs)], failures: [] };
+    return { measures: [preferenceMeasure(pairs.flat()), consistencyMeasure(pairs)], failures: skippedNotes({ entries, failed: set.failed.filter((f) => f.generation === 1) }) };
   }),
 ];

@@ -89,13 +89,13 @@ async function normalizeUpload(file: InputFile): Promise<Result<Uint8Array>> {
   }
 }
 
-/** One listed question: our number (which the reader returns), how it is printed on the page, and its kind. */
+/** One listed question: its number (which the reader returns), how it is printed on the page, and its kind. */
 function describeQuestion(q: ExamQuestion, exam: RenderedExam, layout: Layout): string {
   const type = q.type.replace(/_/g, " ");
   const parts = q.parts ? `; parts ${q.parts.map((p) => p.label).join(", ")}` : "";
   const section = layout.numbering === "per_section" ? exam.sections.find((s) => s.id === q.section_id)?.title : undefined;
   const printed = `printed as "${questionLabel(q, exam, layout)}"${section ? ` in "${section}"` : ""}`;
-  return q.options ? `Question ${q.number} (${printed}; ${type}; options ${q.options.map((o) => o.label).join(", ")})` : `Question ${q.number} (${printed}; ${type}${parts})`;
+  return q.options ? `number ${q.number} (${printed}; ${type}; options ${q.options.map((o) => o.label).join(", ")})` : `number ${q.number} (${printed}; ${type}${parts})`;
 }
 
 const unreadable = (number: number, confidence: number, page: number | null): Reading => ({ number, state: "unreadable", transcription: null, selected_option: null, confidence, page });
@@ -172,7 +172,7 @@ export async function readSubmissionWithPages(exam: RenderedExam, pages: InputFi
   if (placed.error !== null) return placed;
   const { images, report, pageForUpload } = placed.data;
 
-  const prompt = await loadPrompt("read-page", 3);
+  const prompt = await loadPrompt("read-page", 4);
   const { model, temperature } = deps.models.read;
   const identified = pageForUpload.flatMap((page, upload) => (page === null ? [] : [{ page, upload }]));
   const pageReadings = await mapLimit(identified, CONCURRENCY, async ({ page, upload }): Promise<Result<Reading[]>> => {

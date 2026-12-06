@@ -6,7 +6,7 @@ import { examHtml, pagesFromManifest } from "@/lib/render/exam-html";
 import { qrSvg } from "@/lib/render/qr";
 import { AnswerKeySchema } from "@/lib/schemas";
 import type { AnswerKey, RenderedExam } from "@/lib/schemas";
-import { keyLeaks, layoutProblems, leftoverMarkup, pageSizeProblems, qrProblems } from "../evals/lib/print-checks";
+import { keyLeaks, layoutProblems, leftoverMarkup, pageCountProblems, pageSizeProblems, qrProblems } from "../evals/lib/print-checks";
 import { LETTER_LAYOUT, mcExam } from "./helpers/sample-exam";
 
 async function pdfOf(sizes: [number, number][]): Promise<Uint8Array> {
@@ -38,6 +38,14 @@ describe("page size", () => {
     const problems = await pageSizeProblems(await pdfOf([[612, 792], [500, 500]]), "letter");
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain("page 2");
+  });
+});
+
+describe("page count", () => {
+  it("the PDF must have as many pages as the layout manifest says", async () => {
+    expect(await pageCountProblems(await pdfOf([[612, 792], [612, 792]]), 2)).toEqual([]);
+    expect(await pageCountProblems(await pdfOf([[612, 792], [612, 792], [612, 792]]), 2)).toEqual(["the PDF has 3 pages; the layout manifest says 2"]);
+    expect(await pageCountProblems(await pdfOf([[612, 792]]), 2)).toEqual(["the PDF has 1 page; the layout manifest says 2"]);
   });
 });
 

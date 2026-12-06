@@ -151,7 +151,7 @@ describe("solveAll and optionFlags", () => {
     (open.q as { options: null }).options = null;
     open.k.answer = { kind: "open" } as never;
     const llm = fakeLlm({});
-    const outcome = await e06.run({ examSet: async () => [entry([open])], deps: fakeDeps(llm) } as never);
+    const outcome = await e06.run({ examSet: async () => ({ entries: [entry([open])], failed: [] }), deps: fakeDeps(llm) } as never);
     expect(outcome.measures.find((m) => m.name.includes("agreement"))!.pass).toBe(false);
     expect(outcome.measures.find((m) => m.name.includes("judge check"))!.pass).toBe(false);
     expect(outcome.measures.every((m) => m.pass)).toBe(false);
@@ -189,7 +189,7 @@ describe("solveAll and optionFlags", () => {
       solved_question: { answer: "B", other_defensible: [], reasoning: "r" },
       option_defensibility: (request) => ({ defensible: llm.textOf(request).includes("ALTERED") ? ["A", "B"] : ["A", "B"] }),
     });
-    const outcome = await e06.run({ examSet: async () => entries, deps: fakeDeps(llm) } as never);
+    const outcome = await e06.run({ examSet: async () => ({ entries, failed: [] }), deps: fakeDeps(llm) } as never);
     const by = (s: string) => outcome.measures.find((m) => m.name.includes(s));
     // the judge flags everything, so it fails its own check (unaltered questions must not be flagged)
     expect(by("judge check: unaltered")!.pass).toBe(false);
@@ -208,7 +208,7 @@ describe("solveAll and optionFlags", () => {
         return { defensible: text.includes("Stem 1?") ? ["A", "B"] : ["A"] };
       },
     });
-    const outcome = await e06.run({ examSet: async () => entries, deps: fakeDeps(llm) } as never);
+    const outcome = await e06.run({ examSet: async () => ({ entries, failed: [] }), deps: fakeDeps(llm) } as never);
     const by = (s: string) => outcome.measures.find((m) => m.name.includes(s))!;
     expect(by("judge check: altered").pass).toBe(true);
     expect(by("judge check: unaltered").pass).toBe(true);

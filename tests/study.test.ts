@@ -40,7 +40,7 @@ describe.skipIf(chromePath() === null)("study, end to end and offline", () => {
     let simulated: Record<number, { option?: string; text?: string } | null> = {};
     const extra: Record<string, FakeReply> = {
       page_reading: (request) => ({
-        questions: [...textOf(request).matchAll(/Question (\d+)/g)].map((m) => {
+        questions: [...textOf(request).matchAll(/^number (\d+)/gm)].map((m) => {
           const number = Number(m[1]);
           const mark = simulated[number];
           return mark ? { number, state: "answered", selected_option: mark.option ?? null, transcription: mark.text ?? null, confidence: 0.95 } : { number, state: "blank", selected_option: null, transcription: null, confidence: 0.95 };

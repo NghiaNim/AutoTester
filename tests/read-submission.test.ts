@@ -99,7 +99,7 @@ describe("readSubmission", () => {
     const exam = renderedExam();
     const llm = fakeLlm({
       page_reading: (request) => {
-        const numbers = [...llm.textOf(request).matchAll(/Question (\d+)/g)].map((m) => Number(m[1]));
+        const numbers = [...llm.textOf(request).matchAll(/^number (\d+)/gm)].map((m) => Number(m[1]));
         return {
           questions: [
             ...numbers.map((number) =>
@@ -164,30 +164,36 @@ describe("how the reader is told the questions", () => {
     const result = await readSubmission(exam, pages, fakeDeps(llm), layout);
     expect(result.error).toBeNull();
     expect(llm.requests).toHaveLength(1);
-    return llm.textOf(llm.requests[0]!);
+    // The listing only: the system prompt's own example names a section.
+    const user = llm.requests[0]!.user[0]!;
+    return user.type === "text" ? user.text : "";
   };
 
   it("the reader is told each question's printed label and section when numbering is per section", async () => {
     // Page 2 holds global questions 3 and 4; 4 is the first question of Part B.
     const text = await listingOf({ ...LETTER_LAYOUT, numbering: "per_section" });
-    expect(text).toMatch(/Question 3 \(printed as "3\." in "Part A"/);
-    expect(text).toMatch(/Question 4 \(printed as "1\." in "Part B: Written answers"/);
+    expect(text).toMatch(/^number 3 \(printed as "3\." in "Part A"/m);
+    expect(text).toMatch(/^number 4 \(printed as "1\." in "Part B: Written answers"/m);
+    expect(text).not.toMatch(/Question \d/);
   });
 
-  it("lists continuous numbering as Question N with label N.", async () => {
+  it("lists continuous numbering as number N with label N.", async () => {
     const text = await listingOf(LETTER_LAYOUT);
-    expect(text).toMatch(/Question 4 \(printed as "4\."/);
+    expect(text).toMatch(/^number 4 \(printed as "4\."/m);
     expect(text).not.toMatch(/Part B/);
   });
 
-  it("read-page v3 is the prompt used, and it says a struck-through option is not marked", async () => {
+  it("read-page v4 is the prompt used: it asks for the listed number and says a struck-through option is not marked", async () => {
     const exam = twoSectionExam();
     const llm = fakeLlm({ page_reading: () => ({ questions: [] }) });
     await readSubmission(exam, [pngFile("p1.png", await pageWithQr(qrPayload(exam.id, 1, 3)))], fakeDeps(llm), LETTER_LAYOUT);
-    const v3 = await loadPrompt("read-page", 3);
-    expect(llm.requests[0]).toMatchObject({ prompt_version: "read-page.v3", system: v3.text });
-    expect(v3.text).toMatch(/struck[- ]through/i);
-    expect(v3.text).toMatch(/printed label/i);
+    const v4 = await loadPrompt("read-page", 4);
+    expect(llm.requests[0]).toMatchObject({ prompt_version: "read-page.v4", system: v4.text });
+    expect(v4.text).toMatch(/struck[- ]through/i);
+    expect(v4.text).toMatch(/printed label/i);
+    // The prompt and the listing name questions the same way.
+    expect(v4.text).toMatch(/listed `number`/);
+    expect(v4.text).not.toMatch(/our number|Question \d/);
   });
 });
 
@@ -245,7 +251,7 @@ describe("readSubmission with a HEIC photo", () => {
     });
     const llm = fakeLlm({
       page_reading: (request) => ({
-        questions: [...llm.textOf(request).matchAll(/Question (\d+)/g)].map((m) => ({ number: Number(m[1]), state: "answered", selected_option: "B", transcription: null, confidence: 0.9 })),
+        questions: [...llm.textOf(request).matchAll(/^number (\d+)/gm)].map((m) => ({ number: Number(m[1]), state: "answered", selected_option: "B", transcription: null, confidence: 0.9 })),
       }),
     });
     const bytes = new Uint8Array(await readFile(path.join(import.meta.dirname, "fixtures", "filled-page-1.heic")));

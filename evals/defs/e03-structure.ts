@@ -1,5 +1,6 @@
 import { styleSectionPointsSum } from "@/lib/schemas";
 import type { Exam, StyleProfile } from "@/lib/schemas";
+import { entryLabel } from "../lib/exam-set";
 import { examWordCount } from "../lib/exam-text";
 import { EvalDef, every } from "../lib/types";
 
@@ -60,8 +61,10 @@ export const e03: EvalDef = {
   bar: "Every exam: sections, order, count per type and total points exact. Page count within one page or 15% of the samples, whichever is larger. Word count within 20%.",
 
   async run(ctx) {
-    const entries = await ctx.examSet();
-    const failures: string[] = [];
+    const { entries, failed } = await ctx.examSet();
+    // A test that could not be generated fails every check.
+    const failures: string[] = failed.map((f) => `${entryLabel(f)}: not generated (${f.stage} failed: ${f.error})`);
+    const total = entries.length + failed.length;
     let structureOk = 0;
     let pagesOk = 0;
     let wordsOk = 0;
@@ -85,9 +88,9 @@ export const e03: EvalDef = {
 
     return {
       measures: [
-        every("exams with sections, order, counts and points exact", structureOk, entries.length),
-        every("exams within the page-count bar", pagesOk, entries.length),
-        every("exams within 20% of the sample word count", wordsOk, entries.length),
+        every("exams with sections, order, counts and points exact", structureOk, total),
+        every("exams within the page-count bar", pagesOk, total),
+        every("exams within 20% of the sample word count", wordsOk, total),
       ],
       failures,
     };

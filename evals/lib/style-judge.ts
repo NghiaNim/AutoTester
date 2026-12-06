@@ -4,6 +4,7 @@ import { docxParagraphs } from "@/lib/extract/office";
 import { readPdfPages } from "@/lib/extract/pdf-pages";
 import type { PipelineDeps } from "@/lib/pipeline";
 import { loadPrompt } from "@/lib/prompts/load";
+import { tagged } from "./tagged";
 import { withChrome } from "@/lib/render/chrome";
 import { examHtml, pagesFromManifest } from "@/lib/render/exam-html";
 import type { RenderedExam, StyleProfile } from "@/lib/schemas";
@@ -66,8 +67,8 @@ const printWithChrome: PrintExam = async (exam, layout) => need(await withChrome
 
 /** Scores a candidate test against two tests by the same author. The judge sees only "Test A/B/C". */
 export async function judgeStyle(candidate: string, anchors: [string, string], deps: PipelineDeps): Promise<StyleScores> {
-  const prompt = await loadPrompt("judge-style", 1);
-  const text = `Test A:\n${candidate}\n\n=====\n\nTest B:\n${anchors[0]}\n\n=====\n\nTest C:\n${anchors[1]}`;
+  const prompt = await loadPrompt("judge-style", 2);
+  const text = [tagged("test", candidate, { label: "A" }), tagged("test", anchors[0], { label: "B" }), tagged("test", anchors[1], { label: "C" })].join("\n\n");
   const result = await deps.llm.structured({
     role: "judge",
     model: deps.models.judge.model,

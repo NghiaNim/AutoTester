@@ -4,7 +4,7 @@ import path from "node:path";
 import { createDeps } from "@/lib/config/deps";
 import { providerKeyName } from "@/lib/openrouter/provider";
 import { EVALS } from "./defs";
-import { ExamSetEntry, MaterialForm, buildExamSet, filterPacks } from "./lib/exam-set";
+import { ExamSet, MaterialForm, buildExamSet, filterPacks } from "./lib/exam-set";
 import { knownPackIds, loadPacks } from "./lib/packs";
 import { RunSummary, renderScoreboard } from "./lib/scoreboard";
 import { isFiltered, parseRunArgs, writesScoreboard } from "./run-filters";
@@ -77,7 +77,7 @@ async function main(): Promise<number> {
     console.error(`pack(s) not selected: ${missing.join(", ")} (holdout packs need --holdout, owner packs need --owner, and the pack needs material for --form)`);
     return 1;
   }
-  let examSet: Promise<ExamSetEntry[]> | null = null;
+  let examSet: Promise<ExamSet> | null = null;
   const ctx: EvalContext = {
     root,
     fresh,
