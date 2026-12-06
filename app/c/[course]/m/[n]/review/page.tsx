@@ -25,7 +25,7 @@ export default async function ReviewScreen({ params }: { params: Promise<{ cours
       </Link>
       <h1 className="mt-3 text-2xl font-semibold">Check your answers</h1>
       {page.title && <p className="mt-1 opacity-75">{page.title}</p>}
-      <ReviewForm course={id} n={page.n} items={page.items} graded={page.graded} job={page.job} cap={cap.error === null ? { usd: cap.data } : { error: cap.error }} />
+      <ReviewForm course={id} n={page.n} items={page.items} stale={page.stale} graded={page.graded} job={page.job} cap={cap.error === null ? { usd: cap.data } : { error: cap.error }} />
     </main>
   );
 }

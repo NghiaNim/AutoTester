@@ -7,7 +7,7 @@ import { JobPanel, money, startedJob, useJob } from "@/components/job-panel";
 import type { Job } from "@/lib/app/jobs";
 import type { ReviewItem } from "@/lib/app/submit";
 
-type Props = { course: string; n: number; items: ReviewItem[]; graded: boolean; job: Job | null; cap: { usd: number } | { error: string } };
+type Props = { course: string; n: number; items: ReviewItem[]; stale: boolean; graded: boolean; job: Job | null; cap: { usd: number } | { error: string } };
 
 /** What the owner says a question's answer is: an option, typed text, or blank. */
 type Answer = { state: "answered" | "blank"; selected_option: string | null; transcription: string };
@@ -30,7 +30,7 @@ function readingText(item: ReviewItem): string {
 }
 
 /** Each unsure reading with its answer area from the photo, editable; "Confirm and grade" saves them as checked and grades (paid). */
-export function ReviewForm({ course, n, items, graded, job: initialJob, cap }: Props) {
+export function ReviewForm({ course, n, items, stale, graded, job: initialJob, cap }: Props) {
   const [answers, setAnswers] = useState<Record<number, Answer>>(() => Object.fromEntries(items.map((i) => [i.number, initialAnswer(i)])));
   const [job, setJob, running] = useJob(course, initialJob);
   const [starting, setStarting] = useState(false);
@@ -39,7 +39,15 @@ export function ReviewForm({ course, n, items, graded, job: initialJob, cap }: P
   const capUsd = "usd" in cap ? cap.usd : null;
   const set = (number: number, change: Partial<Answer>) => setAnswers((a) => ({ ...a, [number]: { ...a[number]!, ...change } }));
 
-  if (graded) {
+  if (stale) {
+    return (
+      <p role="alert" className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900">
+        Your photos changed since they were read — <Link className={link} href={`${base}/submit`}>read again</Link> before checking.
+      </p>
+    );
+  }
+
+  if (graded && items.length === 0) {
     return (
       <p className="mt-4">
         Graded. <Link className={link} href={`${base}/report`}>See the report</Link>.

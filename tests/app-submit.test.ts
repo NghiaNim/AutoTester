@@ -5,13 +5,14 @@ import path from "node:path";
 import QRCode from "qrcode";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stampViewer } from "@/lib/app/access";
+import { mockSummary } from "@/lib/app/courses";
 import { jobStatus } from "@/lib/app/jobs";
 import { confirmAction, fileAction, gradeAction, phoneLink, readAction, removeUploadAction, reportPage, reviewPage, submitPage, uploadAction, viewerIsLocal } from "@/lib/app/submit";
 import type { Checklist, SubmitEnv } from "@/lib/app/submit";
 import { qrPayload } from "@/lib/render/qr";
 import { MaterialSetSchema, RenderedExamSchema, StyleProfileSchema } from "@/lib/schemas";
 import { isOwnerEdited, openWorkspace, writeGenerated } from "@/lib/study/workspace";
-import { ok } from "@/lib/utils/result";
+import { err, ok } from "@/lib/utils/result";
 import { fakeDeps, fakeLlm } from "./helpers/fake-llm";
 import { FAKE_STYLE } from "./helpers/study-course";
 
@@ -79,19 +80,41 @@ const clock = { now: T0 };
 const makeIo = vi.fn(() => ok({ deps: fakeDeps(fakeLlm({})), cap_usd: 5 }));
 const env = (extra: Partial<SubmitEnv> = {}): SubmitEnv => ({ root, now: () => clock.now, makeIo, ...extra });
 
-function uploadRequest(bytes: Uint8Array, filename: string, headers: Record<string, string> = {}): Request {
+/** A multipart upload as a browser sends it: with its content-length (unless `withLength` is false). */
+async function uploadRequest(bytes: Uint8Array, filename: string, headers: Record<string, string> = {}, withLength = true): Promise<Request> {
   const form = new FormData();
   form.append("file", new Blob([new Uint8Array(bytes)], { type: "image/png" }), filename);
-  return new Request("http://localhost:3000/api/c/c1/m/1/uploads", { method: "POST", headers: { host: "localhost:3000", "x-study-upload": "1", ...headers }, body: form });
+  const draft = new Request("http://localhost:3000/x", { method: "POST", body: form });
+  const body = new Uint8Array(await draft.arrayBuffer());
+  const sized: Record<string, string> = withLength ? { "content-length": String(body.length) } : {};
+  return new Request("http://localhost:3000/api/c/c1/m/1/uploads", {
+    method: "POST",
+    headers: { host: "localhost:3000", "x-study-upload": "1", "content-type": draft.headers.get("content-type")!, ...sized, ...headers },
+    body,
+  });
 }
 
 const jsonPost = (body: unknown) =>
   new Request("http://localhost:3000/api/c/c1/m/1/x", { method: "POST", headers: { host: "localhost:3000", "content-type": "application/json" }, body: JSON.stringify(body) });
 
 async function upload(bytes: Uint8Array, filename = "IMG_0001.png", e = env()) {
-  const res = await uploadAction(uploadRequest(bytes, filename), COURSE, "1", e);
+  const res = await uploadAction(await uploadRequest(bytes, filename), COURSE, "1", e);
   const body = (await res.json()) as { upload?: { file: string; minutes_late: number | null }; checklist?: Checklist; error?: string };
   return { status: res.status, ...body };
+}
+
+type ReadingsJson = { readings: object[] };
+const readingSet = (readings: object[]) => ({ schema_version: 1, exam_id: EXAM_ID, page_report: { expected_pages: 2, missing: [], duplicate: [], foreign: [] }, readings });
+
+/** "Read my answers" with a stand-in reader that writes `readings` as readings.json, as the real one does. */
+async function readWithStub(set: ReadingsJson) {
+  const readMock = async () => {
+    await writeGenerated(openWorkspace(courseDir), "mock-1/readings.json", JSON.stringify(set));
+    return ok(null);
+  };
+  const res = await readAction(jsonPost({}), COURSE, "1", env({ study: { readMock } }));
+  expect(res.status).toBe(202);
+  return finished(((await res.json()) as { id: string }).id);
 }
 
 async function finished(id: string) {
@@ -129,13 +152,14 @@ describe("submit, review and report", () => {
     const text = await upload(new TextEncoder().encode("#!/bin/sh\necho hi\n"), "page.png");
     expect(text.status).toBe(415);
     // A cross-site form, or a post without the app's own header, is refused.
-    expect((await uploadAction(uploadRequest(photo, "p.png", { origin: "http://evil.example" }), COURSE, "1", env())).status).toBe(403);
-    expect((await uploadAction(uploadRequest(photo, "p.png", { "sec-fetch-site": "cross-site" }), COURSE, "1", env())).status).toBe(403);
-    const noHeader = new Request("http://localhost:3000/x", { method: "POST", headers: { host: "localhost:3000" }, body: (() => { const f = new FormData(); f.append("file", new Blob([new Uint8Array(photo)]), "p.png"); return f; })() });
+    expect((await uploadAction(await uploadRequest(photo, "p.png", { origin: "http://evil.example" }), COURSE, "1", env())).status).toBe(403);
+    expect((await uploadAction(await uploadRequest(photo, "p.png", { "sec-fetch-site": "cross-site" }), COURSE, "1", env())).status).toBe(403);
+    const withHeader = await uploadRequest(photo, "p.png");
+    const noHeader = new Request(withHeader.url, { method: "POST", headers: [...withHeader.headers].filter(([k]) => k !== "x-study-upload"), body: await withHeader.arrayBuffer() });
     expect((await uploadAction(noHeader, COURSE, "1", env())).status).toBe(403);
     // A mock number or course that escapes is refused.
-    expect((await uploadAction(uploadRequest(photo, "p.png"), COURSE, "../1", env())).status).toBe(404);
-    expect((await uploadAction(uploadRequest(photo, "p.png"), "..", "1", env())).status).toBe(404);
+    expect((await uploadAction(await uploadRequest(photo, "p.png"), COURSE, "../1", env())).status).toBe(404);
+    expect((await uploadAction(await uploadRequest(photo, "p.png"), "..", "1", env())).status).toBe(404);
     expect((await readdir(path.join(mockDir, "uploads"))).filter((f) => f !== "index.json")).toHaveLength(5);
   });
 
@@ -229,18 +253,11 @@ describe("submit, review and report", () => {
     clock.now = new Date(T0.getTime() + 33 * MIN);
     await upload(await pagePhoto(EXAM_ID, 2));
     const ws = openWorkspace(courseDir);
-    await writeGenerated(
-      ws,
-      "mock-1/readings.json",
-      JSON.stringify({
-        schema_version: 1,
-        exam_id: EXAM_ID,
-        page_report: { expected_pages: 2, missing: [], duplicate: [], foreign: [] },
-        readings: [
-          { number: 1, state: "unreadable", transcription: null, selected_option: null, confidence: 0.2, page: 1 },
-          { number: 2, state: "answered", transcription: "Because it halves.", selected_option: null, confidence: 0.95, page: 2 },
-        ],
-      }),
+    await readWithStub(
+      readingSet([
+        { number: 1, state: "unreadable", transcription: null, selected_option: null, confidence: 0.2, page: 1 },
+        { number: 2, state: "answered", transcription: "Because it halves.", selected_option: null, confidence: 0.95, page: 2 },
+      ]),
     );
 
     // The review lists only the unsure reading, with its answer area cropped from the photo.
@@ -283,7 +300,7 @@ describe("submit, review and report", () => {
   it("the key link is absent before grading and present after", async () => {
     await upload(await pagePhoto(EXAM_ID, 1));
     await upload(await pagePhoto(EXAM_ID, 2));
-    await writeGenerated(openWorkspace(courseDir), "mock-1/readings.json", JSON.stringify({ schema_version: 1, exam_id: EXAM_ID, page_report: { expected_pages: 2, missing: [], duplicate: [], foreign: [] }, readings: [] }));
+    await readWithStub(readingSet([]));
     // key.pdf may already be on disk (the CLI's `key` command), and still stays hidden until graded.
     await writeFile(path.join(mockDir, "key.pdf"), "%PDF-key");
     const before = await reportPage(root, COURSE, "1");
@@ -302,6 +319,64 @@ describe("submit, review and report", () => {
     const after = await reportPage(root, COURSE, "1");
     expect(after).toMatchObject({ graded: true, key: true, report: true, total: 4, max: 6 });
     expect((await fileAction(COURSE, "1", "key.pdf", env())).status).toBe(200);
+  });
+
+  it("uploads are checked at the door: size needs a content-length, PDFs and undecodable pictures are refused", async () => {
+    const photo = await pagePhoto(EXAM_ID, 1);
+    expect((await uploadAction(await uploadRequest(photo, "p.png", {}, false), COURSE, "1", env())).status).toBe(411);
+    const big = await uploadAction(await uploadRequest(photo, "p.png", { "content-length": String(30 * 1024 * 1024) }), COURSE, "1", env());
+    expect(big.status).toBe(413);
+    const pdf = await upload(new TextEncoder().encode("%PDF-1.7\n1 0 obj\n"), "scan.pdf");
+    expect(pdf.status).toBe(415);
+    expect(pdf.error).toBe("PDFs can't be read yet — take a photo of each page instead");
+    // A PNG header with nothing decodable after it.
+    const broken = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Array(200).fill(7)]);
+    expect((await upload(broken, "broken.png")).status).toBe(415);
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Array(200).fill(1)]);
+    expect((await upload(jpeg, "broken.jpg")).status).toBe(415);
+    expect(existsSync(path.join(mockDir, "uploads")) ? (await readdir(path.join(mockDir, "uploads"))).filter((f) => f !== "index.json") : []).toEqual([]);
+    // A good photo still goes in.
+    expect((await upload(photo)).status).toBe(200);
+  });
+
+  it("photos changed after reading: stale readings cannot be reviewed or graded until read again", async () => {
+    await upload(await pagePhoto(EXAM_ID, 1));
+    await upload(await pagePhoto(EXAM_ID, 2));
+    const unsureSet = readingSet([
+      { number: 1, state: "unreadable", transcription: null, selected_option: null, confidence: 0.2, page: 1 },
+      { number: 2, state: "answered", transcription: "x", selected_option: null, confidence: 0.9, page: 2 },
+    ]);
+    await readWithStub(unsureSet);
+    expect((await submitPage(root, COURSE, "1"))!.stale).toBe(false);
+    expect((await reviewPage(root, COURSE, "1"))!.stale).toBe(false);
+
+    const extra = await upload(await pagePhoto(EXAM_ID, 1));
+    expect((await submitPage(root, COURSE, "1"))!.stale).toBe(true);
+    expect((await reviewPage(root, COURSE, "1"))!.stale).toBe(true);
+    const gradeMock = vi.fn(async () => ok(null));
+    expect((await gradeAction(jsonPost({}), COURSE, "1", env({ study: { gradeMock } }))).status).toBe(409);
+    expect((await confirmAction(jsonPost({ readings: [{ number: 1, state: "blank" }] }), COURSE, "1", env({ study: { gradeMock } }))).status).toBe(409);
+    expect(gradeMock).not.toHaveBeenCalled();
+
+    // Removing the extra photo brings back the set that was read.
+    await removeUploadAction(jsonPost({ file: extra.upload!.file }), COURSE, "1", env());
+    expect((await submitPage(root, COURSE, "1"))!.stale).toBe(false);
+    // A failed read does not count as reading the new set.
+    await upload(await pagePhoto(EXAM_ID, 2));
+    const failing = await readAction(jsonPost({}), COURSE, "1", env({ study: { readMock: async () => err("model down", 502) } }));
+    expect((await finished(((await failing.json()) as { id: string }).id)).status).toBe("failed");
+    expect((await submitPage(root, COURSE, "1"))!.stale).toBe(true);
+    // Reading again clears it, and grading is allowed (also after grading).
+    await readWithStub(readingSet([unsureSet.readings[0]!, unsureSet.readings[1]!].map((r) => ({ ...r, confidence: 0.9, state: "answered", transcription: "y", selected_option: null }))));
+    expect((await submitPage(root, COURSE, "1"))!.stale).toBe(false);
+    expect((await gradeAction(jsonPost({}), COURSE, "1", env({ study: { gradeMock } }))).status).toBe(202);
+  });
+
+  it("the mock counts as submitted only while photos are uploaded", async () => {
+    const photo = await upload(await pagePhoto(EXAM_ID, 1));
+    expect((await mockSummary(mockDir, 1))!.status).toBe("submitted");
+    await removeUploadAction(jsonPost({ file: photo.upload!.file }), COURSE, "1", env());
+    expect((await mockSummary(mockDir, 1))!.status).toBe("ready");
   });
 
   it("token QR not rendered for a LAN viewer", async () => {

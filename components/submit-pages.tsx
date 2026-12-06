@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { JobPanel, money, startedJob, useJob } from "@/components/job-panel";
@@ -12,7 +13,9 @@ type Props = {
   n: number;
   checklist: Checklist;
   read: { unsure: number } | null;
+  stale: boolean;
   graded: boolean;
+  graded_current: boolean;
   job: Job | null;
   cap: { usd: number } | { error: string };
 };
@@ -67,7 +70,8 @@ function PhotoRow({ photo, src, onRemove, busy }: { photo: ChecklistPhoto; src: 
 }
 
 /** Phone-first: take or choose photos, the free page checklist after each upload, then the paid read and grade buttons. */
-export function SubmitPages({ course, n, checklist: initial, read, graded, job: initialJob, cap }: Props) {
+export function SubmitPages({ course, n, checklist: initial, read, stale, graded, graded_current, job: initialJob, cap }: Props) {
+  const router = useRouter();
   const [checklist, setChecklist] = useState(initial);
   const [job, setJob, running] = useJob(course, initialJob);
   const [busy, setBusy] = useState<string | null>(null);
@@ -102,6 +106,8 @@ export function SubmitPages({ course, n, checklist: initial, read, graded, job: 
     }
     setBusy(null);
     if (failed.length > 0) setProblem(failed.join("\n"));
+    // The photos changed: the server says again whether the readings still match them.
+    router.refresh();
   }
 
   async function remove(file: string) {
@@ -112,6 +118,7 @@ export function SubmitPages({ course, n, checklist: initial, read, graded, job: 
       const body = (await res.json().catch(() => ({}))) as { checklist?: Checklist; error?: string };
       if (body.checklist) setChecklist(body.checklist);
       if (!res.ok) setProblem(body.error ?? `Could not remove it (error ${res.status}).`);
+      router.refresh();
     } catch {
       setProblem("The app did not answer. Check that it is still running on the computer.");
     } finally {
@@ -137,8 +144,8 @@ export function SubmitPages({ course, n, checklist: initial, read, graded, job: 
   return (
     <div className="mt-6 flex flex-col gap-6">
       <section aria-label="Add photos" className="flex flex-col gap-3">
-        <input ref={camera} type="file" accept="image/*,application/pdf" capture="environment" multiple className="hidden" onChange={(e) => void uploadAll(e)} />
-        <input ref={files} type="file" accept="image/jpeg,image/png,image/heic,image/heif,application/pdf" multiple className="hidden" onChange={(e) => void uploadAll(e)} />
+        <input ref={camera} type="file" accept="image/*" capture="environment" multiple className="hidden" onChange={(e) => void uploadAll(e)} />
+        <input ref={files} type="file" accept="image/jpeg,image/png,image/heic,image/heif" multiple className="hidden" onChange={(e) => void uploadAll(e)} />
         <button type="button" className={button} disabled={busy !== null} onClick={() => camera.current?.click()}>
           Take photo
         </button>
@@ -175,11 +182,19 @@ export function SubmitPages({ course, n, checklist: initial, read, graded, job: 
         </p>
       )}
 
-      {graded ? (
-        <Link href={`${base}/report`} className={button}>
+      {graded && (
+        <Link href={`${base}/report`} className={graded_current ? button : secondary}>
           See the report
         </Link>
-      ) : read && !running && job?.kind !== "grade" ? (
+      )}
+
+      {read && stale && (
+        <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900">
+          Your photos changed since they were read — read again before checking or grading.
+        </p>
+      )}
+
+      {read && !stale && !graded_current && !running && job?.kind !== "grade" ? (
         read.unsure > 0 ? (
           <div className="flex flex-col gap-2">
             <Link href={`${base}/review`} className={button}>
@@ -190,24 +205,22 @@ export function SubmitPages({ course, n, checklist: initial, read, graded, job: 
         ) : (
           <div className="flex flex-col gap-2">
             <button type="button" className={button} disabled={paidBlocked} onClick={() => void start("grade")}>
-              Grade — uses the model{capText}
+              {graded ? "Grade again" : "Grade"} — uses the model{capText}
             </button>
             <p className="text-sm opacity-75">Every answer was read clearly. Grading costs money; it stops at the spend cap.</p>
           </div>
         )
       ) : null}
 
-      {!graded && (
-        <div className="flex flex-col gap-2">
-          <button type="button" className={read ? secondary : button} disabled={paidBlocked || photos.length === 0} onClick={() => void start("read")}>
-            {read ? "Read my answers again" : "Read my answers"} — uses the model{capText}
-          </button>
-          <p className="text-sm opacity-75">
-            Reads your handwriting from the photos. This costs money; it stops at the spend cap.
-            {checklist.missing.length > 0 && photos.length > 0 && ` Page ${list(checklist.missing)} is still missing.`}
-          </p>
-        </div>
-      )}
+      <div className="flex flex-col gap-2">
+        <button type="button" className={read && !stale ? secondary : button} disabled={paidBlocked || photos.length === 0} onClick={() => void start("read")}>
+          {read ? "Read my answers again" : "Read my answers"} — uses the model{capText}
+        </button>
+        <p className="text-sm opacity-75">
+          Reads your handwriting from the photos. This costs money; it stops at the spend cap.
+          {checklist.missing.length > 0 && photos.length > 0 && ` Page ${list(checklist.missing)} is still missing.`}
+        </p>
+      </div>
 
       {job && <JobPanel job={job} />}
     </div>

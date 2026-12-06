@@ -90,9 +90,10 @@ export async function listCourses(root: string): Promise<CourseSummary[]> {
   return out;
 }
 
-async function hasFiles(dir: string): Promise<boolean> {
+/** Photos in uploads/ (the app's own .json records there do not count). */
+async function hasPhotos(dir: string): Promise<boolean> {
   try {
-    return (await readdir(dir)).length > 0;
+    return (await readdir(dir)).some((name) => !name.startsWith(".") && !name.endsWith(".json") && !name.endsWith(".tmp"));
   } catch {
     return false;
   }
@@ -111,7 +112,7 @@ export async function mockSummary(mockDir: string, n: number): Promise<MockSumma
   const attempt = (await readJson(path.join(mockDir, "attempt.json"))) as { time_up_at?: string | null } | undefined;
   let status: MockStatus = "ready";
   if (attempt) status = attempt.time_up_at ? "time_up" : "sitting";
-  if (await hasFiles(path.join(mockDir, "uploads"))) status = "submitted";
+  if (await hasPhotos(path.join(mockDir, "uploads"))) status = "submitted";
   if (existsSync(path.join(mockDir, "readings.json"))) status = "read";
   if (result) status = "graded";
   return { n, status, minutes: exam.data.time_limit_minutes, total_points: exam.data.total_points, result, has_key_pdf: existsSync(path.join(mockDir, "key.pdf")) };

@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
-import { lstat, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
+import convertHeic from "heic-convert";
 import sharp from "sharp";
 import { z } from "zod";
 import { VIEWER_HEADER } from "@/lib/app/access";
@@ -122,6 +123,36 @@ function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
 }
 
 const isImage = (u: UploadEntry) => u.type !== "pdf";
+
+// ---------- which photos the readings came from ----------
+
+const readSetFile = (found: Found) => path.join(uploadsDir(found), "read-set.json");
+const setOf = (uploads: UploadEntry[]) => uploads.filter(isImage).map((u) => u.file).sort();
+const ReadSetSchema = z.object({ files: z.array(z.string()) });
+
+/** Written when a read succeeds: the photos it read. */
+async function writeReadSet(found: Found, files: string[]): Promise<void> {
+  const file = readSetFile(found);
+  const tmp = `${file}.${randomBytes(4).toString("hex")}.tmp`;
+  await writeFile(tmp, JSON.stringify({ files: [...files].sort() }, null, 2) + "\n");
+  await rename(tmp, file);
+}
+
+/** True when readings.json exists but was not read from exactly the photos uploaded now (or it is unknown which photos it came from). */
+async function readingsStale(found: Found, uploads: UploadEntry[]): Promise<boolean> {
+  if (!existsSync(path.join(found.dir, "readings.json"))) return false;
+  try {
+    const parsed = ReadSetSchema.safeParse(JSON.parse(await readFile(readSetFile(found), "utf8")));
+    if (!parsed.success) return true;
+    const now = setOf(uploads);
+    const read = [...parsed.data.files].sort();
+    return now.length !== read.length || now.some((f, i) => f !== read[i]);
+  } catch {
+    return true;
+  }
+}
+
+export const STALE = "Your photos changed since they were read — read again.";
 const uploadPaths = (found: Found, uploads: UploadEntry[]) => uploads.filter(isImage).map((u) => path.join(uploadsDir(found), u.file));
 
 async function readAttempt(found: Found): Promise<Attempt | null> {
@@ -162,6 +193,19 @@ const FOREIGN_NOTE: Record<string, string> = {
   "belongs to another exam": "From another test — not used. Remove it.",
   "no readable page code": "No page code found — retake it so the code in the corner is sharp and in the picture.",
 };
+export const PDF_REFUSED = "PDFs can't be read yet — take a photo of each page instead";
+
+/** True when the whole picture decodes (HEIC through the same converter the reader uses), so one bad file cannot block the checklist. */
+async function decodes(bytes: Uint8Array, type: Exclude<Ext, "pdf">): Promise<boolean> {
+  try {
+    const picture = type === "heic" ? new Uint8Array(await convertHeic({ buffer: bytes, format: "JPEG", quality: 0.5 })) : bytes;
+    await sharp(picture, { failOn: "error" }).resize(32).raw().toBuffer();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const PDF_NOTE = "PDFs cannot be checked or read yet — take a photo of each page instead.";
 
 /** Which page each photo is, and which pages are missing, duplicate or from another test. Free: page codes only, no model. */
@@ -215,8 +259,10 @@ export async function uploadAction(request: Request, course: string, rawN: strin
   if (refused) return refused;
   const found = mockFolder(env.root, course, rawN);
   if (!found) return failure(NO_MOCK, 404);
-  const length = Number(request.headers.get("content-length") ?? NaN);
-  if (Number.isFinite(length) && length > UPLOAD_LIMIT_BYTES + 1024 * 1024) return failure("That file is over 25 MB. Upload a smaller photo.", 413);
+  // The size is known before anything is read: the server reads no more than content-length says.
+  const declared = request.headers.get("content-length");
+  if (declared === null || !/^\d+$/.test(declared.trim())) return failure("Send the photo with its size (content-length).", 411);
+  if (Number(declared) > UPLOAD_LIMIT_BYTES + 1024 * 1024) return failure("That file is over 25 MB. Upload a smaller photo.", 413);
   let form: FormData;
   try {
     form = await request.formData();
@@ -229,7 +275,9 @@ export async function uploadAction(request: Request, course: string, rawN: strin
   if (file.size > UPLOAD_LIMIT_BYTES) return failure("That file is over 25 MB. Upload a smaller photo.", 413);
   const bytes = new Uint8Array(await file.arrayBuffer());
   const type = sniffType(bytes);
-  if (!type) return failure("Upload a photo (JPEG, PNG or HEIC) or a PDF.", 415);
+  if (type === "pdf") return failure(PDF_REFUSED, 415);
+  if (!type) return failure("Upload a photo (JPEG, PNG or HEIC).", 415);
+  if (!(await decodes(bytes, type))) return failure("That photo could not be opened. Take it again, or export it as JPEG.", 415);
 
   const now = nowOf(env);
   const attempt = await readAttempt(found);
@@ -385,7 +433,20 @@ export async function readAction(request: Request, course: string, rawN: string,
   const files = uploadPaths(found, uploads);
   if (files.length === 0) return failure("Upload photos of your pages first.", 409);
   const run = env.study?.readMock ?? readMock;
-  return started(startJob(found.courseDir, "read", (io) => run(found.courseDir, found.n, files, io), { makeIo: env.makeIo }));
+  const names = setOf(uploads);
+  return started(
+    startJob(
+      found.courseDir,
+      "read",
+      async (io) => {
+        const result = await run(found.courseDir, found.n, files, io);
+        // Only a read that finished counts as reading this set of photos.
+        if (result.error === null) await writeReadSet(found, names);
+        return result;
+      },
+      { makeIo: env.makeIo },
+    ),
+  );
 }
 
 async function startGrade(found: Found, env: SubmitEnv, uploads: UploadEntry[]): Promise<Response> {
@@ -410,6 +471,7 @@ export async function gradeAction(request: Request, course: string, rawN: string
   } catch (e) {
     return failure(message(e), 409);
   }
+  if (await readingsStale(found, uploads)) return failure(STALE, 409);
   return startGrade(found, env, uploads);
 }
 
@@ -437,6 +499,13 @@ export async function confirmAction(request: Request, course: string, rawN: stri
   if (currentJob(found.courseDir)?.status === "running") return failure("A job is already running on this course. Wait for it to finish.", 409);
   const readings = await loadReadings(found);
   if (!readings) return failure("Read your answers first.", 409);
+  let uploads: UploadEntry[];
+  try {
+    uploads = await readIndex(found);
+  } catch (e) {
+    return failure(message(e), 409);
+  }
+  if (await readingsStale(found, uploads)) return failure(STALE, 409);
   const exam = await loadExam(found);
   if (!exam) return failure("This mock's exam.json is unreadable.", 409);
 
@@ -473,12 +542,6 @@ export async function confirmAction(request: Request, course: string, rawN: stri
 
   const saved = await saveConfirmedReadings(found.courseDir, found.n, { ...readings, readings: next });
   if (saved.error !== null) return failure(saved.error, saved.status);
-  let uploads: UploadEntry[];
-  try {
-    uploads = await readIndex(found);
-  } catch (e) {
-    return failure(message(e), 409);
-  }
   return startGrade(found, env, uploads);
 }
 
@@ -493,10 +556,16 @@ export type SubmitPage = {
   checklist: Checklist;
   /** Null until the answers have been read. */
   read: { unsure: number } | null;
+  /** The readings came from other photos than the ones uploaded now: read again before reviewing or grading. */
+  stale: boolean;
   graded: boolean;
+  /** Graded from the current readings.json (it was not read or confirmed again after grading). */
+  graded_current: boolean;
   /** The latest read or grade job on the course. */
   job: Job | null;
 };
+
+const mtime = async (file: string) => (await stat(file).catch(() => null))?.mtimeMs ?? 0;
 
 const GradeFacts = z.object({ total_points: z.number(), max_points: z.number() });
 
@@ -515,8 +584,10 @@ export async function submitPage(root: string, course: string, rawN: string): Pr
   if (!found) return null;
   const exam = await loadExam(found);
   let checklist: Checklist;
+  let uploads: UploadEntry[] = [];
   try {
-    checklist = await checklistOf(found, await readIndex(found));
+    uploads = await readIndex(found);
+    checklist = await checklistOf(found, uploads);
   } catch (e) {
     checklist = { expected_pages: exam?.layout_manifest.page_count ?? null, found: [], missing: [], duplicate: [], foreign: [], photos: [], error: message(e) };
   }
@@ -527,7 +598,9 @@ export async function submitPage(root: string, course: string, rawN: string): Pr
     title: exam?.title ?? null,
     checklist,
     read: readings ? { unsure: readings.readings.filter(unsure).length } : null,
+    stale: await readingsStale(found, uploads),
     graded: (await gradeFacts(found)) !== null,
+    graded_current: (await gradeFacts(found)) !== null && (await mtime(path.join(found.dir, "grade.json"))) >= (await mtime(path.join(found.dir, "readings.json"))),
     job: ReadOrGrade(currentJob(found.courseDir)),
   };
 }
@@ -565,7 +638,7 @@ export type ReviewItem = {
   /** The answer area cut from the page photo; null when it cannot be cut. */
   crop: string | null;
 };
-export type ReviewPage = { course: string; n: number; title: string | null; items: ReviewItem[]; graded: boolean; job: Job | null };
+export type ReviewPage = { course: string; n: number; title: string | null; items: ReviewItem[]; stale: boolean; graded: boolean; job: Job | null };
 
 /** The review screen: each unsure reading with its answer area cropped from the photo (placing photos is free: page codes only). */
 export async function reviewPage(root: string, course: string, rawN: string): Promise<ReviewPage | null> {
@@ -573,13 +646,21 @@ export async function reviewPage(root: string, course: string, rawN: string): Pr
   if (!found) return null;
   const exam = await loadExam(found);
   const readings = await loadReadings(found);
-  const base = { course, n: found.n, title: exam?.title ?? null, graded: (await gradeFacts(found)) !== null, job: ReadOrGrade(currentJob(found.courseDir)) };
-  if (!exam || !readings) return { ...base, items: [] };
+  let all: UploadEntry[] = [];
+  try {
+    all = await readIndex(found);
+  } catch {
+    all = [];
+  }
+  const stale = await readingsStale(found, all);
+  const base = { course, n: found.n, title: exam?.title ?? null, stale, graded: (await gradeFacts(found)) !== null, job: ReadOrGrade(currentJob(found.courseDir)) };
+  // Stale readings are not shown: their crops would come from other photos than the ones read.
+  if (!exam || !readings || stale) return { ...base, items: [] };
   const doubtful = readings.readings.filter(unsure);
   let pages: (InputFile | undefined)[] = [];
   if (doubtful.length > 0) {
     try {
-      const uploads = (await readIndex(found)).filter(isImage);
+      const uploads = all.filter(isImage);
       const photos: InputFile[] = await Promise.all(uploads.map(async (u) => ({ name: u.file, mime: MIME[u.type], bytes: new Uint8Array(await readFile(path.join(uploadsDir(found), u.file))) })));
       const placed = photos.length > 0 ? await pageImages(exam, photos) : null;
       pages = placed && placed.error === null ? placed.data : [];
