@@ -53,6 +53,15 @@ describe("Azure smoke check", () => {
     expect(lines.join("\n")).toMatch(/Deploy DeepSeek-V4.1-Flash in Azure AI Foundry/);
   });
 
+  it("reports gpt-5-mini as not ready yet on Azure's insufficient instant-inference quota error", async () => {
+    const { impl } = fakeFetch((m) => (m === "gpt-5-mini" ? "Insufficient quota available for instant inference." : null));
+    const lines: string[] = [];
+    const result = await runAzureSmoke({ argv: ["--yes"], env, fetchImpl: impl, log: (l) => lines.push(l) });
+    expect(lines.join("\n")).toMatch(/gpt-5-mini.*not ready yet/);
+    expect(result.ok).toBe(true);
+    expect(result.not_ready).toEqual(["openai/gpt-5-mini"]);
+  });
+
   it("reports gpt-5-mini as not ready yet while its quota is initializing, without failing the run", async () => {
     const { impl, bodies } = fakeFetch((m) => (m === "gpt-5-mini" ? "Instant inference quota is still being initialized. Please retry later." : null));
     const lines: string[] = [];

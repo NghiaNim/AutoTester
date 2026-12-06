@@ -199,6 +199,16 @@ describe("Azure Foundry client: readable errors", () => {
     expect(calls).toHaveLength(1);
   });
 
+  for (const status of [429, 403]) {
+    it(`says gpt-5-mini is not ready on "Insufficient quota available for instant inference." (${status}), without retrying`, async () => {
+      const { impl, calls } = fakeFetch([{ status, error: "Insufficient quota available for instant inference." }]);
+      const result = await client(impl).structured(request);
+      expect(result.error).toMatch(/gpt-5-mini is not ready yet/);
+      expect(result.error).toMatch(/Deploy gpt-5-mini in Azure AI Foundry|deploy gpt-5-mini in Azure AI Foundry/);
+      expect(calls).toHaveLength(1);
+    });
+  }
+
   it("says to deploy the model when the SKU is not supported", async () => {
     const { impl, calls } = fakeFetch([{ status: 400, error: "The SKU 'GlobalStandard' is not supported for model DeepSeek-V4.1-Flash." }]);
     const result = await client(impl).structured({ ...request, model: "deepseek/DeepSeek-V4.1-Flash" });

@@ -103,9 +103,10 @@ export function createAzureClient(options: AzureOptions): LlmClient {
       },
       explain(message, _status, request) {
         const name = azureModelName(request.model);
-        if (/quota.*(still being )?initiali[sz]/i.test(message)) {
+        // Seen live: "Instant inference quota is still being initialized" and "Insufficient quota available for instant inference."
+        if (/quota.*(initiali[sz]|instant inference)|instant inference.*quota/i.test(message)) {
           return {
-            error: `${name} ${NOT_READY}: Azure is still initializing its instant-inference quota. Retry later, or deploy ${name} in Azure AI Foundry (see docs/hosting.md).`,
+            error: `${name} ${NOT_READY}: Azure has no instant-inference quota for it yet. Retry later, or deploy ${name} in Azure AI Foundry (see docs/hosting.md).`,
             retryable: false,
           };
         }
