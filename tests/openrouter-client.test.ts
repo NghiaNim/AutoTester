@@ -89,6 +89,33 @@ describe("OpenRouter client", () => {
     expect(calls).toHaveLength(2);
   });
 
+  it("a request marked fresh calls the model even when cached, and leaves the cached answer in place", async () => {
+    const { impl, calls } = fakeFetch([good, { content: '{"answer":"four"}', cost: 0.01 }]);
+    const cache = createMemoryCache();
+    const client = createOpenRouterClient({ apiKey: "k", fetchImpl: impl, cache });
+    await client.structured(request);
+    const repeat = await client.structured({ ...request, fresh: true });
+    expect(repeat.data?.value).toEqual({ answer: "four" });
+    expect(repeat.data?.meta.cached).toBe(false);
+    expect(calls).toHaveLength(2);
+    // The repeat is not part of the request the model sees.
+    expect(calls[1]!.body).toEqual(calls[0]!.body);
+    // A later ordinary request still replays the first answer: a repeat never replaces it.
+    const again = await createOpenRouterClient({ apiKey: undefined, fetchImpl: impl, cache }).structured(request);
+    expect(again.data?.value).toEqual({ answer: "4" });
+    expect(client.spend()).toMatchObject({ calls: 2, cached_calls: 0, total_usd: 0.02 });
+  });
+
+  it("a fresh request is still refused at the spend cap", async () => {
+    const { impl, calls } = fakeFetch([good]);
+    const cache = createMemoryCache();
+    await createOpenRouterClient({ apiKey: "k", fetchImpl: impl, cache }).structured(request);
+    const capped = createOpenRouterClient({ apiKey: "k", fetchImpl: impl, cache, budgetUsd: 0 });
+    expect((await capped.structured(request)).data?.meta.cached).toBe(true);
+    expect((await capped.structured({ ...request, fresh: true })).error).toMatch(/Spend cap reached/);
+    expect(calls).toHaveLength(1);
+  });
+
   it("fails clearly when the key is missing", async () => {
     const { impl, calls } = fakeFetch([good]);
     const result = await createOpenRouterClient({ apiKey: undefined, fetchImpl: impl }).structured(request);
