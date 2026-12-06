@@ -48,3 +48,12 @@ Choices made while building, with reasons. Rows in the build prompt's "Decisions
 | 2026-12-04 | The reader matches questions by printed label: `readSubmission` and `readSubmissionWithPages` take the style layout and list each question as `Question <our number> (printed as "<label>" in "<section title>"; ...)` (section title only when numbering is per section); the reader still returns our number. A crossed-out choice is not an answer: only the option left marked is reported, and crossed-out writing is left out of a transcription (`read-page` v3; v2 stays on disk). | With per-section numbering the page said "3." while the reader was asked for "Question 8", so answers could land under the wrong question; and a student who crosses out D and circles B could be read as "D and B", which code then makes unreadable. |
 | 2026-12-06 | E7 is reworded to its real scope rather than given a placeholder measure: the measure says API responses before submission are not measured offline and E12 checks them on the app; the bar stays verbatim. | A measure reported as "not measured" would still need a pass value, and E12 is where the API exists. |
 | 2026-12-06 | The reader's listing names questions as `number <n> (printed as "<label>" in "<section>"; …)` and `read-page` v4 asks for the listed `number` (replaces the `Question <our number>` wording of the 2026-12-04 row). | The prompt said "our number" while the listing said "Question 8"; one name for one thing. |
+
+## Open for the owner
+
+Rulings the owner has not made yet. Nothing below is decided; the evals run as described until the owner rules.
+
+| Date | Question | What the code does now |
+| --- | --- | --- |
+| 2026-12-06 | E4's "at least 40 comparisons": may both anchor orders of one generated test count as two comparisons? | They do. The dev exam set has 32 generated tests (4 dev packs × 4 material forms × 2 generations), each scored in both anchor orders, so 40 is reached only by counting both orders (64). Counting a test once would need at least 40 generated tests. |
+| 2026-12-06 | E10(d) on scans: should "wrong readings flagged" pass when a perfect reader makes no wrong readings (0 of 0)? | It fails: an empty share never passes (`atLeast` with a zero denominator), so a reader that reads every scan right fails "(d) wrong readings flagged". The alternatives are to report it as not measured, or to pass it when there is nothing to catch. |
