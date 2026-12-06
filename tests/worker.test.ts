@@ -404,6 +404,22 @@ describe("workerDeps", () => {
     expect(fetches).toBe(1);
   });
 
+  it("calls Azure Foundry when the worker's environment has AZURE_FOUNDRY_KEY", async () => {
+    const cacheDir = await mkdtemp(path.join(tmpdir(), "mts-cache-"));
+    cleanups.push(() => rm(cacheDir, { recursive: true, force: true }));
+    const urls: string[] = [];
+    const fetchImpl = (async (url: unknown) => {
+      urls.push(String(url));
+      return new Response(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: "{}" } }], usage: { prompt_tokens: 10, completion_tokens: 5 } }), { status: 200 });
+    }) as typeof fetch;
+    const envVars = { CALL_CACHE_DIR: cacheDir, AZURE_FOUNDRY_KEY: "az", AZURE_FOUNDRY_OPENAI_ENDPOINT: "https://x.openai.azure.com/openai/v1" };
+    const deps = workerDeps({ budgetUsd: 1, userId: USER }, envVars, fetchImpl);
+    expect(deps.error).toBeNull();
+    expect(deps.data!.models.write.model).toBe("deepseek/DeepSeek-V4.1-Flash");
+    expect((await deps.data!.llm.structured({ ...request, model: "openai/gpt-5-mini" })).error).toBeNull();
+    expect(urls).toEqual(["https://x.openai.azure.com/openai/v1/chat/completions"]);
+  });
+
   it("refuses to start without CALL_CACHE_DIR", () => {
     expect(workerDeps({ budgetUsd: 1, userId: USER }, { OPENROUTER_KEY: "k" }).error).toMatch(/CALL_CACHE_DIR/);
   });

@@ -2,7 +2,7 @@ import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { loadModelConfig } from "@/lib/config/models";
 import { createFileCache } from "@/lib/openrouter/cache";
-import { createOpenRouterClient } from "@/lib/openrouter/client";
+import { createLlmClient } from "@/lib/openrouter/provider";
 import type { PipelineDeps } from "@/lib/pipeline";
 import { Result, err, ok } from "@/lib/utils/result";
 
@@ -21,8 +21,9 @@ export function workerDeps(job: { budgetUsd: number; userId: string }, env: Env 
   if (!UUID.test(job.userId)) return err("The job's user id is not a UUID, so it cannot name a cache folder", 422);
   const models = loadModelConfig(env);
   if (models.error !== null) return err(models.error, models.status);
-  const llm = createOpenRouterClient({ apiKey: env.OPENROUTER_KEY, cache: createFileCache(path.join(path.resolve(cacheDir), job.userId)), budgetUsd: job.budgetUsd, fetchImpl });
-  return ok({ llm, models: models.data });
+  const llm = createLlmClient(env, { cache: createFileCache(path.join(path.resolve(cacheDir), job.userId)), budgetUsd: job.budgetUsd, fetchImpl });
+  if (llm.error !== null) return err(llm.error, llm.status);
+  return ok({ llm: llm.data, models: models.data });
 }
 
 /** Writes and deletes a probe file in the cache folder, so an unwritable volume stops the worker before any paid call. */

@@ -9,6 +9,7 @@
     "app": "tsx server.ts",
     "worker": "tsx worker/index.ts",
     "smoke": "tsx scripts/smoke-hosted.ts",
+    "azure:smoke": "tsx scripts/azure-smoke.ts",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

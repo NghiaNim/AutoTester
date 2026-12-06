@@ -38,7 +38,7 @@ function defaultMakeIo(): Result<JobIo> {
   const cap = readSpendCap(root);
   if (cap.error !== null) return err(cap.error, cap.status);
   const created = createDeps(root, { budgetUsd: cap.data });
-  if (created.error !== null) return err(`${created.error} Check .env.local (OPENROUTER_KEY and the model settings).`, created.status);
+  if (created.error !== null) return err(`${created.error} Check .env.local (AZURE_FOUNDRY_KEY or OPENROUTER_KEY, and the model settings).`, created.status);
   return ok({ deps: created.data, cap_usd: cap.data });
 }
 
