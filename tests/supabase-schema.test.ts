@@ -11,7 +11,18 @@ const userTables = ["courses", "jobs", "attempts", "spend"];
 
 describe("hosted schema (static SQL checks)", () => {
   it("defines the expected tables", () => {
-    expect(tables.sort()).toEqual([...userTables, "llm_cache"].sort());
+    expect(tables.sort()).toEqual([...userTables, "llm_cache", "delete_requests"].sort());
+  });
+
+  it("keeps delete requests service-only and outliving the auth user", () => {
+    const table = sql.match(/create table public\.delete_requests \(([\s\S]*?)\n\);/)?.[1] ?? "";
+    expect(table).toMatch(/user_id uuid not null/);
+    expect(table).toMatch(/requested_at timestamptz not null default now\(\)/);
+    // No foreign key to auth.users: the request must survive the auth user's deletion until the worker drains it.
+    expect(table).not.toMatch(/references/);
+    expect(sql).toMatch(/alter table public\.delete_requests enable row level security/);
+    expect(sql).not.toMatch(/create policy [^;]*on public\.delete_requests/);
+    expect(sql).toMatch(/revoke all on public\.delete_requests from anon, authenticated/);
   });
 
   it("enables RLS on every table", () => {

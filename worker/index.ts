@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { hostname } from "node:os";
 import { probeCacheDir, workerDeps } from "./deps";
+import { drainDeleteRequests, supabaseDeleteRequests } from "./deletions";
 import { runWorker } from "./loop";
 import type { WorkerEnv } from "./run-job";
 import { serviceClient, supabaseFiles, supabaseQueue } from "./supabase";
@@ -47,10 +48,17 @@ async function main(): Promise<void> {
   // Fail at start-up, not on the first job, when the cache volume or the model settings are missing.
   const check = workerDeps({ budgetUsd: env.jobCapUsd, userId: "00000000-0000-4000-8000-000000000000" });
   if (check.error !== null) throw new Error(check.error);
-  const probe = await probeCacheDir(process.env.CALL_CACHE_DIR?.trim() ?? "");
+  const cacheDir = process.env.CALL_CACHE_DIR?.trim() ?? "";
+  const probe = await probeCacheDir(cacheDir);
   if (probe.error !== null) throw new Error(probe.error);
   console.log(`worker ${worker}: waiting for jobs (user cap $${env.userCapUsd}, job cap $${env.jobCapUsd})`);
-  await runWorker(env, { idleMs: positive("WORKER_IDLE_MS", 3000), signal: controller.signal });
+  const deleteRequests = supabaseDeleteRequests(db);
+  await runWorker(env, {
+    idleMs: positive("WORKER_IDLE_MS", 3000),
+    signal: controller.signal,
+    // Users who deleted their data: remove their cached answers (CALL_CACHE_DIR/<user id>) before the next job.
+    drain: () => drainDeleteRequests(deleteRequests, cacheDir),
+  });
   console.log(`worker ${worker}: stopped`);
 }
 

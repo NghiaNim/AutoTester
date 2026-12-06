@@ -57,8 +57,21 @@ async function Courses() {
       </p>
     );
   }
+  const account =
+    store.mode === "hosted" ? (
+      <p className="mt-2 text-sm">
+        <Link href="/account" className="text-blue-700 hover:underline dark:text-blue-400">
+          Account and spend
+        </Link>
+      </p>
+    ) : null;
   if (courses.length === 0 && store.mode === "hosted") {
-    return <p className="mt-6 leading-7">No courses yet.</p>;
+    return (
+      <>
+        {account}
+        <p className="mt-6 leading-7">No courses yet.</p>
+      </>
+    );
   }
   const root = studyRoot(process.env, process.cwd());
   if (courses.length === 0) {
@@ -77,10 +90,13 @@ async function Courses() {
     );
   }
   return (
-    <ul className="mt-6 flex flex-col gap-3">
-      {courses.map((course) => (
-        <CourseRow key={course.id} course={course} />
-      ))}
-    </ul>
+    <>
+      {account}
+      <ul className="mt-6 flex flex-col gap-3">
+        {courses.map((course) => (
+          <CourseRow key={course.id} course={course} />
+        ))}
+      </ul>
+    </>
   );
 }

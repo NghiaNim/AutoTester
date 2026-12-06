@@ -56,17 +56,26 @@ create table public.llm_cache (
   created_at timestamptz not null default now()
 );
 
+-- Service-only: "delete my data" asks the worker to remove its call cache folder CALL_CACHE_DIR/<user_id>/; the worker
+-- drains these each loop. RLS on, no policies. No foreign key to auth.users: the request must outlive the deleted user.
+create table public.delete_requests (
+  user_id uuid not null,
+  requested_at timestamptz not null default now()
+);
+
 create index jobs_status_created_idx on public.jobs (status, created_at);
 create index jobs_user_course_idx on public.jobs (user_id, course_id);
 -- One queued or running job per course: two simultaneous starts cannot both queue.
 create unique index jobs_one_active_per_course on public.jobs (course_id) where status in ('queued', 'running');
 create index courses_user_idx on public.courses (user_id);
+create index delete_requests_requested_idx on public.delete_requests (requested_at);
 
 alter table public.courses enable row level security;
 alter table public.jobs enable row level security;
 alter table public.attempts enable row level security;
 alter table public.spend enable row level security;
 alter table public.llm_cache enable row level security;
+alter table public.delete_requests enable row level security;
 
 -- Owner policies. Courses are user-writable; jobs, attempts and spend are select-only
 -- for users and written by the server with the service key.
@@ -321,11 +330,12 @@ grant execute on function public.reserve_spend_for_job(uuid, text, numeric, nume
 revoke all on function public.settle_job_spend(uuid, text, numeric) from public, anon, authenticated;
 grant execute on function public.settle_job_spend(uuid, text, numeric) to service_role;
 
--- Table privileges: users cannot write jobs, attempts or spend, and never touch llm_cache.
+-- Table privileges: users cannot write jobs, attempts or spend, and never touch llm_cache or delete_requests.
 revoke insert, update, delete on public.jobs from authenticated, anon;
 revoke insert, update, delete on public.attempts from authenticated, anon;
 revoke insert, update, delete on public.spend from authenticated, anon;
 revoke all on public.llm_cache from anon, authenticated;
+revoke all on public.delete_requests from anon, authenticated;
 
 -- Private storage bucket; objects live under <user_id>/<course_id>/...
 insert into storage.buckets (id, name, public) values ('courses', 'courses', false)

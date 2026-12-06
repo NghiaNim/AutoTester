@@ -114,7 +114,7 @@ export function callbackUrl(env: Env, next: string): string | null {
 }
 
 /** A jar over the request's Cookie header that collects what the client writes. */
-function requestJar(request: Request): CookieJar & { out: CookieToSet[]; headers: Record<string, string> } {
+export function requestJar(request: Request): CookieJar & { out: CookieToSet[]; headers: Record<string, string> } {
   const header = request.headers.get("cookie") ?? "";
   const jar = {
     out: [] as CookieToSet[],
@@ -129,7 +129,7 @@ function requestJar(request: Request): CookieJar & { out: CookieToSet[]; headers
 }
 
 /** A 303 to `location` carrying the jar's cookies. Never cached: it may carry a session. */
-function redirect(location: string, jar?: { out: CookieToSet[]; headers: Record<string, string> }): Response {
+export function redirect(location: string, jar?: { out: CookieToSet[]; headers: Record<string, string> }): Response {
   const headers = new Headers({ location, "cache-control": "no-store" });
   for (const [k, v] of Object.entries(jar?.headers ?? {})) headers.set(k, v);
   for (const c of jar?.out ?? []) headers.append("set-cookie", serializeCookieHeader(c.name, c.value, c.options));
@@ -140,7 +140,7 @@ const text = (body: string, status: number) => new Response(body, { status, head
 const NOT_HERE = () => text("Not found.\n", 404);
 
 /** Refuses a form post another site made from the user's browser (a cross-site fetch, or an Origin that is not this host). */
-function foreignPost(request: Request): Response | null {
+export function foreignPost(request: Request): Response | null {
   if (request.headers.get("sec-fetch-site") === "cross-site") return text("Use the app's own page.\n", 403);
   const origin = request.headers.get("origin");
   if (origin !== null) {
