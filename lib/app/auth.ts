@@ -15,7 +15,19 @@ import { foreignOrigin } from "@/lib/app/same-origin";
 
 type Env = Record<string, string | undefined>;
 
-export type AuthError = { message: string; name?: string; status?: number };
+export type AuthError = { message: string; name?: string; status?: number; code?: string };
+
+/** The login page's messages by code: the address can pick one but never put its own words on the page. */
+export const LOGIN_ERRORS: Record<string, string> = {
+  email: "Enter a valid email address.",
+  send: "The sign-in email could not be sent just now. Wait a minute and try again.",
+  "email-limit": "Too many sign-in emails were sent; try again within the hour.",
+  link: "That sign-in link has expired or was already used. Ask for a new one below.",
+  google: "Google sign-in could not start. Try again, or use an email link.",
+  config: "Sign-in is not set up on this server yet (NEXT_PUBLIC_SITE_URL is missing).",
+  invite: "This app is invite-only for now. Ask the owner for an invite.",
+  check: "Your invite could not be checked just now. Try again in a moment.",
+};
 type Res = { error: AuthError | null };
 
 /** The part of `supabase.auth` the app uses. The real client fits it; tests pass a fake. */
@@ -195,7 +207,8 @@ export async function sendLinkRoute(request: Request, deps: AuthDeps = {}): Prom
   const jar = requestJar(request);
   const auth = (deps.makeAuth ?? supabaseAuth(env))(jar);
   const { error } = await auth.signInWithOtp({ email, options: { emailRedirectTo } });
-  if (error) return redirect(loginPath(next, { error: "send" }), jar);
+  // Supabase's project-wide email quota resets hourly; other send failures pass in a minute or so.
+  if (error) return redirect(loginPath(next, { error: error.code === "over_email_send_rate_limit" ? "email-limit" : "send" }), jar);
   // The PKCE verifier cookie written here must reach the browser, so the link works when opened in the same browser.
   return redirect(loginPath(next, { sent: "1" }), jar);
 }

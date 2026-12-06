@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { callbackRoute, googleRoute, safeNext, sendLinkRoute, signOutRoute } from "@/lib/app/auth";
+import { LOGIN_ERRORS, callbackRoute, googleRoute, safeNext, sendLinkRoute, signOutRoute } from "@/lib/app/auth";
 import type { AuthApi, AuthError, CookieJar, MakeAuth } from "@/lib/app/auth";
 import { authProxy } from "@/lib/app/auth-proxy";
 import { hostedContext } from "@/lib/app/store";
@@ -199,6 +199,14 @@ describe("/auth/login: send a magic link", () => {
       makeAuth: fakeAuth(calls, { otpError: { name: "AuthApiError", status: 429, message: "rate limit" } }),
     });
     expect(new URL(location(failed)!, SITE).searchParams.get("error")).toBe("send");
+
+    // Supabase's project-wide email quota resets hourly, so "wait a minute" would be wrong.
+    const quota = await sendLinkRoute(form(`${SITE}/auth/login`, { email: "ann@example.com" }), {
+      env: HOSTED,
+      makeAuth: fakeAuth(calls, { otpError: { name: "AuthApiError", status: 429, code: "over_email_send_rate_limit", message: "email rate limit exceeded" } }),
+    });
+    expect(new URL(location(quota)!, SITE).searchParams.get("error")).toBe("email-limit");
+    expect(LOGIN_ERRORS["email-limit"]).toBe("Too many sign-in emails were sent; try again within the hour.");
 
     const { NEXT_PUBLIC_SITE_URL: _drop, ...noSite } = HOSTED;
     void _drop;
