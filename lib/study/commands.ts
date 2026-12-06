@@ -488,7 +488,10 @@ export async function saveConfirmedReadings(courseDir: string, n: number, readin
   const mock = await readJson(file, RenderedExamSchema, `Run \`npm run study -- exam <course folder>\` to make mock ${n}.`);
   if (mock.error !== null) return err(existsSync(file) ? mock.error : `mock ${n} does not exist.`, mock.status);
   const parsed = ReadingSetSchema.safeParse(readings);
-  if (!parsed.success) return err(`The readings are not valid: ${parsed.error.message}`, 422);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return err(`The readings are not valid: ${issue ? `${issue.path.join(".") || "(top level)"}: ${issue.message}` : "unreadable"}`, 422);
+  }
   if (parsed.data.exam_id !== mock.data.id) return err(`These readings are for exam ${parsed.data.exam_id}, not mock ${n} (${mock.data.id}).`, 422);
   await writeConfirmed(ws, readingsFile(n), pretty(parsed.data));
   return ok({ file: `study/${readingsFile(n)}` });
