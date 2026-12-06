@@ -195,14 +195,64 @@ const FOREIGN_NOTE: Record<string, string> = {
 };
 export const PDF_REFUSED = "PDFs can't be read yet — take a photo of each page instead";
 
-/** True when the whole picture decodes (HEIC through the same converter the reader uses), so one bad file cannot block the checklist. */
-async function decodes(bytes: Uint8Array, type: Exclude<Ext, "pdf">): Promise<boolean> {
+/** Largest picture decoded at upload (a phone photo is 12–50 megapixels). */
+export const MAX_PIXELS = 100_000_000;
+const DECODE_TIMEOUT_MS = 20_000;
+const TOO_LARGE = "That picture is too large (over 100 megapixels). Take it again at a normal camera setting.";
+const UNREADABLE = "That photo could not be opened. Take it again, or export it as JPEG.";
+
+/**
+ * The largest image size a HEIC file declares in its `ispe` (image spatial extent) boxes, read from the bytes without
+ * decoding; null when it declares none. Box layout: size, "ispe", version/flags (4 bytes), width (4), height (4).
+ */
+export function heicPixels(b: Uint8Array): number | null {
+  const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  let most: number | null = null;
+  for (let i = 4; i + 16 <= b.length; i++) {
+    if (b[i] !== 0x69 || b[i + 1] !== 0x73 || b[i + 2] !== 0x70 || b[i + 3] !== 0x65) continue; // "ispe"
+    const pixels = view.getUint32(i + 8) * view.getUint32(i + 12);
+    most = Math.max(most ?? 0, pixels);
+  }
+  return most;
+}
+
+/**
+ * Whether the whole picture decodes (HEIC through the same converter the reader uses), so one bad file cannot block the
+ * checklist. Bounded: the declared size is checked before decoding (at most MAX_PIXELS), and the decode gets 20 s.
+ * Null when it decodes; else the reason to show.
+ */
+async function decodeProblem(bytes: Uint8Array, type: Exclude<Ext, "pdf">): Promise<string | null> {
   try {
-    const picture = type === "heic" ? new Uint8Array(await convertHeic({ buffer: bytes, format: "JPEG", quality: 0.5 })) : bytes;
-    await sharp(picture, { failOn: "error" }).resize(32).raw().toBuffer();
-    return true;
+    if (type === "heic") {
+      const pixels = heicPixels(bytes);
+      if (pixels === null || pixels === 0) return UNREADABLE;
+      if (pixels > MAX_PIXELS) return TOO_LARGE;
+    } else {
+      // Reads the header only; no limit here so the declared size can be reported, the decode below is limited.
+      const { width, height } = await sharp(bytes, { limitInputPixels: false }).metadata();
+      if (!width || !height) return UNREADABLE;
+      if (width * height > MAX_PIXELS) return TOO_LARGE;
+    }
   } catch {
-    return false;
+    return UNREADABLE;
+  }
+  const decode = async (): Promise<string | null> => {
+    try {
+      const picture = type === "heic" ? new Uint8Array(await convertHeic({ buffer: bytes, format: "JPEG", quality: 0.5 })) : bytes;
+      await sharp(picture, { failOn: "error", limitInputPixels: MAX_PIXELS }).resize(32).raw().toBuffer();
+      return null;
+    } catch (e) {
+      return /pixel limit/i.test(message(e)) ? TOO_LARGE : UNREADABLE;
+    }
+  };
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<string>((resolve) => {
+    timer = setTimeout(() => resolve("That photo took too long to open. Take it again, or export it as JPEG."), DECODE_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([decode(), timeout]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -277,7 +327,8 @@ export async function uploadAction(request: Request, course: string, rawN: strin
   const type = sniffType(bytes);
   if (type === "pdf") return failure(PDF_REFUSED, 415);
   if (!type) return failure("Upload a photo (JPEG, PNG or HEIC).", 415);
-  if (!(await decodes(bytes, type))) return failure("That photo could not be opened. Take it again, or export it as JPEG.", 415);
+  const problem = await decodeProblem(bytes, type);
+  if (problem) return failure(problem, 415);
 
   const now = nowOf(env);
   const attempt = await readAttempt(found);
@@ -444,7 +495,7 @@ export async function readAction(request: Request, course: string, rawN: string,
         if (result.error === null) await writeReadSet(found, names);
         return result;
       },
-      { makeIo: env.makeIo },
+      { makeIo: env.makeIo, n: found.n },
     ),
   );
 }
@@ -453,7 +504,7 @@ async function startGrade(found: Found, env: SubmitEnv, uploads: UploadEntry[]):
   const timing = await timingOf(found, uploads);
   const files = uploadPaths(found, uploads);
   const run = env.study?.gradeMock ?? gradeMock;
-  return started(startJob(found.courseDir, "grade", (io) => run(found.courseDir, found.n, files, io, timing), { makeIo: env.makeIo }));
+  return started(startJob(found.courseDir, "grade", (io) => run(found.courseDir, found.n, files, io, timing), { makeIo: env.makeIo, n: found.n }));
 }
 
 /** "Grade" (paid): grades readings.json in a background job, with the time used and minutes late from the attempt and uploads. */
@@ -547,7 +598,8 @@ export async function confirmAction(request: Request, course: string, rawN: stri
 
 // ---------- what the screens show ----------
 
-const ReadOrGrade = (job: Job | null) => (job && (job.kind === "read" || job.kind === "grade") ? job : null);
+/** The course's latest job when it is a read or grade of mock `n` (a job that names no mock counts as this one's). */
+const ReadOrGrade = (job: Job | null, n: number) => (job && (job.kind === "read" || job.kind === "grade") && (job.n === undefined || job.n === n) ? job : null);
 
 export type SubmitPage = {
   course: string;
@@ -601,7 +653,7 @@ export async function submitPage(root: string, course: string, rawN: string): Pr
     stale: await readingsStale(found, uploads),
     graded: (await gradeFacts(found)) !== null,
     graded_current: (await gradeFacts(found)) !== null && (await mtime(path.join(found.dir, "grade.json"))) >= (await mtime(path.join(found.dir, "readings.json"))),
-    job: ReadOrGrade(currentJob(found.courseDir)),
+    job: ReadOrGrade(currentJob(found.courseDir), found.n),
   };
 }
 
@@ -653,7 +705,7 @@ export async function reviewPage(root: string, course: string, rawN: string): Pr
     all = [];
   }
   const stale = await readingsStale(found, all);
-  const base = { course, n: found.n, title: exam?.title ?? null, stale, graded: (await gradeFacts(found)) !== null, job: ReadOrGrade(currentJob(found.courseDir)) };
+  const base = { course, n: found.n, title: exam?.title ?? null, stale, graded: (await gradeFacts(found)) !== null, job: ReadOrGrade(currentJob(found.courseDir), found.n) };
   // Stale readings are not shown: their crops would come from other photos than the ones read.
   if (!exam || !readings || stale) return { ...base, items: [] };
   const doubtful = readings.readings.filter(unsure);

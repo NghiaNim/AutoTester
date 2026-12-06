@@ -14,6 +14,8 @@ export type JobStatus = "running" | "done" | "failed" | "stopped";
 const JobSchema = z.object({
   id: z.string(),
   kind: z.enum(["prep", "exam", "read", "grade"]),
+  /** The mock a read or grade job is for; absent for course-wide jobs (and jobs saved before this was recorded). */
+  n: z.number().int().positive().optional(),
   status: z.enum(["running", "done", "failed", "stopped"]),
   started_at: z.string(),
   finished_at: z.string().nullable(),
@@ -26,7 +28,7 @@ export type Job = z.infer<typeof JobSchema>;
 
 /** What a job runs on: the deps for its paid calls and the spend cap shown beside them. */
 export type JobIo = { deps: PipelineDeps; cap_usd: number };
-export type JobOptions = { makeIo?: () => Result<JobIo> };
+export type JobOptions = { makeIo?: () => Result<JobIo>; n?: number };
 
 /** Real deps for one job: the spend cap from the environment, a fresh call-cached model client. */
 function defaultMakeIo(): Result<JobIo> {
@@ -84,7 +86,7 @@ export function startJob(course: string, kind: JobKind, run: (io: StudyIo) => Pr
   if (made.error !== null) return err(made.error, made.status);
   const { deps, cap_usd } = made.data;
   const id = `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomBytes(3).toString("hex")}`;
-  const job: Job = { id, kind, status: "running", started_at: new Date().toISOString(), finished_at: null, lines: [], error: null, spent_usd: 0, cap_usd };
+  const job: Job = { id, kind, ...(opts.n !== undefined ? { n: opts.n } : {}), status: "running", started_at: new Date().toISOString(), finished_at: null, lines: [], error: null, spent_usd: 0, cap_usd };
   const spent = () => {
     try {
       return deps.llm.spend().total_usd;

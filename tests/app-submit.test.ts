@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 import QRCode from "qrcode";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stampViewer } from "@/lib/app/access";
@@ -377,6 +378,64 @@ describe("submit, review and report", () => {
     expect((await mockSummary(mockDir, 1))!.status).toBe("submitted");
     await removeUploadAction(jsonPost({ file: photo.upload!.file }), COURSE, "1", env());
     expect((await mockSummary(mockDir, 1))!.status).toBe("ready");
+  });
+
+  it("a picture whose header declares a huge size is refused before it is decoded", async () => {
+    const chunk = (type: string, data: Buffer) => {
+      const len = Buffer.alloc(4);
+      len.writeUInt32BE(data.length);
+      const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+      const crc = Buffer.alloc(4);
+      crc.writeUInt32BE(crc32(body));
+      return Buffer.concat([len, body, crc]);
+    };
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(30_000, 0); // 30000 x 30000 = 900 megapixels
+    ihdr.writeUInt32BE(30_000, 4);
+    ihdr.set([8, 2, 0, 0, 0], 8);
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(Buffer.alloc(64))), chunk("IEND", Buffer.alloc(0))]);
+    const res = await upload(new Uint8Array(png), "huge.png");
+    expect(res.status).toBe(415);
+    expect(res.error).toMatch(/too large/i);
+    expect(existsSync(path.join(mockDir, "uploads")) ? (await readdir(path.join(mockDir, "uploads"))).filter((f) => f !== "index.json") : []).toEqual([]);
+  });
+
+  it("a HEIC whose size box declares a huge picture, or has none, is refused before decoding", async () => {
+    const box = (type: string, data: Buffer) => {
+      const len = Buffer.alloc(4);
+      len.writeUInt32BE(8 + data.length);
+      return Buffer.concat([len, Buffer.from(type, "ascii"), data]);
+    };
+    const ftyp = box("ftyp", Buffer.concat([Buffer.from("heic"), Buffer.alloc(4), Buffer.from("mif1heic")]));
+    const ispe = Buffer.alloc(12);
+    ispe.writeUInt32BE(20_000, 4);
+    ispe.writeUInt32BE(20_000, 8);
+    const huge = await upload(new Uint8Array(Buffer.concat([ftyp, box("meta", box("ispe", ispe))])), "huge.heic");
+    expect(huge.status).toBe(415);
+    expect(huge.error).toMatch(/too large/i);
+    const noSize = await upload(new Uint8Array(Buffer.concat([ftyp, box("meta", Buffer.alloc(16))])), "odd.heic");
+    expect(noSize.status).toBe(415);
+  });
+
+  it("a running job for mock 2 does not disable mock 1's buttons", async () => {
+    const mock2 = path.join(courseDir, "study", "mock-2");
+    await mkdir(mock2, { recursive: true });
+    await writeFile(path.join(mock2, "exam.json"), JSON.stringify({ ...exam, id: "ex-sub2" }));
+    await upload(await pagePhoto(EXAM_ID, 1));
+    // Mock 2 gets a photo and a read job that stays running until released.
+    const req = await uploadRequest(await pagePhoto("ex-sub2", 1), "p.png");
+    expect((await uploadAction(req, COURSE, "2", env())).status).toBe(200);
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const res = await readAction(jsonPost({}), COURSE, "2", env({ study: { readMock: async () => (await held, ok(null)) } }));
+    expect(res.status).toBe(202);
+    const id = ((await res.json()) as { id: string }).id;
+    expect(jobStatus(courseDir, id).data).toMatchObject({ status: "running", n: 2 });
+    expect((await submitPage(root, COURSE, "1"))!.job).toBeNull();
+    expect((await reviewPage(root, COURSE, "1"))!.job).toBeNull();
+    expect((await submitPage(root, COURSE, "2"))!.job).toMatchObject({ id, status: "running" });
+    release();
+    await finished(id);
   });
 
   it("token QR not rendered for a LAN viewer", async () => {
