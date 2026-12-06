@@ -29,7 +29,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 type Call = { fn: string; args: unknown[] };
 
 /** An in-memory job queue that records every call; heartbeats answer `alive()`. */
-function fakeQueue(opts: { spent?: number; reserve?: boolean; alive?: () => boolean; heartbeat?: () => boolean; userSpentThrows?: boolean } = {}) {
+function fakeQueue(opts: { spent?: number; reserve?: boolean; alive?: () => boolean; heartbeat?: () => boolean; userSpentThrows?: boolean; settle?: () => boolean } = {}) {
   const calls: Call[] = [];
   const rec = (fn: string, ...args: unknown[]) => calls.push({ fn, args });
   const queue: JobQueue = {
@@ -67,7 +67,7 @@ function fakeQueue(opts: { spent?: number; reserve?: boolean; alive?: () => bool
     },
     async settleSpend(job, worker, actual) {
       rec("settleSpend", job, worker, actual);
-      return true;
+      return opts.settle ? opts.settle() : true;
     },
   };
   const of = (fn: string) => calls.filter((c) => c.fn === fn);
@@ -614,5 +614,40 @@ describe("probeCacheDir", () => {
     const probe = await probeCacheDir(dir);
     expect(probe.error).toMatch(/CALL_CACHE_DIR/);
     expect(probe.error).toMatch(/writ/i);
+  });
+});
+
+describe("runJob settles before finishing", () => {
+  it("a failed job settles its spend before finish_job, so finish never refunds spend it did not see", async () => {
+    // A failing command, and a course that cannot be mirrored (after the reservation, before the command).
+    const courses: Record<string, string>[] = [{ [`${PREFIX}2024-final.pdf`]: "pdf" }, { [`${PREFIX}study/../x`]: "x" }];
+    for (const objects of courses) {
+      const q = fakeQueue();
+      const { files } = fakeFiles(objects);
+      const result = await runJob(job("prep", {}), env(q.queue, files, fakeLlm({}), { commands: { prep: async () => err("boom", 422) } }));
+      expect(result.status).toBe("failed");
+      const order = q.calls.map((c) => c.fn).filter((fn) => fn === "settleSpend" || fn === "finish");
+      expect(order).toEqual(["settleSpend", "finish"]);
+    }
+  });
+
+  it("a done job retries a settlement whose answer was lost, once", async () => {
+    let tries = 0;
+    const q = fakeQueue({
+      settle: () => {
+        if (++tries === 1) throw new Error("socket hang up");
+        return true;
+      },
+    });
+    const { files } = fakeFiles({ [`${PREFIX}2024-final.pdf`]: "pdf" });
+    const result = await runJob(job("prep", {}), env(q.queue, files, fakeLlm({}), { commands: { prep: async () => ok(null) } }));
+    expect(result.status).toBe("done");
+    expect(q.of("settleSpend")).toHaveLength(2);
+  });
+
+  it("a job refused before any reservation does not try to settle", async () => {
+    const q = fakeQueue();
+    await runJob(job("exam", { questions: "lots" }), env(q.queue, fakeFiles({}).files, fakeLlm({})));
+    expect(q.of("settleSpend")).toHaveLength(0);
   });
 });

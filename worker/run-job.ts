@@ -143,8 +143,11 @@ function dispatch(job: JobRow, input: unknown, dir: string, io: StudyIo, command
  */
 export async function runJob(job: JobRow, env: WorkerEnv): Promise<JobOutcome> {
   const { queue, worker } = env;
+  let reserved = false;
   let settled = false;
   const fail = async (error: string): Promise<JobOutcome> => {
+    // Settle first: finish_job refunds any reservation still on the row from the last reported spend, which can lag.
+    await settle();
     // finish_job is false when this worker no longer holds the job (requeued or stopped meanwhile).
     const held = await queue.finish(job.id, worker, "failed", error).catch((e: unknown) => {
       console.error(`job ${job.id}: could not be finished: ${message(e)}`);
@@ -176,6 +179,7 @@ export async function runJob(job: JobRow, env: WorkerEnv): Promise<JobOutcome> {
     if (!(await queue.reserveForJob(job.id, worker, budget, env.userCapUsd))) {
       return await fail(`Spend cap reached: other jobs have reserved the rest of your ${usd(env.userCapUsd)} spend cap. Wait for them to finish and try again.`);
     }
+    reserved = true;
   } catch (e) {
     return fail(`The spend cap could not be checked: ${message(e)}. Try again.`);
   }
@@ -285,7 +289,8 @@ export async function runJob(job: JobRow, env: WorkerEnv): Promise<JobOutcome> {
     timers.forEach(clearInterval);
     await flush();
     if (lost) return { status: "lost", error: null };
-    await settle();
+    // The done path retries a settlement whose answer was lost; finish_job refunds whatever is still reserved anyway.
+    await settle(2);
     if (result.error !== null) return await fail(result.error);
     const held = await queue.finish(job.id, worker, "done", null).catch(() => false);
     return held ? { status: "done", error: null } : { status: "lost", error: null };
@@ -296,13 +301,16 @@ export async function runJob(job: JobRow, env: WorkerEnv): Promise<JobOutcome> {
     if (dir) await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
 
-  /** Settles the reservation to the actual spend, once, within a short timeout. */
-  async function settle(): Promise<void> {
-    if (settled) return;
+  /** Settles the reservation to the actual spend, once per job, each try within a short timeout. No-op before a reservation. */
+  async function settle(tries = 1): Promise<void> {
+    if (settled || !reserved) return;
     settled = true;
     const actual = deps ? tidy(deps.llm.spend().total_usd) : 0;
-    const timeout = new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), env.settleTimeoutMs ?? 5_000).unref());
-    const outcome = await Promise.race([queue.settleSpend(job.id, worker, actual), timeout]).catch((e: unknown) => `error: ${message(e)}`);
-    if (outcome !== true) console.error(`job ${job.id}: spend not settled (${outcome}); requeue refunds reserved minus reported spend`);
+    for (let attempt = 1; attempt <= tries; attempt++) {
+      const timeout = new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), env.settleTimeoutMs ?? 5_000).unref());
+      const outcome = await Promise.race([queue.settleSpend(job.id, worker, actual), timeout]).catch((e: unknown) => `error: ${message(e)}`);
+      if (outcome === true) return;
+      console.error(`job ${job.id}: spend not settled (${outcome}, try ${attempt} of ${tries}); finish_job or the requeue refunds what is still reserved`);
+    }
   }
 }

@@ -7,6 +7,10 @@ if [ "$(id -u)" = "0" ]; then
   mkdir -p "$dir"
   chown node:node "$dir"
   find "$dir" ! -user node -exec chown node:node {} +
+  # setpriv keeps root's environment: point HOME at node's own home so npm and Chromium write their caches there.
+  mkdir -p /home/node
+  chown node:node /home/node
+  export HOME=/home/node USER=node
   exec setpriv --reuid=node --regid=node --init-groups "$@"
 fi
 exec "$@"

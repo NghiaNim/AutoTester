@@ -166,11 +166,28 @@ as $$
 declare
   n integer;
 begin
-  update public.jobs j
-     set status = finish_job.status, error = finish_job.error, finished_at = now()
-   where j.id = job and j.claimed_by = worker and j.status = 'running'
-     and finish_job.status in ('done', 'failed', 'stopped');
-  get diagnostics n = row_count;
+  -- One statement: finish the row, zero its reservation and give back whatever was reserved but not reported spent
+  -- (normally 0, because the worker settles first; this covers a lost settle or reserve response).
+  with target as (
+    select j.id, j.user_id, greatest(j.reserved_usd - j.spent_usd, 0) as refund
+      from public.jobs j
+     where j.id = job and j.claimed_by = worker and j.status = 'running'
+       and finish_job.status in ('done', 'failed', 'stopped')
+       for update
+  ), finished as (
+    update public.jobs j
+       set status = finish_job.status, error = finish_job.error, finished_at = now(), reserved_usd = 0
+      from target t
+     where j.id = t.id
+    returning t.user_id, t.refund
+  ), refunded as (
+    update public.spend s
+       set total_usd = greatest(s.total_usd - f.refund, 0)
+      from finished f
+     where s.user_id = f.user_id and f.refund > 0
+    returning 1
+  )
+  select count(*) into n from finished;
   return n > 0;
 end;
 $$;

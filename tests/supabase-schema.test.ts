@@ -89,6 +89,11 @@ describe("hosted schema (static SQL checks)", () => {
     expect(requeue).toMatch(/greatest\(\s*\w*\.?reserved_usd - \w*\.?spent_usd,\s*0\s*\)/);
     expect(requeue).toMatch(/reserved_usd = 0/);
     expect(requeue).toMatch(/update public\.spend/);
+    // Finishing a job gives back any reservation still on it, in the same statement, and zeroes it.
+    const finish = body("finish_job");
+    expect(finish).toMatch(/greatest\(\s*\w*\.?reserved_usd - \w*\.?spent_usd,\s*0\s*\)/);
+    expect(finish).toMatch(/reserved_usd = 0/);
+    expect(finish).toMatch(/update public\.spend/);
   });
 
   it("requeues stale jobs after 2 minutes up to 3 attempts", () => {
