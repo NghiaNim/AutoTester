@@ -1,11 +1,13 @@
 # The job worker: node 22, Chromium and fonts for the PDF renders, the repo's code run with tsx.
 # Build from the repo root: docker build -f worker/Dockerfile -t mts-worker .
 # Mount a persistent volume at /data (the paid-answer cache lives in CALL_CACHE_DIR=/data/llm-cache).
-FROM node:22-slim
+# Pinned to Debian bookworm, whose util-linux provides setpriv (the entrypoint drops root with it).
+FROM node:22-bookworm-slim
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends chromium ca-certificates fonts-liberation fonts-dejavu-core fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji \
-  && rm -rf /var/lib/apt/lists/*
+  && apt-get install -y --no-install-recommends util-linux chromium ca-certificates fonts-liberation fonts-dejavu-core fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji \
+  && rm -rf /var/lib/apt/lists/* \
+  && command -v setpriv
 
 ENV CHROME_PATH=/usr/bin/chromium \
   CHROME_NO_SANDBOX=1 \

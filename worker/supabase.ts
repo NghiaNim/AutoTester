@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { JobQueue, JobRow } from "./queue";
+import type { JobQueue, JobRow, Reservation } from "./queue";
 import type { CourseFiles } from "./storage";
 
 const BUCKET = "courses";
@@ -56,7 +56,11 @@ export function supabaseQueue(db: SupabaseClient): JobQueue {
       if (error) throw new Error(`spend: ${error.message}`);
       return data ? Number((data as { total_usd: unknown }).total_usd) : 0;
     },
-    reserveForJob: (job, worker, usd, cap) => rpc<boolean>(db, "reserve_spend_for_job", { job, worker, usd, cap }),
+    async reserveForJob(job, worker, usd, cap, dailyCap) {
+      const answer = await rpc<string>(db, "reserve_spend_for_job", { job, worker, usd, cap, daily_cap: dailyCap });
+      if (answer === "ok" || answer === "user_cap" || answer === "daily_cap" || answer === "refused") return answer as Reservation;
+      throw new Error(`reserve_spend_for_job: unexpected answer ${JSON.stringify(answer)}`);
+    },
     settleSpend: (job, worker, actual) => rpc<boolean>(db, "settle_job_spend", { job, worker, actual }),
   };
 }
@@ -87,6 +91,10 @@ export function supabaseFiles(db: SupabaseClient): CourseFiles {
     async upload(name, bytes) {
       const { error } = await bucket().upload(name, bytes, { upsert: true, contentType: contentType(name) });
       if (error) throw new Error(`upload ${name}: ${error.message}`);
+    },
+    async remove(name) {
+      const { error } = await bucket().remove([name]);
+      if (error) throw new Error(`remove ${name}: ${error.message}`);
     },
   };
 }

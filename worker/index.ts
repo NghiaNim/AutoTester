@@ -41,6 +41,7 @@ async function main(): Promise<void> {
     worker,
     userCapUsd: positive("USER_SPEND_CAP_USD", 5),
     jobCapUsd: positive("JOB_SPEND_CAP_USD", 2),
+    dailyCapUsd: positive("GLOBAL_DAILY_CAP_USD", 25),
     makeDeps: (job) => workerDeps(job),
     maxCallUsd: positive("MAX_CALL_USD", 0.25),
     signal: controller.signal,
@@ -51,7 +52,7 @@ async function main(): Promise<void> {
   const cacheDir = process.env.CALL_CACHE_DIR?.trim() ?? "";
   const probe = await probeCacheDir(cacheDir);
   if (probe.error !== null) throw new Error(probe.error);
-  console.log(`worker ${worker}: waiting for jobs (user cap $${env.userCapUsd}, job cap $${env.jobCapUsd})`);
+  console.log(`worker ${worker}: waiting for jobs (user cap $${env.userCapUsd}, job cap $${env.jobCapUsd}, daily cap for everyone $${env.dailyCapUsd}, max call $${env.maxCallUsd})`);
   const deleteRequests = supabaseDeleteRequests(db);
   await runWorker(env, {
     idleMs: positive("WORKER_IDLE_MS", 3000),

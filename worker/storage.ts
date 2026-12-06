@@ -11,6 +11,32 @@ export interface CourseFiles {
   download(name: string): Promise<Uint8Array>;
   /** Writes (or overwrites) one object. */
   upload(name: string, bytes: Uint8Array): Promise<void>;
+  /** Removes one object (no error when it is already gone). */
+  remove(name: string): Promise<void>;
+}
+
+/** The marker the app sets in a course when its files change; prep redoes every output while it exists. */
+export const REDO_MARKER = "study/.redo-pending";
+
+/**
+ * Which course files a job needs, as a test on names below the course folder. Each job gets only these, so a job never
+ * downloads (or can be fed) more than its command reads:
+ * - prep: the course's own files (top level, with course.json) and the json files at the top of study/;
+ * - exam: course.json, the files at the top of study/, and every mock's exam.json (earlier questions to avoid, and the
+ *   next free number) and rounds.json (a failed mock's retry rounds);
+ * - read and grade: the json files at the top of study/ and that mock's whole folder (exam, key, photos, readings).
+ */
+export function jobFiles(kind: "prep" | "exam" | "read" | "grade", mock?: number): (rel: string) => boolean {
+  const studyJson = (rel: string) => /^study\/[^/]+\.json$/.test(rel);
+  switch (kind) {
+    case "prep":
+      return (rel) => !rel.includes("/") || studyJson(rel);
+    case "exam":
+      return (rel) => rel === "course.json" || /^study\/[^/]+$/.test(rel) || /^study\/mock-\d+\/(exam|rounds)\.json$/.test(rel);
+    case "read":
+    case "grade":
+      return (rel) => studyJson(rel) || (mock !== undefined && rel.startsWith(`study/mock-${mock}/`));
+  }
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -45,10 +71,10 @@ function inside(dir: string, rel: string): string | null {
 export type Snapshot = Map<string, string>;
 
 /**
- * Copies every object under `prefix` into `dir` (a fresh, empty folder). All names are checked before anything is
- * downloaded, so one bad name refuses the whole course. Returns the hash of each file as mirrored.
+ * Copies the objects under `prefix` that `keep` accepts into `dir` (a fresh, empty folder). All names are checked before
+ * anything is downloaded, so one bad name refuses the whole course. Returns the hash of each file as mirrored.
  */
-export async function mirrorDown(files: CourseFiles, prefix: string, dir: string): Promise<Result<Snapshot>> {
+export async function mirrorDown(files: CourseFiles, prefix: string, dir: string, keep: (rel: string) => boolean = () => true): Promise<Result<Snapshot>> {
   const names = await files.list(prefix);
   const rels: string[] = [];
   for (const name of names) {
@@ -57,7 +83,7 @@ export async function mirrorDown(files: CourseFiles, prefix: string, dir: string
     const safe = safeObjectName(rel);
     if (safe.error !== null) return safe;
     if (inside(dir, rel) === null) return err(`Object name "${rel}" would land outside the job folder, so it was refused`, 422);
-    rels.push(rel);
+    if (keep(rel)) rels.push(rel);
   }
   const snapshot: Snapshot = new Map();
   for (const rel of rels) {

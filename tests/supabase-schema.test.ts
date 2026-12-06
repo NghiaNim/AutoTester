@@ -8,10 +8,71 @@ const sql = readFileSync(join(process.cwd(), "supabase/migrations/0001_app.sql")
 
 const tables = [...sql.matchAll(/create table (?:if not exists )?public\.(\w+)/g)].map((m) => m[1]);
 const userTables = ["courses", "jobs", "attempts", "spend"];
+const serviceTables = ["llm_cache", "delete_requests", "upload_signs", "daily_spend", "spend_ledger"];
 
 describe("hosted schema (static SQL checks)", () => {
   it("defines the expected tables", () => {
-    expect(tables.sort()).toEqual([...userTables, "llm_cache", "delete_requests"].sort());
+    expect(tables.sort()).toEqual([...userTables, ...serviceTables].sort());
+  });
+
+  it("keeps the service-only tables closed to users: RLS on, no policies, no grants", () => {
+    for (const t of serviceTables) {
+      expect(sql, t).toMatch(new RegExp(`alter table public\\.${t} enable row level security`));
+      expect(sql, t).not.toMatch(new RegExp(`create policy [^;]*on public\\.${t}\\b`));
+      expect(sql, t).toMatch(new RegExp(`revoke all on public\\.${t} from anon, authenticated`));
+    }
+  });
+
+  it("users cannot insert courses themselves: the server creates them after counting", () => {
+    expect(sql).not.toMatch(/create policy [^;]*on public\.courses\s+for insert/);
+    expect(sql).toMatch(/revoke insert on public\.courses from authenticated, anon/);
+  });
+
+  it("records upload signs (service only) so pending uploads can be counted and capped", () => {
+    const table = sql.match(/create table public\.upload_signs \(([\s\S]*?)\n\);/)?.[1] ?? "";
+    expect(table).toMatch(/id uuid primary key/);
+    expect(table).toMatch(/user_id uuid not null/);
+    expect(table).toMatch(/course_id uuid not null/);
+    expect(table).toMatch(/size bigint not null/);
+    expect(table).toMatch(/created_at timestamptz not null default now\(\)/);
+    expect(table).toMatch(/finished_at timestamptz/);
+    expect(sql).toMatch(/create index [^;]*on public\.upload_signs \(user_id, created_at\)/);
+  });
+
+  it("keeps a spend ledger by email hash that outlives the user, and seeds a new user's spend from it", () => {
+    const table = sql.match(/create table public\.spend_ledger \(([\s\S]*?)\n\);/)?.[1] ?? "";
+    expect(table).toMatch(/email_hash text primary key/);
+    expect(table).toMatch(/total_usd numeric not null/);
+    expect(table).not.toMatch(/references/);
+    const hash = /encode\(sha256\(convert_to\(lower\([\w.]*email\), 'utf8'\)\), 'hex'\)/;
+    const record = sql.match(/create or replace function public\.record_spend_ledger\b[\s\S]*?\$\$;/)?.[0] ?? "";
+    expect(record).toMatch(hash);
+    expect(record).toMatch(/greatest\(l\.total_usd, excluded\.total_usd\)/);
+    const seed = sql.match(/create or replace function public\.seed_spend_from_ledger\b[\s\S]*?\$\$;/)?.[0] ?? "";
+    expect(seed).toMatch(hash);
+    expect(seed).toMatch(/insert into public\.spend/);
+    expect(sql).toMatch(/create trigger seed_spend_from_ledger after insert on auth\.users for each row execute function public\.seed_spend_from_ledger\(\)/);
+  });
+
+  it("enforces a global daily cap inside reserve_spend_for_job, and every refund or settlement adjusts that day", () => {
+    const table = sql.match(/create table public\.daily_spend \(([\s\S]*?)\n\);/)?.[1] ?? "";
+    expect(table).toMatch(/day date primary key/);
+    expect(table).toMatch(/total_usd numeric not null default 0/);
+    expect(sql).toMatch(/reserved_on date/);
+    const body = (name: string) => sql.match(new RegExp(`create or replace function public\\.${name}\\b[\\s\\S]*?\\$\\$;`))?.[0] ?? "";
+    const reserve = body("reserve_spend_for_job");
+    expect(reserve).toContain("function public.reserve_spend_for_job(job uuid, worker text, usd numeric, cap numeric, daily_cap numeric)");
+    expect(reserve).toContain("returns text");
+    expect(reserve).toMatch(/insert into public\.daily_spend/);
+    expect(reserve).toMatch(/<= daily_cap/);
+    expect(reserve).toContain("'daily_cap'");
+    expect(reserve).toContain("'user_cap'");
+    // A refusal by the user cap gives the day back what it had just taken.
+    expect(reserve).toMatch(/update public\.daily_spend set total_usd = greatest\(total_usd - usd, 0\)/);
+    for (const name of ["settle_job_spend", "finish_job", "requeue_stale_jobs"]) {
+      expect(body(name), name).toMatch(/update public\.daily_spend/);
+      expect(body(name), name).toMatch(/reserved_on/);
+    }
   });
 
   it("keeps delete requests service-only and outliving the auth user", () => {
@@ -64,8 +125,8 @@ describe("hosted schema (static SQL checks)", () => {
       "heartbeat(uuid, text)",
       "finish_job(uuid, text, text, text)",
       "append_job_lines(uuid, text, jsonb, numeric)",
-      "reserve_spend(uuid, numeric, numeric)",
-      "reserve_spend_for_job(uuid, text, numeric, numeric)",
+      "reserve_spend_for_job(uuid, text, numeric, numeric, numeric)",
+      "record_spend_ledger(uuid)",
       "settle_job_spend(uuid, text, numeric)",
       "requeue_stale_jobs()",
       "add_spend(uuid, numeric)",
@@ -74,12 +135,15 @@ describe("hosted schema (static SQL checks)", () => {
       expect(sql, fn).toMatch(new RegExp(`revoke all on function public\\.${f}\\s+from public, anon, authenticated`));
       expect(sql, fn).toMatch(new RegExp(`grant execute on function public\\.${f}\\s+to service_role`));
     }
-    for (const name of ["claim_job", "heartbeat", "finish_job", "append_job_lines", "add_spend", "reserve_spend", "reserve_spend_for_job", "settle_job_spend", "requeue_stale_jobs"]) {
+    for (const name of ["claim_job", "heartbeat", "finish_job", "append_job_lines", "add_spend", "reserve_spend_for_job", "settle_job_spend", "requeue_stale_jobs", "record_spend_ledger", "seed_spend_from_ledger"]) {
       const body = sql.match(new RegExp(`create or replace function public\\.${name}[\\s\\S]*?\\$\\$;`))?.[0] ?? "";
       expect(body, name).toContain("security definer");
       expect(body, name).toContain("set search_path = ''");
     }
     expect(sql).toContain("for update skip locked");
+    // The old reserve without a job (no daily cap) is gone.
+    expect(sql).not.toMatch(/function public\.reserve_spend\(/);
+    expect(sql).toMatch(/revoke all on function public\.seed_spend_from_ledger\(\)\s+from public, anon, authenticated/);
   });
 
   it("records each job's reservation, so a crash or redeploy cannot leak it", () => {
@@ -119,6 +183,8 @@ describe("hosted schema (static SQL checks)", () => {
     expect(select).not.toBeNull();
     expect(select![0]).toContain("bucket_id = 'courses'");
     expect(select![0]).toContain("(storage.foldername(name))[1] = (select auth.uid())::text");
+    // Answer keys are never readable as the user: the server serves key.pdf with the service key once the mock is graded.
+    expect(select![0]).toContain("storage.filename(name) not like 'key.%'");
     // Only the server (service key) writes Storage: no insert, update, delete or all policy on storage.objects.
     for (const op of ["insert", "update", "delete", "all"]) {
       expect(sql, op).not.toMatch(new RegExp(`create policy [^;]*on storage\\.objects\\s+for ${op}\\b`));

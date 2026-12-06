@@ -7,9 +7,10 @@ import type { LlmClient } from "@/lib/openrouter/client";
 import type { PipelineDeps } from "@/lib/pipeline";
 import { exam, gradeMock, prep, readMock } from "@/lib/study/commands";
 import type { StudyIo } from "@/lib/study/commands";
+import { CALL_CONCURRENCY, DEFAULT_MAX_CALL_USD, MIN_JOB_USD, inFlightMargin, jobBudget, minJobBudget } from "@/lib/app/spend-rule";
 import { Result, err } from "@/lib/utils/result";
 import type { JobQueue, JobRow } from "./queue";
-import { changedOutputs, coursePrefix, mirrorDown } from "./storage";
+import { REDO_MARKER, changedOutputs, coursePrefix, jobFiles, mirrorDown } from "./storage";
 import type { Snapshot } from "./storage";
 import type { CourseFiles } from "./storage";
 
@@ -34,6 +35,8 @@ export type WorkerEnv = {
   userCapUsd: number;
   /** Most one job may spend (JOB_SPEND_CAP_USD); the job row's own cap_usd can lower it. */
   jobCapUsd: number;
+  /** Most all users together may reserve or spend in one UTC day (GLOBAL_DAILY_CAP_USD, default $25). */
+  dailyCapUsd?: number;
   /** Deps for one job; the model client must refuse paid calls past `budgetUsd` and cache under the user's own folder. */
   makeDeps: (job: { budgetUsd: number; userId: string }) => Result<PipelineDeps>;
   commands?: Partial<Commands>;
@@ -70,7 +73,6 @@ const INPUTS = {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const cents = (usd: number) => Math.floor(usd * 100 + 1e-9) / 100;
 const usd = (v: number) => `$${v.toFixed(2)}`;
 const tidy = (v: number) => Math.round(v * 1e6) / 1e6;
 
@@ -174,19 +176,28 @@ export async function runJob(job: JobRow, env: WorkerEnv): Promise<JobOutcome> {
 
   // Spend: reserve the whole budget on the job row (atomic against the cap). The model client gets the reservation
   // minus a margin for the calls that can be in flight when it reaches its budget, so the cap holds.
-  const margin = tidy((env.callConcurrency ?? 4) * (env.maxCallUsd ?? 0.25));
+  // The same rule as the web's (lib/app/spend-rule.ts), so a job the web queued is not refused here for a different reason.
+  const concurrency = env.callConcurrency ?? CALL_CONCURRENCY;
+  const maxCall = env.maxCallUsd ?? DEFAULT_MAX_CALL_USD;
+  const margin = inFlightMargin(maxCall, concurrency);
+  const dailyCap = env.dailyCapUsd ?? 25;
   let budget: number;
   try {
     const spent = await queue.userSpent(job.user_id);
     const remaining = Math.max(0, env.userCapUsd - spent);
-    budget = cents(Math.min(env.jobCapUsd, job.cap_usd ?? Infinity, remaining));
-    const need = margin + (env.minJobUsd ?? 0.05);
+    budget = jobBudget({ jobCapUsd: env.jobCapUsd, rowCapUsd: job.cap_usd, userCapUsd: env.userCapUsd, spentUsd: spent });
+    const need = minJobBudget(maxCall, concurrency, env.minJobUsd ?? MIN_JOB_USD);
     if (budget < need) {
       return await fail(
         `Spend cap reached: ${usd(remaining)} of your ${usd(env.userCapUsd)} spend cap is left, and a job needs at least ${usd(need)} (model calls running at once can cost up to ${usd(margin)}). This job was not started.`,
       );
     }
-    if (!(await queue.reserveForJob(job.id, worker, budget, env.userCapUsd))) {
+    const reservation = await queue.reserveForJob(job.id, worker, budget, env.userCapUsd, dailyCap);
+    if (reservation === "daily_cap") {
+      return await fail("The app's daily spending limit for everyone is reached for today, so this job was not started. Try again tomorrow (the limit resets at midnight UTC).");
+    }
+    if (reservation === "refused") return await fail("This worker no longer holds the job, so its spend could not be reserved. Try again.");
+    if (reservation !== "ok") {
       return await fail(`Spend cap reached: other jobs have reserved the rest of your ${usd(env.userCapUsd)} spend cap. Wait for them to finish and try again.`);
     }
     reserved = true;
@@ -267,7 +278,8 @@ export async function runJob(job: JobRow, env: WorkerEnv): Promise<JobOutcome> {
 
     dir = await mkdtemp(path.join(env.tmpRoot ?? tmpdir(), "mts-job-"));
     const course = path.join(dir, "course");
-    const mirrored = await mirrorDown(env.files, prefix.data, course).catch((e: unknown) => err<Snapshot>(`The course files could not be fetched: ${message(e)}`, 502));
+    const mock = (parsed.data as { n?: number }).n;
+    const mirrored = await mirrorDown(env.files, prefix.data, course, jobFiles(job.kind, mock)).catch((e: unknown) => err<Snapshot>(`The course files could not be fetched: ${message(e)}`, 502));
     if (interrupted()) return interrupted()!;
     if (lost) return { status: "lost", error: null };
     if (mirrored.error !== null) return await fail(mirrored.error);
@@ -302,6 +314,14 @@ export async function runJob(job: JobRow, env: WorkerEnv): Promise<JobOutcome> {
     // The done path retries a settlement whose answer was lost; finish_job refunds whatever is still reserved anyway.
     await settle(2);
     if (result.error !== null) return await fail(result.error);
+    // A prep that finished has rebuilt from the current files: the app's "files changed" marker can go.
+    if (job.kind === "prep") {
+      try {
+        await env.files.remove(prefix.data + REDO_MARKER);
+      } catch (e) {
+        return await fail(`The course was read, but its "files changed" mark could not be cleared: ${message(e)}. Run it again; answers already paid for are cached.`);
+      }
+    }
     const held = await queue.finish(job.id, worker, "done", null).catch(() => false);
     return held ? { status: "done", error: null } : { status: "lost", error: null };
   } finally {

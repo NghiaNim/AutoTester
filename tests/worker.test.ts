@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { LlmClient, StructuredRequest } from "@/lib/openrouter/client";
-import { chromeArgs } from "@/lib/render/chrome";
+import { chromeArgs, chromePath } from "@/lib/render/chrome";
 import { err, ok } from "@/lib/utils/result";
 import { probeCacheDir, workerDeps } from "@/worker/deps";
 import { workOnce } from "@/worker/loop";
@@ -29,7 +29,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 type Call = { fn: string; args: unknown[] };
 
 /** An in-memory job queue that records every call; heartbeats answer `alive()`. */
-function fakeQueue(opts: { spent?: number; reserve?: boolean; alive?: () => boolean; heartbeat?: () => boolean; userSpentThrows?: boolean; settle?: () => boolean } = {}) {
+function fakeQueue(opts: { spent?: number; reserve?: boolean | "user_cap" | "daily_cap" | "refused"; alive?: () => boolean; heartbeat?: () => boolean; userSpentThrows?: boolean; settle?: () => boolean } = {}) {
   const calls: Call[] = [];
   const rec = (fn: string, ...args: unknown[]) => calls.push({ fn, args });
   const queue: JobQueue = {
@@ -61,9 +61,9 @@ function fakeQueue(opts: { spent?: number; reserve?: boolean; alive?: () => bool
       if (opts.userSpentThrows) throw new Error("database unreachable");
       return opts.spent ?? 0;
     },
-    async reserveForJob(job, worker, usd, cap) {
-      rec("reserveForJob", job, worker, usd, cap);
-      return opts.reserve ?? true;
+    async reserveForJob(job, worker, usd, cap, dailyCap) {
+      rec("reserveForJob", job, worker, usd, cap, dailyCap);
+      return opts.reserve === undefined || opts.reserve === true ? "ok" : opts.reserve === false ? "user_cap" : opts.reserve;
     },
     async settleSpend(job, worker, actual) {
       rec("settleSpend", job, worker, actual);
@@ -79,6 +79,7 @@ function fakeQueue(opts: { spent?: number; reserve?: boolean; alive?: () => bool
 function fakeFiles(objects: Record<string, Uint8Array | string>) {
   const store = new Map(Object.entries(objects).map(([k, v]) => [k, typeof v === "string" ? new TextEncoder().encode(v) : v]));
   const uploads: string[] = [];
+  const removed: string[] = [];
   const files: CourseFiles = {
     async list(prefix) {
       return [...store.keys()].filter((k) => k.startsWith(prefix));
@@ -92,8 +93,12 @@ function fakeFiles(objects: Record<string, Uint8Array | string>) {
       uploads.push(name);
       store.set(name, bytes);
     },
+    async remove(name) {
+      removed.push(name);
+      store.delete(name);
+    },
   };
-  return { files, store, uploads };
+  return { files, store, uploads, removed };
 }
 
 const job = (kind: JobRow["kind"], input: unknown = {}, extra: Partial<JobRow> = {}): JobRow => ({
@@ -367,7 +372,7 @@ describe("runJob", () => {
     );
     // Remaining is $1 of the $5 cap, under the $2 per-job cap; the client keeps 4 calls × $0.10 in hand.
     expect(budget).toBe(0.6);
-    expect(q.of("reserveForJob")[0]!.args).toEqual([job("prep").id, WORKER, 1, 5]);
+    expect(q.of("reserveForJob")[0]!.args).toEqual([job("prep").id, WORKER, 1, 5, 25]);
     expect(q.of("settleSpend")[0]!.args).toEqual([job("prep").id, WORKER, 0.25]);
     expect(q.of("appendLines").at(-1)!.args[3]).toBe(0.25);
   });
@@ -664,5 +669,135 @@ describe("read job records its photos", () => {
     const bad = fakeFiles(photos);
     await runJob(job("read", { n: 1 }), env(fakeQueue().queue, bad.files, fakeLlm({}), { commands: { readMock: async () => err("could not read", 422) } }));
     expect(bad.uploads).not.toContain(`${PREFIX}study/mock-1/uploads/read-set.json`);
+  });
+});
+
+describe("runJob: global daily cap", () => {
+  it("passes GLOBAL_DAILY_CAP_USD to the reservation, and a day past it fails the job with a readable message before any call", async () => {
+    const q = fakeQueue({ reserve: "daily_cap" });
+    const { files } = fakeFiles({ [`${PREFIX}2024-final.pdf`]: "pdf" });
+    let ran = false;
+    const result = await runJob(job("prep"), env(q.queue, files, fakeLlm({}), { dailyCapUsd: 40, commands: { prep: async () => ((ran = true), ok(null)) } }));
+    expect(result.status).toBe("failed");
+    expect(ran).toBe(false);
+    expect(q.of("reserveForJob")[0]!.args[4]).toBe(40);
+    expect(String(q.of("finish")[0]!.args[3])).toMatch(/daily spending limit/i);
+  });
+});
+
+describe("runJob mirrors only what the job needs", () => {
+  const course = {
+    [`${PREFIX}exam-final.pdf`]: "pdf",
+    [`${PREFIX}lecture-week1.pdf`]: "pdf",
+    [`${PREFIX}course.json`]: "{}",
+    [`${PREFIX}study/style.json`]: "{}",
+    [`${PREFIX}study/.generated.json`]: "{}",
+    [`${PREFIX}study/.redo-pending`]: "",
+    [`${PREFIX}study/notes.txt`]: "n",
+    [`${PREFIX}study/mock-1/exam.json`]: "{}",
+    [`${PREFIX}study/mock-1/key.json`]: "{}",
+    [`${PREFIX}study/mock-1/key.pdf`]: "pdf",
+    [`${PREFIX}study/mock-1/uploads/1700000000000-0.jpg`]: "jpg",
+    [`${PREFIX}study/mock-2/exam.json`]: "{}",
+    [`${PREFIX}study/mock-2/rounds.json`]: "{}",
+    [`${PREFIX}study/mock-2/uploads/1700000000000-0.jpg`]: "jpg",
+    [`${PREFIX}study/mock-3/rounds.json`]: "{}",
+    [`${PREFIX}study/mock-3/blueprint.json`]: "{}",
+  };
+  async function seen(dir: string, sub = ""): Promise<string[]> {
+    const out: string[] = [];
+    for (const name of await readdir(path.join(dir, sub))) {
+      const rel = sub ? `${sub}/${name}` : name;
+      if ((await stat(path.join(dir, rel))).isDirectory()) out.push(...(await seen(dir, rel)));
+      else out.push(rel);
+    }
+    return out.sort();
+  }
+  async function mirrored(j: JobRow): Promise<string[]> {
+    let files: string[] = [];
+    const record = async (dir: string) => {
+      files = await seen(dir);
+      return ok(null);
+    };
+    const result = await runJob(
+      j,
+      env(fakeQueue().queue, fakeFiles(course).files, fakeLlm({}), {
+        commands: { prep: (dir) => record(dir), exam: (dir) => record(dir), readMock: (dir) => record(dir), gradeMock: (dir) => record(dir) },
+      }),
+    );
+    expect(result.status).toBe("done");
+    return files;
+  }
+
+  it("prep: the course's own files and the json at the top of study/", async () => {
+    expect(await mirrored(job("prep"))).toEqual(["course.json", "exam-final.pdf", "lecture-week1.pdf", "study/.generated.json", "study/style.json"]);
+  });
+
+  it("exam: course.json, the files at the top of study/, every mock's exam.json and rounds.json", async () => {
+    expect(await mirrored(job("exam"))).toEqual([
+      "course.json",
+      "study/.generated.json",
+      "study/.redo-pending",
+      "study/mock-1/exam.json",
+      "study/mock-2/exam.json",
+      "study/mock-2/rounds.json",
+      "study/mock-3/rounds.json",
+      "study/notes.txt",
+      "study/style.json",
+    ]);
+  });
+
+  it("read and grade: the json at the top of study/ and that mock's folder", async () => {
+    const one = ["study/.generated.json", "study/mock-1/exam.json", "study/mock-1/key.json", "study/mock-1/key.pdf", "study/mock-1/uploads/1700000000000-0.jpg", "study/style.json"];
+    expect(await mirrored(job("read", { n: 1 }))).toEqual(one);
+    expect(await mirrored(job("grade", { n: 2 }))).toEqual(["study/.generated.json", "study/mock-2/exam.json", "study/mock-2/rounds.json", "study/mock-2/uploads/1700000000000-0.jpg", "study/style.json"]);
+  });
+});
+
+describe("runJob clears the prep redo marker only after a prep that finished", () => {
+  it("removes study/.redo-pending after a successful prep, and keeps it after a failed one or another kind of job", async () => {
+    const objects = { [`${PREFIX}exam-final.pdf`]: "pdf", [`${PREFIX}study/.redo-pending`]: "" };
+    const good = fakeFiles(objects);
+    expect((await runJob(job("prep", { redo: true }), env(fakeQueue().queue, good.files, fakeLlm({}), { commands: { prep: async () => ok(null) } }))).status).toBe("done");
+    expect(good.removed).toEqual([`${PREFIX}study/.redo-pending`]);
+
+    const bad = fakeFiles(objects);
+    expect((await runJob(job("prep", { redo: true }), env(fakeQueue().queue, bad.files, fakeLlm({}), { commands: { prep: async () => err("no", 502) } }))).status).toBe("failed");
+    expect(bad.removed).toEqual([]);
+    expect(bad.store.has(`${PREFIX}study/.redo-pending`)).toBe(true);
+
+    const other = fakeFiles({ ...objects, [`${PREFIX}study/mock-1/exam.json`]: "{}" });
+    await runJob(job("exam"), env(fakeQueue().queue, other.files, fakeLlm({}), { commands: { exam: async () => ok(null) } }));
+    expect(other.removed).toEqual([]);
+  });
+});
+
+describe("runJob with the real commands on a filtered mirror", () => {
+  it.skipIf(chromePath() === null)(
+    "prep, then two exam jobs: the second exam sees mock 1 (so it is mock 2 and avoids mock 1's questions)",
+    async () => {
+      const { files, store } = fakeFiles(await courseObjects());
+      const { llm } = studyLlm();
+      expect((await runJob(job("prep"), env(fakeQueue().queue, files, llm))).status).toBe("done");
+      expect((await runJob(job("exam"), env(fakeQueue().queue, files, llm, { jobCapUsd: 50, userCapUsd: 500 }))).status).toBe("done");
+      expect(store.has(`${PREFIX}study/mock-1/exam.json`)).toBe(true);
+      const second = await runJob(job("exam"), env(fakeQueue().queue, files, llm, { jobCapUsd: 50, userCapUsd: 500 }));
+      expect(second).toMatchObject({ status: "done" });
+      expect(store.has(`${PREFIX}study/mock-2/exam.json`)).toBe(true);
+      const prompts = (n: number) => (JSON.parse(new TextDecoder().decode(store.get(`${PREFIX}study/mock-${n}/exam.json`)!)) as { questions: { prompt_md: string }[] }).questions.map((q) => q.prompt_md);
+      const first = new Set(prompts(1));
+      expect(prompts(2).every((p) => !first.has(p))).toBe(true);
+    },
+    300_000,
+  );
+});
+
+describe("worker image", () => {
+  it("pins node 22 on Debian bookworm and installs util-linux, so the entrypoint's setpriv is there", async () => {
+    const dockerfile = await readFile(path.join(process.cwd(), "worker/Dockerfile"), "utf8");
+    expect(dockerfile).toMatch(/^FROM node:22-bookworm-slim$/m);
+    expect(dockerfile).toMatch(/apt-get install[^\n]*\butil-linux\b/);
+    expect(dockerfile).toMatch(/command -v setpriv/);
+    expect(await readFile(path.join(process.cwd(), "worker/entrypoint.sh"), "utf8")).toMatch(/exec setpriv /);
   });
 });
