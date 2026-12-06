@@ -204,8 +204,9 @@ describe("code-reading", () => {
     }
   });
 
-  const python = spawnSync("python3", ["-I", "-c", "print(1)"]).status === 0;
-  it.skipIf(!python)("code-reading snippets print what the exams' source says they print", () => {
+  // Python 3.11 reworded UnboundLocalError ("cannot access local variable ..."), and the exams print the new wording.
+  const python = spawnSync("python3", ["-I", "-c", "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"]).status === 0;
+  it.skipIf(!python)("code-reading snippets print what the exams' source says they print (needs Python 3.11 or later)", () => {
     const run = (code: string[]) => spawnSync("python3", ["-I", "-c", code.join("\n")], { encoding: "utf8" });
     for (const exam of CODE_EXAMS) {
       expect(exam.code).toHaveLength(6);
