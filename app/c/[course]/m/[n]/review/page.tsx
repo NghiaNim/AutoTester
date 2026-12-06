@@ -3,9 +3,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { ReviewForm } from "@/components/review-form";
 import { courseIdFromPageParam } from "@/lib/app/course-page";
-import { studyRoot } from "@/lib/app/courses";
-import { reviewPage } from "@/lib/app/submit";
-import { readSpendCap } from "@/lib/study/args";
+import { pageStore } from "@/lib/app/store";
 
 export const instant = false;
 
@@ -14,9 +12,10 @@ export default async function ReviewScreen({ params }: { params: Promise<{ cours
   const { course, n } = await params;
   await connection();
   const id = courseIdFromPageParam(course);
-  const page = await reviewPage(studyRoot(process.env, process.cwd()), id, n);
+  const store = pageStore();
+  const page = await store.reviewPage(id, n);
   if (!page) notFound();
-  const cap = readSpendCap(process.cwd());
+  const cap = await store.spendCap();
   const base = `/c/${encodeURIComponent(id)}/m/${page.n}`;
   return (
     <main className="mx-auto w-full max-w-xl px-4 py-6">
@@ -25,7 +24,7 @@ export default async function ReviewScreen({ params }: { params: Promise<{ cours
       </Link>
       <h1 className="mt-3 text-2xl font-semibold">Check your answers</h1>
       {page.title && <p className="mt-1 opacity-75">{page.title}</p>}
-      <ReviewForm course={id} n={page.n} items={page.items} stale={page.stale} graded={page.graded} job={page.job} cap={cap.error === null ? { usd: cap.data } : { error: cap.error }} />
+      <ReviewForm course={id} n={page.n} items={page.items} stale={page.stale} graded={page.graded} job={page.job} cap={cap} />
     </main>
   );
 }

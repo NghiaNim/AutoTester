@@ -3,9 +3,8 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { MockStart } from "@/components/mock-start";
 import { courseIdFromPageParam } from "@/lib/app/course-page";
-import { studyRoot } from "@/lib/app/courses";
 import type { MockStatus } from "@/lib/app/courses";
-import { mockPage } from "@/lib/app/mock";
+import { pageStore } from "@/lib/app/store";
 
 // An unknown course or mock shows the not-found screen (HTTP 200 in production builds; see DECISIONS.md and the course screen).
 export const instant = false;
@@ -27,7 +26,7 @@ export default async function MockScreen({ params }: { params: Promise<{ course:
   const { course, n } = await params;
   await connection();
   const id = courseIdFromPageParam(course);
-  const page = await mockPage(studyRoot(process.env, process.cwd()), id, n);
+  const page = await pageStore().mockPage(id, n);
   if (!page) notFound();
   const { summary, attempt } = page;
   const base = `/c/${encodeURIComponent(id)}/m/${page.n}`;
@@ -36,7 +35,7 @@ export default async function MockScreen({ params }: { params: Promise<{ course:
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-8 sm:py-12">
       <Link href={`/c/${encodeURIComponent(id)}`} className={`text-sm ${link}`}>
-        ← {id}
+        ← {page.course_name ?? id}
       </Link>
       <h1 className="mt-4 text-2xl font-semibold tracking-tight sm:text-3xl">Mock {page.n}</h1>
       {page.title && <p className="mt-1 opacity-75">{page.title}</p>}

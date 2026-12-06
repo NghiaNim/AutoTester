@@ -3,8 +3,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { SitTimer } from "@/components/sit-timer";
 import { courseIdFromPageParam } from "@/lib/app/course-page";
-import { studyRoot } from "@/lib/app/courses";
-import { mockPage } from "@/lib/app/mock";
+import { pageStore } from "@/lib/app/store";
 
 // Unknown course or mock: the not-found screen (HTTP 200 in production builds; see DECISIONS.md).
 export const instant = false;
@@ -14,7 +13,7 @@ export default async function SitScreen({ params }: { params: Promise<{ course: 
   const { course, n } = await params;
   await connection();
   const id = courseIdFromPageParam(course);
-  const page = await mockPage(studyRoot(process.env, process.cwd()), id, n);
+  const page = await pageStore().mockPage(id, n);
   if (!page) notFound();
   const back = `/c/${encodeURIComponent(id)}/m/${page.n}`;
   // Once photos are uploaded the sitting is over: no running clock (and no time-up call) on this page.

@@ -2,8 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { courseIdFromPageParam } from "@/lib/app/course-page";
-import { studyRoot } from "@/lib/app/courses";
-import { reportPage } from "@/lib/app/submit";
+import { pageStore } from "@/lib/app/store";
 import { formatPoints } from "@/lib/schemas";
 
 export const instant = false;
@@ -15,7 +14,7 @@ export default async function ReportScreen({ params }: { params: Promise<{ cours
   const { course, n } = await params;
   await connection();
   const id = courseIdFromPageParam(course);
-  const page = await reportPage(studyRoot(process.env, process.cwd()), id, n);
+  const page = await pageStore().reportPage(id, n);
   if (!page) notFound();
   const base = `/c/${encodeURIComponent(id)}/m/${page.n}`;
   const files = `/api/c/${encodeURIComponent(id)}/m/${page.n}/files`;

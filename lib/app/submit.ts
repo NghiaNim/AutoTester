@@ -23,7 +23,7 @@ import type { Attempt } from "@/lib/timer/store";
 import { stampUpload } from "@/lib/timer/timer";
 import type { Result } from "@/lib/utils/result";
 
-type Timing = { time_used_minutes: number | null; minutes_late: number };
+export type Timing = { time_used_minutes: number | null; minutes_late: number };
 
 /** The submit screens' environment: the mock one, plus the read and grade steps (tests inject stand-ins; the app uses the real, paid ones). */
 export type SubmitEnv = MockEnv & {
@@ -46,10 +46,10 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 // ---------- uploads/ and its index ----------
 
-type Ext = "jpg" | "png" | "heic" | "pdf";
-const MIME: Record<Ext, string> = { jpg: "image/jpeg", png: "image/png", heic: "image/heic", pdf: "application/pdf" };
+export type Ext = "jpg" | "png" | "heic" | "pdf";
+export const MIME: Record<Ext, string> = { jpg: "image/jpeg", png: "image/png", heic: "image/heic", pdf: "application/pdf" };
 /** The only names a file in uploads/ can have: made by the server, `<ms timestamp>-<index>.<type>`. */
-const SERVER_NAME = /^\d{13}-\d{1,4}\.(jpg|png|heic|pdf)$/;
+export const SERVER_NAME = /^\d{13}-\d{1,4}\.(jpg|png|heic|pdf)$/;
 const HEIF_BRANDS = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "mif1", "msf1"]);
 
 /** The file's type from its first bytes (never from its name or the browser's word): JPEG, PNG, HEIC or PDF, else null. */
@@ -70,7 +70,7 @@ const UploadEntrySchema = z.object({
   /** Minutes after the deadline (0 when on time); null when the mock was never started in the app. */
   minutes_late: z.number().nullable(),
 });
-const UploadIndexSchema = z.object({ uploads: z.array(UploadEntrySchema) });
+export const UploadIndexSchema = z.object({ uploads: z.array(UploadEntrySchema) });
 export type UploadEntry = z.infer<typeof UploadEntrySchema>;
 
 const uploadsDir = (found: Found) => path.join(found.dir, "uploads");
@@ -122,12 +122,12 @@ function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
-const isImage = (u: UploadEntry) => u.type !== "pdf";
+export const isImage = (u: UploadEntry) => u.type !== "pdf";
 
 // ---------- which photos the readings came from ----------
 
 const readSetFile = (found: Found) => path.join(uploadsDir(found), "read-set.json");
-const setOf = (uploads: UploadEntry[]) => uploads.filter(isImage).map((u) => u.file).sort();
+export const setOf = (uploads: UploadEntry[]) => uploads.filter(isImage).map((u) => u.file).sort();
 const ReadSetSchema = z.object({ files: z.array(z.string()) });
 
 /** Written when a read succeeds: the photos it read. */
@@ -221,7 +221,7 @@ export function heicPixels(b: Uint8Array): number | null {
  * checklist. Bounded: the declared size is checked before decoding (at most MAX_PIXELS), and the decode gets 20 s.
  * Null when it decodes; else the reason to show.
  */
-async function decodeProblem(bytes: Uint8Array, type: Exclude<Ext, "pdf">): Promise<string | null> {
+export async function decodeProblem(bytes: Uint8Array, type: Exclude<Ext, "pdf">): Promise<string | null> {
   try {
     if (type === "heic") {
       const pixels = heicPixels(bytes);
@@ -261,13 +261,18 @@ const PDF_NOTE = "PDFs cannot be checked or read yet — take a photo of each pa
 /** Which page each photo is, and which pages are missing, duplicate or from another test. Free: page codes only, no model. */
 async function checklistOf(found: Found, uploads: UploadEntry[]): Promise<Checklist> {
   const expected = await pageCount(found);
+  const images = uploads.filter(isImage);
+  return checklistFrom(expected, uploads, images.length === 0 ? null : await checkPages(found.courseDir, found.n, uploadPaths(found, uploads)));
+}
+
+/** The checklist from the page check's result (`checked`: null when there are no photos to check). Shared with the hosted store. */
+export function checklistFrom(expected: number | null, uploads: UploadEntry[], checked: Awaited<ReturnType<typeof checkPages>> | null): Checklist {
   const all = expected === null ? [] : Array.from({ length: expected }, (_, i) => i + 1);
   const base = (u: UploadEntry, status: PhotoStatus, note: string, page: number | null = null): ChecklistPhoto => ({ file: u.file, type: u.type, minutes_late: u.minutes_late, page, status, note });
   const images = uploads.filter(isImage);
-  if (images.length === 0) {
+  if (images.length === 0 || checked === null) {
     return { expected_pages: expected, found: [], missing: all, duplicate: [], foreign: [], photos: uploads.map((u) => base(u, "pdf", PDF_NOTE)), error: null };
   }
-  const checked = await checkPages(found.courseDir, found.n, uploadPaths(found, uploads));
   if (checked.error !== null) {
     return {
       expected_pages: expected,
@@ -359,9 +364,9 @@ export async function uploadAction(request: Request, course: string, rawN: strin
   }
 }
 
-const RemoveOptions = z.object({ file: z.string() }).strict();
+export const RemoveOptions = z.object({ file: z.string() }).strict();
 
-async function readJsonBody<T>(request: Request, schema: z.ZodType<T>): Promise<{ data: T } | { error: string }> {
+export async function readJsonBody<T>(request: Request, schema: z.ZodType<T>): Promise<{ data: T } | { error: string }> {
   const text = await request.text();
   let raw: unknown = {};
   if (text.trim() !== "") {
@@ -429,7 +434,7 @@ export async function fileAction(course: string, rawN: string, name: string, env
 
 // ---------- read, confirm, grade (paid) ----------
 
-const NoOptions = z.object({}).strict();
+export const NoOptions = z.object({}).strict();
 
 async function loadReadings(found: Found): Promise<ReadingSet | null> {
   try {
@@ -454,7 +459,11 @@ export const unsure = (r: Reading) => r.page !== null && (r.state === "unreadabl
 
 /** Time used: from the start to the first upload or time-up, whichever came first (null without an attempt). Lateness: the latest upload's. */
 async function timingOf(found: Found, uploads: UploadEntry[]): Promise<Timing> {
-  const attempt = await readAttempt(found);
+  return timingFrom(await readAttempt(found), uploads);
+}
+
+/** timingOf for a given attempt (null when the mock was never started in the app). Shared with the hosted store. */
+export function timingFrom(attempt: Attempt | null, uploads: UploadEntry[]): Timing {
   const minutes_late = Math.max(0, ...uploads.map((u) => u.minutes_late ?? 0));
   if (!attempt) return { time_used_minutes: null, minutes_late };
   const ends = [attempt.time_up_at, ...uploads.map((u) => u.uploaded_at)].filter((t): t is string => t !== null).map((t) => Date.parse(t)).filter(Number.isFinite);
@@ -534,7 +543,44 @@ const Edit = z
     transcription: z.string().max(20_000).nullable().optional(),
   })
   .strict();
-const ConfirmOptions = z.object({ readings: z.array(Edit).max(1000) }).strict();
+export const ConfirmOptions = z.object({ readings: z.array(Edit).max(1000) }).strict();
+
+/** The owner's answers applied to the readings (each edited one counts as sure: confidence 1); every unsure reading must be in `list`. */
+export function applyEdits(readings: ReadingSet, exam: RenderedExam, list: z.infer<typeof Edit>[]): { readings: Reading[] } | { error: string } {
+  const fail = (error: string) => ({ error });
+  const edits = new Map<number, z.infer<typeof Edit>>();
+  for (const edit of list) {
+    if (edits.has(edit.number)) return fail(`Question ${edit.number} is listed twice.`);
+    edits.set(edit.number, edit);
+  }
+  const left = readings.readings.filter((r) => unsure(r) && !edits.has(r.number)).map((r) => r.number);
+  if (left.length > 0) return fail(`Confirm every reading marked unsure (question${left.length === 1 ? "" : "s"} ${left.join(", ")}).`);
+
+  const next: Reading[] = [];
+  for (const r of readings.readings) {
+    const edit = edits.get(r.number);
+    if (!edit) {
+      next.push(r);
+      continue;
+    }
+    const q = exam.questions.find((x) => x.number === r.number);
+    if (!q) return fail(`Question ${r.number} is not in this mock.`);
+    if (edit.state === "blank") {
+      next.push({ ...r, state: "blank", transcription: null, selected_option: null, confidence: 1 });
+    } else if (q.options) {
+      const labels = q.options.map((o) => o.label);
+      if (!edit.selected_option || !labels.includes(edit.selected_option)) return fail(`Question ${r.number}: choose one of ${labels.join(", ")}, or mark it blank.`);
+      next.push({ ...r, state: "answered", transcription: null, selected_option: edit.selected_option, confidence: 1 });
+    } else {
+      const text = edit.transcription?.trim() ?? "";
+      if (!text) return fail(`Question ${r.number}: type your answer, or mark it blank.`);
+      next.push({ ...r, state: "answered", transcription: text, selected_option: null, confidence: 1 });
+    }
+  }
+  for (const n of edits.keys()) if (!readings.readings.some((r) => r.number === n)) return fail(`Question ${n} is not in this mock.`);
+
+  return { readings: next };
+}
 
 /**
  * "Confirm and grade" (paid): applies the owner's answers to the unsure readings (each then counts as sure: confidence 1),
@@ -560,38 +606,10 @@ export async function confirmAction(request: Request, course: string, rawN: stri
   const exam = await loadExam(found);
   if (!exam) return failure("This mock's exam.json is unreadable.", 409);
 
-  const edits = new Map<number, z.infer<typeof Edit>>();
-  for (const edit of body.data.readings) {
-    if (edits.has(edit.number)) return failure(`Question ${edit.number} is listed twice.`, 400);
-    edits.set(edit.number, edit);
-  }
-  const left = readings.readings.filter((r) => unsure(r) && !edits.has(r.number)).map((r) => r.number);
-  if (left.length > 0) return failure(`Confirm every reading marked unsure (question${left.length === 1 ? "" : "s"} ${left.join(", ")}).`, 400);
+  const applied = applyEdits(readings, exam, body.data.readings);
+  if ("error" in applied) return failure(applied.error, 400);
 
-  const next: Reading[] = [];
-  for (const r of readings.readings) {
-    const edit = edits.get(r.number);
-    if (!edit) {
-      next.push(r);
-      continue;
-    }
-    const q = exam.questions.find((x) => x.number === r.number);
-    if (!q) return failure(`Question ${r.number} is not in this mock.`, 400);
-    if (edit.state === "blank") {
-      next.push({ ...r, state: "blank", transcription: null, selected_option: null, confidence: 1 });
-    } else if (q.options) {
-      const labels = q.options.map((o) => o.label);
-      if (!edit.selected_option || !labels.includes(edit.selected_option)) return failure(`Question ${r.number}: choose one of ${labels.join(", ")}, or mark it blank.`, 400);
-      next.push({ ...r, state: "answered", transcription: null, selected_option: edit.selected_option, confidence: 1 });
-    } else {
-      const text = edit.transcription?.trim() ?? "";
-      if (!text) return failure(`Question ${r.number}: type your answer, or mark it blank.`, 400);
-      next.push({ ...r, state: "answered", transcription: text, selected_option: null, confidence: 1 });
-    }
-  }
-  for (const n of edits.keys()) if (!readings.readings.some((r) => r.number === n)) return failure(`Question ${n} is not in this mock.`, 400);
-
-  const saved = await saveConfirmedReadings(found.courseDir, found.n, { ...readings, readings: next });
+  const saved = await saveConfirmedReadings(found.courseDir, found.n, { ...readings, readings: applied.readings });
   if (saved.error !== null) return failure(saved.error, saved.status);
   return startGrade(found, env, uploads);
 }
@@ -599,7 +617,7 @@ export async function confirmAction(request: Request, course: string, rawN: stri
 // ---------- what the screens show ----------
 
 /** The course's latest job when it is a read or grade of mock `n` (a job that names no mock counts as this one's). */
-const ReadOrGrade = (job: Job | null, n: number) => (job && (job.kind === "read" || job.kind === "grade") && (job.n === undefined || job.n === n) ? job : null);
+export const ReadOrGrade = (job: Job | null, n: number) => (job && (job.kind === "read" || job.kind === "grade") && (job.n === undefined || job.n === n) ? job : null);
 
 export type SubmitPage = {
   course: string;
@@ -708,13 +726,20 @@ export async function reviewPage(root: string, course: string, rawN: string): Pr
   const base = { course, n: found.n, title: exam?.title ?? null, stale, graded: (await gradeFacts(found)) !== null, job: ReadOrGrade(currentJob(found.courseDir), found.n) };
   // Stale readings are not shown: their crops would come from other photos than the ones read.
   if (!exam || !readings || stale) return { ...base, items: [] };
+  const items = await reviewItemsFrom(exam, readings, () =>
+    Promise.all(all.filter(isImage).map(async (u) => ({ name: u.file, mime: MIME[u.type], bytes: new Uint8Array(await readFile(path.join(uploadsDir(found), u.file))) }))),
+  );
+  return { ...base, items };
+}
+
+/** The unsure readings with their answer areas cut from the photos (`photos` is called only when there are some). Shared with the hosted store. */
+export async function reviewItemsFrom(exam: RenderedExam, readings: ReadingSet, photos: () => Promise<InputFile[]>): Promise<ReviewItem[]> {
   const doubtful = readings.readings.filter(unsure);
   let pages: (InputFile | undefined)[] = [];
   if (doubtful.length > 0) {
     try {
-      const uploads = all.filter(isImage);
-      const photos: InputFile[] = await Promise.all(uploads.map(async (u) => ({ name: u.file, mime: MIME[u.type], bytes: new Uint8Array(await readFile(path.join(uploadsDir(found), u.file))) })));
-      const placed = photos.length > 0 ? await pageImages(exam, photos) : null;
+      const loaded = await photos();
+      const placed = loaded.length > 0 ? await pageImages(exam, loaded) : null;
       pages = placed && placed.error === null ? placed.data : [];
     } catch {
       pages = [];
@@ -736,7 +761,7 @@ export async function reviewPage(root: string, course: string, rawN: string): Pr
       crop: image ? await cropAnswer(image.bytes, paper, boxes) : null,
     });
   }
-  return { ...base, items };
+  return items;
 }
 
 export type ReportPage = { course: string; n: number; title: string | null; graded: boolean; total: number | null; max: number | null; report: boolean; key: boolean };

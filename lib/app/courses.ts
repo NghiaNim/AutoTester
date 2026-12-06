@@ -8,7 +8,7 @@ import { attemptProblem } from "@/lib/app/attempt-store";
 import { openWorkspace } from "@/lib/study/workspace";
 import { Result, err, ok } from "@/lib/utils/result";
 
-export type CourseSummary = { id: string; prepared: boolean; mocks: number; last_result: { mock: number; total: number; max: number } | null };
+export type CourseSummary = { id: string; /** Shown instead of the id when set (hosted courses: the id is a UUID). */ name?: string; prepared: boolean; mocks: number; last_result: { mock: number; total: number; max: number } | null };
 export type MockStatus = "ready" | "sitting" | "time_up" | "submitted" | "read" | "graded" | "error";
 export type MockSummary = { n: number; status: MockStatus; minutes: number; total_points: number; result: { total: number; max: number } | null; has_key_pdf: boolean; message?: string };
 export type CourseOverview = { style: StyleProfile; topics: { id: string; title: string; weight?: number }[]; mocks: MockSummary[] };

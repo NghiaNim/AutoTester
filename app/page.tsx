@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { listCourses, studyRoot } from "@/lib/app/courses";
+import { studyRoot } from "@/lib/app/courses";
 import type { CourseSummary } from "@/lib/app/courses";
+import { pageStore } from "@/lib/app/store";
 
 export default function CoursesScreen() {
   return (
@@ -28,7 +29,7 @@ function CourseRow({ course }: { course: CourseSummary }) {
         className="block rounded-lg border border-black/10 p-4 hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/5"
       >
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <span className="text-lg font-medium">{course.id}</span>
+          <span className="text-lg font-medium">{course.name ?? course.id}</span>
           <span className={`text-sm ${course.prepared ? "text-green-700 dark:text-green-400" : "opacity-70"}`}>
             {course.prepared ? "Ready" : "Not read yet"}
           </span>
@@ -44,8 +45,15 @@ function CourseRow({ course }: { course: CourseSummary }) {
 
 async function Courses() {
   await connection();
+  const store = pageStore();
+  const courses = await store.listCourses();
+  if (courses === null) {
+    return <p className="mt-6 leading-7">Sign in to see your courses.</p>;
+  }
+  if (courses.length === 0 && store.mode === "hosted") {
+    return <p className="mt-6 leading-7">No courses yet.</p>;
+  }
   const root = studyRoot(process.env, process.cwd());
-  const courses = await listCourses(root);
   if (courses.length === 0) {
     return (
       <div className="mt-6 flex flex-col gap-3 rounded-lg border border-black/10 p-4 leading-7 dark:border-white/15">

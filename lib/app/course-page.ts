@@ -14,6 +14,8 @@ export type CourseAction = "prep" | "make_mock";
 
 export type CoursePage = {
   id: string;
+  /** Shown instead of the id when set (hosted courses: the id is a UUID). */
+  name?: string;
   /** Null until the course has been read (prep). */
   overview: CourseOverview | null;
   actions: CourseAction[];

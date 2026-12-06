@@ -1,7 +1,7 @@
-import { appEnv, jobAction } from "@/lib/app/actions";
+import { storeFor } from "@/lib/app/store";
 
 /** A job's saved progress: status, lines, spend. Polled by the job panel. */
-export async function GET(_request: Request, ctx: { params: Promise<{ course: string; id: string }> }) {
+export async function GET(request: Request, ctx: { params: Promise<{ course: string; id: string }> }) {
   const { course, id } = await ctx.params;
-  return jobAction(course, id, appEnv());
+  return storeFor(request).job(course, id);
 }

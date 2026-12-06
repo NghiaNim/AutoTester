@@ -6,10 +6,9 @@ import QRCode from "qrcode";
 import { SubmitPages } from "@/components/submit-pages";
 import { accessToken } from "@/lib/app/access";
 import { courseIdFromPageParam } from "@/lib/app/course-page";
-import { studyRoot } from "@/lib/app/courses";
 import { LAN_HOST_ENV, PORT_ENV } from "@/lib/app/gate";
-import { phoneLink, submitPage, viewerIsLocal } from "@/lib/app/submit";
-import { readSpendCap } from "@/lib/study/args";
+import { pageStore } from "@/lib/app/store";
+import { phoneLink, viewerIsLocal } from "@/lib/app/submit";
 
 // Unknown course or mock: the not-found screen (HTTP 200 in production builds; see DECISIONS.md).
 export const instant = false;
@@ -29,10 +28,12 @@ export default async function SubmitScreen({ params }: { params: Promise<{ cours
   const { course, n } = await params;
   await connection();
   const id = courseIdFromPageParam(course);
-  const page = await submitPage(studyRoot(process.env, process.cwd()), id, n);
+  const store = pageStore();
+  const page = await store.submitPage(id, n);
   if (!page) notFound();
-  const cap = readSpendCap(process.cwd());
-  const qr = await phone(id, page.n);
+  const cap = await store.spendCap();
+  // The phone link carries the local access token; hosted, the phone simply signs in.
+  const qr = store.mode === "local" ? await phone(id, page.n) : null;
   return (
     <main className="mx-auto w-full max-w-xl px-4 py-6">
       <Link href={`/c/${encodeURIComponent(id)}/m/${page.n}`} className="text-sm text-blue-700 hover:underline dark:text-blue-400">
@@ -52,7 +53,7 @@ export default async function SubmitScreen({ params }: { params: Promise<{ cours
           </div>
         </details>
       )}
-      <SubmitPages course={id} n={page.n} checklist={page.checklist} read={page.read} stale={page.stale} graded={page.graded} graded_current={page.graded_current} job={page.job} cap={cap.error === null ? { usd: cap.data } : { error: cap.error }} />
+      <SubmitPages course={id} n={page.n} checklist={page.checklist} read={page.read} stale={page.stale} graded={page.graded} graded_current={page.graded_current} job={page.job} cap={cap} />
     </main>
   );
 }

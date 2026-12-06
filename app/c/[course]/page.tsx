@@ -2,10 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { CourseActions } from "@/components/course-actions";
-import { courseIdFromPageParam, coursePage, styleSummary } from "@/lib/app/course-page";
+import { courseIdFromPageParam, styleSummary } from "@/lib/app/course-page";
 import type { CoursePage } from "@/lib/app/course-page";
-import { studyRoot } from "@/lib/app/courses";
 import type { MockStatus, MockSummary } from "@/lib/app/courses";
+import { pageStore } from "@/lib/app/store";
 
 // The course is looked up before the page renders, so an unknown or escaping id shows the not-found screen. In production
 // builds the status is still 200 (streamed shell under cacheComponents; see DECISIONS.md); the API routes return real 404s.
@@ -14,7 +14,7 @@ export const instant = false;
 export default async function CourseScreen({ params }: { params: Promise<{ course: string }> }) {
   const { course } = await params;
   await connection();
-  const page = await coursePage(studyRoot(process.env, process.cwd()), courseIdFromPageParam(course), process.cwd());
+  const page = await pageStore().coursePage(courseIdFromPageParam(course));
   if (!page) notFound();
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-8 sm:py-12">
@@ -116,7 +116,7 @@ function Course({ page }: { page: CoursePage }) {
 
   return (
     <>
-      <h1 className="mt-4 text-2xl font-semibold tracking-tight break-words sm:text-3xl">{page.id}</h1>
+      <h1 className="mt-4 text-2xl font-semibold tracking-tight break-words sm:text-3xl">{page.name ?? page.id}</h1>
       {overview && <p className="mt-1 opacity-75">{overview.style.name}</p>}
       {!overview && (
         <p className="mt-4 leading-7">

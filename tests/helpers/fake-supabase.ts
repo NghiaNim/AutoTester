@@ -1,0 +1,222 @@
+import { randomUUID } from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+/**
+ * An in-memory stand-in for the parts of supabase-js the hosted course store uses: `from(table)` queries and the
+ * `courses` Storage bucket. It applies the rules of supabase/migrations/0001_app.sql: a user client sees only its own
+ * rows and objects under `<user id>/`, may write courses but never jobs, attempts or spend; the service client sees all.
+ * No network.
+ */
+export type Role = { kind: "service" } | { kind: "user"; uid: string } | { kind: "anon" };
+type Row = Record<string, unknown>;
+type Result = { data: unknown; error: { message: string; code?: string; statusCode?: string } | null };
+export type Obj = { bytes: Uint8Array; contentType: string; updated_at: string };
+
+const USER_WRITABLE = new Set(["courses"]);
+const KEYS: Record<string, string[]> = { courses: ["id"], jobs: ["id"], attempts: ["course_id", "mock_n"], spend: ["user_id"] };
+
+export class FakeSupabase {
+  tables: Record<string, Row[]> = { courses: [], jobs: [], attempts: [], spend: [] };
+  objects = new Map<string, Obj>();
+  /** Every table write, with the role that made it. */
+  writes: { role: Role["kind"]; table: string; op: string }[] = [];
+
+  constructor(private readonly clock: () => Date = () => new Date()) {}
+
+  now(): string {
+    return this.clock().toISOString();
+  }
+
+  client(role: Role): SupabaseClient {
+    return { from: (table: string) => new Query(this, role, table), storage: { from: (bucket: string) => new Bucket(this, role, bucket) } } as unknown as SupabaseClient;
+  }
+
+  /** Seeds one object (as the worker would write it). */
+  put(name: string, data: string | Uint8Array, at?: string): void {
+    this.objects.set(name, { bytes: typeof data === "string" ? new TextEncoder().encode(data) : data, contentType: "application/octet-stream", updated_at: at ?? this.now() });
+  }
+
+  text(name: string): string | null {
+    const o = this.objects.get(name);
+    return o ? new TextDecoder().decode(o.bytes) : null;
+  }
+
+  defaults(table: string): Row {
+    const now = this.now();
+    if (table === "courses") return { id: randomUUID(), created_at: now };
+    if (table === "jobs") return { id: randomUUID(), status: "queued", attempts: 0, lines: [], error: null, spent_usd: 0, cap_usd: null, input: {}, claimed_by: null, heartbeat_at: null, created_at: now, finished_at: null };
+    if (table === "attempts") return { started_at: now, extra_time: false, time_up_at: null };
+    return {};
+  }
+}
+
+const denied = (table: string): Result => ({ data: null, error: { message: `permission denied for table ${table}`, code: "42501" } });
+
+class Query implements PromiseLike<Result> {
+  private op: "select" | "insert" | "update" | "upsert" | "delete" = "select";
+  private payload: Row = {};
+  private upsertIgnore = false;
+  private returning = false;
+  private filters: ((r: Row) => boolean)[] = [];
+  private orderBy: { column: string; ascending: boolean } | null = null;
+  private limitN: number | null = null;
+  private pick: "one" | "maybe" | null = null;
+
+  constructor(private readonly db: FakeSupabase, private readonly role: Role, private readonly table: string) {}
+
+  select(): this {
+    if (this.op === "select") return this;
+    this.returning = true;
+    return this;
+  }
+  insert(row: Row): this {
+    this.op = "insert";
+    this.payload = row;
+    return this;
+  }
+  upsert(row: Row, opts: { onConflict?: string; ignoreDuplicates?: boolean } = {}): this {
+    this.op = "upsert";
+    this.payload = row;
+    this.upsertIgnore = opts.ignoreDuplicates === true;
+    return this;
+  }
+  update(patch: Row): this {
+    this.op = "update";
+    this.payload = patch;
+    return this;
+  }
+  delete(): this {
+    this.op = "delete";
+    return this;
+  }
+  eq(column: string, value: unknown): this {
+    this.filters.push((r) => r[column] === value);
+    return this;
+  }
+  in(column: string, values: unknown[]): this {
+    this.filters.push((r) => values.includes(r[column]));
+    return this;
+  }
+  is(column: string, value: null): this {
+    this.filters.push((r) => (r[column] ?? null) === value);
+    return this;
+  }
+  order(column: string, opts: { ascending?: boolean } = {}): this {
+    this.orderBy = { column, ascending: opts.ascending !== false };
+    return this;
+  }
+  limit(n: number): this {
+    this.limitN = n;
+    return this;
+  }
+  maybeSingle(): this {
+    this.pick = "maybe";
+    return this;
+  }
+  single(): this {
+    this.pick = "one";
+    return this;
+  }
+  then<A = Result, B = never>(ok?: ((v: Result) => A | PromiseLike<A>) | null, bad?: ((e: unknown) => B | PromiseLike<B>) | null): PromiseLike<A | B> {
+    return Promise.resolve(this.run()).then(ok, bad);
+  }
+
+  private visible(r: Row): boolean {
+    if (this.role.kind === "service") return true;
+    if (this.role.kind === "anon") return false;
+    return r.user_id === this.role.uid;
+  }
+
+  private shape(rows: Row[]): Result {
+    const copy = rows.map((r) => structuredClone(r));
+    if (this.pick === "maybe") return copy.length > 1 ? { data: null, error: { message: "multiple rows" } } : { data: copy[0] ?? null, error: null };
+    if (this.pick === "one") return copy.length === 1 ? { data: copy[0], error: null } : { data: null, error: { message: "not exactly one row" } };
+    return { data: copy, error: null };
+  }
+
+  private run(): Result {
+    const rows = this.db.tables[this.table];
+    if (!rows) return { data: null, error: { message: `no table ${this.table}` } };
+    if (this.op === "select") {
+      let out = rows.filter((r) => this.visible(r) && this.filters.every((f) => f(r)));
+      if (this.orderBy) {
+        const { column, ascending } = this.orderBy;
+        out = [...out].sort((a, b) => (String(a[column]) < String(b[column]) ? -1 : String(a[column]) > String(b[column]) ? 1 : 0) * (ascending ? 1 : -1));
+      }
+      if (this.limitN !== null) out = out.slice(0, this.limitN);
+      return this.shape(out);
+    }
+    if (this.role.kind !== "service") {
+      if (this.role.kind === "anon" || !USER_WRITABLE.has(this.table)) return denied(this.table);
+      if (this.op !== "delete" && this.payload.user_id !== undefined && this.payload.user_id !== this.role.uid) return denied(this.table);
+    }
+    this.db.writes.push({ role: this.role.kind, table: this.table, op: this.op });
+    const keys = KEYS[this.table] ?? ["id"];
+    if (this.op === "insert" || this.op === "upsert") {
+      const row = { ...this.db.defaults(this.table), ...this.payload };
+      const clash = rows.find((r) => keys.every((k) => r[k] === row[k]));
+      if (clash) {
+        if (this.op === "upsert" && this.upsertIgnore) return this.shape([]);
+        if (this.op === "upsert") {
+          Object.assign(clash, this.payload);
+          return this.returning ? this.shape([clash]) : { data: null, error: null };
+        }
+        return { data: null, error: { message: "duplicate key value violates unique constraint", code: "23505" } };
+      }
+      rows.push(row);
+      return this.returning ? this.shape([row]) : { data: null, error: null };
+    }
+    const hit = rows.filter((r) => this.visible(r) && this.filters.every((f) => f(r)));
+    if (this.op === "update") hit.forEach((r) => Object.assign(r, this.payload));
+    else this.db.tables[this.table] = rows.filter((r) => !hit.includes(r));
+    return this.returning ? this.shape(hit) : { data: null, error: null };
+  }
+}
+
+class Bucket {
+  constructor(private readonly db: FakeSupabase, private readonly role: Role, private readonly bucket: string) {}
+
+  private allowed(name: string): boolean {
+    if (this.bucket !== "courses") return false;
+    if (this.role.kind === "service") return true;
+    if (this.role.kind === "anon") return false;
+    return name.startsWith(`${this.role.uid}/`);
+  }
+
+  async download(name: string): Promise<Result> {
+    const o = this.allowed(name) ? this.db.objects.get(name) : undefined;
+    if (!o) return { data: null, error: { message: "Object not found", statusCode: "404" } };
+    return { data: new Blob([new Uint8Array(o.bytes)], { type: o.contentType }), error: null };
+  }
+
+  async upload(name: string, body: Uint8Array | Blob, opts: { upsert?: boolean; contentType?: string } = {}): Promise<Result> {
+    if (!this.allowed(name)) return { data: null, error: { message: "new row violates row-level security policy", statusCode: "403" } };
+    if (this.db.objects.has(name) && !opts.upsert) return { data: null, error: { message: "The resource already exists", statusCode: "409" } };
+    const bytes = body instanceof Blob ? new Uint8Array(await body.arrayBuffer()) : new Uint8Array(body);
+    this.db.objects.set(name, { bytes, contentType: opts.contentType ?? "application/octet-stream", updated_at: this.db.now() });
+    return { data: { path: name }, error: null };
+  }
+
+  async remove(names: string[]): Promise<Result> {
+    const gone: string[] = [];
+    for (const name of names) if (this.allowed(name) && this.db.objects.delete(name)) gone.push(name);
+    return { data: gone.map((name) => ({ name })), error: null };
+  }
+
+  /** One folder level, like Storage: files carry an id, folders come back with id null. */
+  async list(folder: string, opts: { limit?: number; offset?: number } = {}): Promise<Result> {
+    const prefix = folder.replace(/\/+$/, "") + "/";
+    if (!this.allowed(prefix)) return { data: [], error: null };
+    const items = new Map<string, { name: string; id: string | null; updated_at: string | null }>();
+    for (const [name, o] of this.db.objects) {
+      if (!name.startsWith(prefix)) continue;
+      const rest = name.slice(prefix.length);
+      const [head, ...more] = rest.split("/");
+      if (more.length === 0) items.set(head, { name: head, id: `id-${name}`, updated_at: o.updated_at });
+      else if (!items.has(head)) items.set(head, { name: head, id: null, updated_at: null });
+    }
+    const sorted = [...items.values()].sort((a, b) => a.name.localeCompare(b.name));
+    const offset = opts.offset ?? 0;
+    return { data: sorted.slice(offset, offset + (opts.limit ?? 100)), error: null };
+  }
+}

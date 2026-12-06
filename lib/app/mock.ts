@@ -59,6 +59,8 @@ const graded = (mockDir: string) => existsSync(path.join(mockDir, "grade.json"))
 
 export type MockPage = {
   course: string;
+  /** The course name to show, when it differs from the id (hosted). */
+  course_name?: string;
   n: number;
   title: string | null;
   summary: MockSummary;
@@ -164,7 +166,7 @@ export function timeAction(env: Pick<MockEnv, "now"> = {}): Response {
 }
 
 /** The only files served from a mock folder. `graded`: hidden (404) until grade.json exists, so the key stays out of sight while sitting. */
-const FILES: Record<string, { type: string; graded: boolean }> = {
+export const MOCK_FILES: Record<string, { type: string; graded: boolean }> = {
   "exam.pdf": { type: "application/pdf", graded: false },
   "score-sheet.pdf": { type: "application/pdf", graded: false },
   "key.pdf": { type: "application/pdf", graded: true },
@@ -185,7 +187,7 @@ function makeSheetOnce(file: string, run: () => Promise<SheetResult>): Promise<S
 
 /** Serves one allowlisted file of a mock. The score sheet is made (free, no model) on first request. */
 export async function mockFileAction(course: string, rawN: string, name: string, env: MockEnv): Promise<Response> {
-  const rule = Object.hasOwn(FILES, name) ? FILES[name] : undefined;
+  const rule = Object.hasOwn(MOCK_FILES, name) ? MOCK_FILES[name] : undefined;
   if (!rule) return failure("No such file.", 404);
   const found = mockFolder(env.root, course, rawN);
   if (!found) return failure(NO_MOCK, 404);
@@ -201,12 +203,17 @@ export async function mockFileAction(course: string, rawN: string, name: string,
   } catch {
     return failure("No such file.", 404);
   }
+  return mockFileResponse(bytes, name, found.n);
+}
+
+/** One allowlisted mock file as served (name must be a MOCK_FILES key). Shared with the hosted store. */
+export function mockFileResponse(bytes: Uint8Array, name: string, n: number): Response {
   return new Response(new Uint8Array(bytes), {
     status: 200,
     headers: {
-      "content-type": rule.type,
+      "content-type": MOCK_FILES[name].type,
       "cache-control": "no-store",
-      "content-disposition": `inline; filename="mock-${found.n}-${name}"`,
+      "content-disposition": `inline; filename="mock-${n}-${name}"`,
       // The report is our own HTML; keep it from running scripts or reaching out.
       ...(name === "report.html" ? { "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; sandbox" } : {}),
     },
