@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { z } from "zod";
@@ -338,7 +338,11 @@ export async function sheet(courseDir: string, n: number, io: Pick<StudyIo, "log
   const rel = (f: string) => path.relative(ws.dir, path.join(mockDir, f)).split(path.sep).join("/");
   const pdf = await withChrome((browser) => printPdf(sheetHtml(mock.data, rows), browser));
   if (pdf.error !== null) return err(`mock ${n}: score-sheet.pdf could not be made: ${pdf.error}. The CSV (${rel("score-sheet.csv")}) was written.`, pdf.status);
-  await writeFile(path.join(mockDir, "score-sheet.pdf"), pdf.data);
+  // Temp file then rename, so the app never serves a half-written PDF.
+  const target = path.join(mockDir, "score-sheet.pdf");
+  const tmp = `${target}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+  await writeFile(tmp, pdf.data);
+  await rename(tmp, target);
   io.log(`score sheet ${n}: ${rel("score-sheet.pdf")} and ${rel("score-sheet.csv")}`);
   return ok({ pdf: rel("score-sheet.pdf"), csv: rel("score-sheet.csv") });
 }

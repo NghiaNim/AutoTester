@@ -9,6 +9,7 @@ import type { Warning } from "@/lib/timer/timer";
 
 const TICK_MS = 250;
 const RESYNC_MS = 5 * 60_000;
+const MAX_RETRY_MS = 30_000;
 
 const WARNING_TEXT: Record<Warning, string> = {
   half: "Half the time is gone.",
@@ -98,6 +99,14 @@ export function SitTimer({ attempt, course, n }: { attempt: Attempt; course: str
   const [problem, setProblem] = useState<string | null>(null);
   const shown = useRef(new Set<Warning>());
   const reported = useRef(attempt.time_up_at !== null);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -119,14 +128,18 @@ export function SitTimer({ attempt, course, n }: { attempt: Attempt; course: str
   useEffect(() => {
     if (offset === null) return;
     const api = `/api/c/${encodeURIComponent(course)}/m/${n}/time-up`;
-    const report = async (tries: number) => {
+    // Keeps asking until the server confirms (200), backing off to at most 30 s; stops on 403/404 or when the page closes.
+    const report = async (delayMs: number) => {
+      if (!mounted.current) return;
+      let status = 0;
       try {
-        const res = await fetch(api, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-        // 409: our clock estimate was a moment early; ask again shortly.
-        if (res.status === 409 && tries > 1) setTimeout(() => void report(tries - 1), 1000);
+        status = (await fetch(api, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status;
       } catch {
-        if (tries > 1) setTimeout(() => void report(tries - 1), 2000);
+        status = 0; // network error: try again
       }
+      if (status === 200 || status === 403 || status === 404 || !mounted.current) return;
+      // 409 means our clock estimate was a moment early; anything else may be the app restarting.
+      setTimeout(() => void report(Math.min(delayMs * 2, MAX_RETRY_MS)), delayMs);
     };
     const update = () => {
       const t = sitTick(attempt, new Date(), offset, shown.current);
@@ -140,7 +153,7 @@ export function SitTimer({ attempt, course, n }: { attempt: Attempt; course: str
         setTimeUp(true);
         if (!reported.current) {
           reported.current = true;
-          void report(5);
+          void report(1000);
         }
       }
     };

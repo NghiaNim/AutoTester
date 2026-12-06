@@ -7,8 +7,8 @@ import type { CoursePage } from "@/lib/app/course-page";
 import { studyRoot } from "@/lib/app/courses";
 import type { MockStatus, MockSummary } from "@/lib/app/courses";
 
-// The course is looked up before anything is sent, so an unknown or escaping id gets a real 404 status
-// (notFound() inside a Suspense boundary would come after a 200 shell). The screen reads local files, so blocking is quick.
+// The course is looked up before the page renders, so an unknown or escaping id shows the not-found screen. In production
+// builds the status is still 200 (streamed shell under cacheComponents; see DECISIONS.md); the API routes return real 404s.
 export const instant = false;
 
 export default async function CourseScreen({ params }: { params: Promise<{ course: string }> }) {

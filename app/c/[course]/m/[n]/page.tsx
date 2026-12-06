@@ -7,7 +7,7 @@ import { studyRoot } from "@/lib/app/courses";
 import type { MockStatus } from "@/lib/app/courses";
 import { mockPage } from "@/lib/app/mock";
 
-// Looked up before anything is sent, so an unknown course or mock gets a real 404 (see the course screen).
+// An unknown course or mock shows the not-found screen (HTTP 200 in production builds; see DECISIONS.md and the course screen).
 export const instant = false;
 
 const STATUS: Record<MockStatus, string> = {

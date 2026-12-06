@@ -171,6 +171,18 @@ const FILES: Record<string, { type: string; graded: boolean }> = {
   "report.html": { type: "text/html; charset=utf-8", graded: true },
 };
 
+type SheetResult = Awaited<ReturnType<typeof sheet>>;
+const sheetRuns = new Map<string, Promise<SheetResult>>();
+
+/** One score-sheet run per file at a time: concurrent first requests share it, so Chrome is launched once. */
+function makeSheetOnce(file: string, run: () => Promise<SheetResult>): Promise<SheetResult> {
+  const running = sheetRuns.get(file);
+  if (running) return running;
+  const started = run().finally(() => sheetRuns.delete(file));
+  sheetRuns.set(file, started);
+  return started;
+}
+
 /** Serves one allowlisted file of a mock. The score sheet is made (free, no model) on first request. */
 export async function mockFileAction(course: string, rawN: string, name: string, env: MockEnv): Promise<Response> {
   const rule = Object.hasOwn(FILES, name) ? FILES[name] : undefined;
@@ -180,7 +192,7 @@ export async function mockFileAction(course: string, rawN: string, name: string,
   if (rule.graded && !graded(found.dir)) return failure("The key is shown once the mock has been graded.", 404);
   const file = path.join(found.dir, name);
   if (name === "score-sheet.pdf" && !existsSync(file)) {
-    const made = await (env.sheet ?? sheet)(found.courseDir, found.n, { log: () => undefined });
+    const made = await makeSheetOnce(file, () => (env.sheet ?? sheet)(found.courseDir, found.n, { log: () => undefined }));
     if (made.error !== null) return failure(made.error, made.status);
   }
   let bytes: Buffer;

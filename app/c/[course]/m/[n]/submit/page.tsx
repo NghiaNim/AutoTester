@@ -5,6 +5,7 @@ import { courseIdFromPageParam } from "@/lib/app/course-page";
 import { studyRoot } from "@/lib/app/courses";
 import { mockPage } from "@/lib/app/mock";
 
+// Unknown course or mock: the not-found screen (HTTP 200 in production builds; see DECISIONS.md).
 export const instant = false;
 
 /** Placeholder until uploading pages is built. */

@@ -185,6 +185,28 @@ describe("mock page and sit screen", () => {
     expect(calls).toEqual([{ courseDir: dir, n: 1 }]);
   });
 
+  it("two concurrent score-sheet downloads run sheet() once", async () => {
+    const { root, mockDir } = await courseWithMock();
+    let calls = 0;
+    let open!: () => void;
+    const wait = new Promise<void>((r) => (open = r));
+    const e = env(root, { now: T0 }, {
+      sheet: async () => {
+        calls++;
+        await wait;
+        await writeFile(path.join(mockDir, "score-sheet.pdf"), "%PDF-sheet");
+        return ok({ pdf: "study/mock-1/score-sheet.pdf", csv: "study/mock-1/score-sheet.csv" });
+      },
+    });
+    const both = Promise.all([mockFileAction(COURSE_NAME, "1", "score-sheet.pdf", e), mockFileAction(COURSE_NAME, "1", "score-sheet.pdf", e)]);
+    await new Promise((r) => setTimeout(r, 20));
+    open();
+    const replies = await both;
+    expect(replies.map((r) => r.status)).toEqual([200, 200]);
+    expect(await Promise.all(replies.map((r) => r.text()))).toEqual(["%PDF-sheet", "%PDF-sheet"]);
+    expect(calls).toBe(1);
+  });
+
   it("a mock number like ../1 or 1abc is refused", async () => {
     const { root, mockDir } = await courseWithMock();
     const e = env(root, { now: T0 });
