@@ -50,7 +50,7 @@ describe.skipIf(chromePath() === null)("the slice, offline", () => {
         // A perfect reader: reports exactly the simulated pen marks for the questions on the page it is shown.
         page_reading: (request) => {
           const simulated = JSON.parse(readFileSync(path.join(out, "simulated.json"), "utf8")) as { responses: Record<string, { option?: string } | null> };
-          const numbers = [...llm.textOf(request).matchAll(/Question (\d+)/g)].map((m) => Number(m[1]));
+          const numbers = [...llm.textOf(request).matchAll(/^number (\d+)/gm)].map((m) => Number(m[1]));
           return {
             questions: numbers.map((number) => {
               const mark = simulated.responses[number];
