@@ -30,6 +30,7 @@ import type { CourseOverview, CourseSummary, MockStatus, MockSummary } from "@/l
 import type { Job, JobKind } from "@/lib/app/jobs";
 import { MOCK_FILES, mockFileResponse, mockNumberFromParam } from "@/lib/app/mock";
 import type { MockPage } from "@/lib/app/mock";
+import { foreignOrigin } from "@/lib/app/same-origin";
 import {
   ConfirmOptions,
   MIME,
@@ -384,16 +385,8 @@ class SupabaseAttemptStore implements AttemptStore {
 /** A post another site could have made from the user's browser: a cross-site fetch, or an Origin that is not this host. */
 function crossSite(request: Request): Response | null {
   if (request.headers.get("sec-fetch-site") === "cross-site") return failure("Start paid steps from the app's own page.", 403);
-  const origin = request.headers.get("origin");
-  if (origin === null) return null;
   const host = request.headers.get("host") ?? new URL(request.url).host;
-  let from: string | null = null;
-  try {
-    from = new URL(origin).host;
-  } catch {
-    from = null;
-  }
-  return from === host ? null : failure("Start paid steps from the app's own page.", 403);
+  return foreignOrigin(request, host) ? failure("Start paid steps from the app's own page.", 403) : null;
 }
 
 function untrustedPost(request: Request): Response | null {

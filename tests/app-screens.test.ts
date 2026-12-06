@@ -199,7 +199,7 @@ describe.skipIf(chromePath() === null)("the app's screens", () => {
     const withLink = await fetch(`${lan}/c/${COURSE_NAME}?x=1&t=${token}`, { redirect: "manual" });
     expect(withLink.status).toBe(302);
     expect(withLink.headers.get("location")).toBe(`/c/${COURSE_NAME}?x=1`);
-    expect(withLink.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(withLink.headers.get("referrer-policy")).toBe("same-origin");
     expect(withLink.headers.get("set-cookie")).toMatch(/^study_token=[0-9a-f]+; HttpOnly; SameSite=Lax; Path=\/; Max-Age=2592000$/);
     const withCookie = await fetch(`${lan}/c/${COURSE_NAME}`, { headers: { cookie: `study_token=${token}` } });
     expect(withCookie.status).toBe(200);

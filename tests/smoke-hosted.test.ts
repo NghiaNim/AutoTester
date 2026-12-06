@@ -27,7 +27,7 @@ describe("smoke check helpers", () => {
   });
 
   it("lists the security headers a response lacks", () => {
-    const good = new Headers({ "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY" });
+    const good = new Headers({ "x-content-type-options": "nosniff", "referrer-policy": "same-origin", "x-frame-options": "DENY" });
     expect(missingSecurityHeaders(good)).toEqual([]);
     expect(missingSecurityHeaders(new Headers({ "x-content-type-options": "sniff" }))).toEqual(["x-content-type-options: nosniff", "referrer-policy", "x-frame-options"]);
   });

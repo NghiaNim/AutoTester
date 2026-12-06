@@ -54,8 +54,9 @@ async function main(): Promise<void> {
 
   const server = createServer((req, res) => {
     const verdict = gate(gateFor(req), gateOptions);
-    // The address may carry the token; never pass it on to another site.
-    res.setHeader("Referrer-Policy", "no-referrer");
+    // The address may carry the token; never pass it on to another site. same-origin (not no-referrer) so a same-origin
+    // form post carries a real Origin header instead of `Origin: null`.
+    res.setHeader("Referrer-Policy", "same-origin");
     if (!verdict.allow) {
       res.writeHead(403, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
       res.end(REFUSED);

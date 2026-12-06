@@ -11,6 +11,7 @@ import type { CookieOptions } from "@supabase/ssr";
 import { envAllowed, envInviteBook, inviteOnly, mayUse, verifiedEmail } from "@/lib/app/invites";
 import type { OpenBook } from "@/lib/app/invites";
 import { studyMode } from "@/lib/app/store/types";
+import { foreignOrigin } from "@/lib/app/same-origin";
 
 type Env = Record<string, string | undefined>;
 
@@ -158,17 +159,8 @@ const NOT_HERE = () => text("Not found.\n", 404);
 /** Refuses a form post another site made from the user's browser (a cross-site fetch, or an Origin that is not this host). */
 export function foreignPost(request: Request): Response | null {
   if (request.headers.get("sec-fetch-site") === "cross-site") return text("Use the app's own page.\n", 403);
-  const origin = request.headers.get("origin");
-  if (origin !== null) {
-    const host = request.headers.get("host") ?? new URL(request.url).host;
-    let from: string | null = null;
-    try {
-      from = new URL(origin).host;
-    } catch {
-      from = null;
-    }
-    if (from !== host) return text("Use the app's own page.\n", 403);
-  }
+  const host = request.headers.get("host") ?? new URL(request.url).host;
+  if (foreignOrigin(request, host)) return text("Use the app's own page.\n", 403);
   return null;
 }
 

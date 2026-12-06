@@ -8,6 +8,7 @@ import { courseDir, studyRoot } from "@/lib/app/courses";
 import { LAN_HOST_ENV, knownHost } from "@/lib/app/gate";
 import { jobStatus, startJob } from "@/lib/app/jobs";
 import type { JobOptions } from "@/lib/app/jobs";
+import { foreignOrigin } from "@/lib/app/same-origin";
 import { exam, prep } from "@/lib/study/commands";
 import type { StudyIo } from "@/lib/study/commands";
 import { discoverCourse } from "@/lib/study/course";
@@ -62,16 +63,7 @@ export function foreignPost(request: Request, env: ActionEnv): Response | null {
   // A page whose name was re-pointed at this computer (DNS rebinding) is same-origin to the browser; its Host header gives it away.
   if (!knownHost(host, env.lanHost ?? null)) return failure("Open the app at the address it printed when it started.", 403);
   if (request.headers.get("sec-fetch-site") === "cross-site") return failure("Start paid steps from the app's own page.", 403);
-  const origin = request.headers.get("origin");
-  if (origin !== null) {
-    let from: string | null = null;
-    try {
-      from = new URL(origin).host;
-    } catch {
-      from = null;
-    }
-    if (from !== host) return failure("Start paid steps from the app's own page.", 403);
-  }
+  if (foreignOrigin(request, host)) return failure("Start paid steps from the app's own page.", 403);
   return null;
 }
 
