@@ -21,6 +21,11 @@ export type StructuredRequest<T> = {
   schema_name: string;
   prompt_version: string;
   max_tokens?: number;
+  /**
+   * Call the model even when a cached answer exists, and leave the cache as it is: a repeat that measures how much
+   * answers vary (E10) must not replace the answer other runs replay. Not part of the request the model sees.
+   */
+  fresh?: boolean;
 };
 
 export type CallMeta = { role: ModelRole; model: string; cost_usd: number; cached: boolean };
@@ -163,7 +168,7 @@ export function createOpenRouterClient(options: OpenRouterOptions): LlmClient {
       const body = buildBody(request);
       const key = hashRequest({ body, prompt_version: request.prompt_version });
 
-      if (options.cache && !options.fresh) {
+      if (options.cache && !options.fresh && !request.fresh) {
         const hit = await options.cache.get(key);
         if (hit) {
           const parsed = parseStructured(request.schema, hit.content);
@@ -195,7 +200,7 @@ export function createOpenRouterClient(options: OpenRouterOptions): LlmClient {
           last = err(parsed.error, parsed.status);
           continue;
         }
-        await options.cache?.set(key, { content: call.content, cost_usd: call.cost_usd, model: request.model });
+        if (!request.fresh) await options.cache?.set(key, { content: call.content, cost_usd: call.cost_usd, model: request.model });
         return ok({ value: parsed.data, meta: { role: request.role, model: request.model, cost_usd: call.cost_usd, cached: false } });
       }
       return last;
