@@ -10,7 +10,8 @@ import { e08 } from "./e08-reading";
 import { e09 } from "./e09-grading";
 import { e10 } from "./e10-trust";
 import { e11 } from "./e11-timer";
-import { pendingGates, reported } from "./pending";
+import { pendingGates } from "./pending";
+import { reported } from "./reported";
 
 const byId = (a: EvalDef, b: EvalDef) => Number(a.id.slice(1)) - Number(b.id.slice(1));
 

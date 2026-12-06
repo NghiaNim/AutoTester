@@ -41,7 +41,7 @@ const sum = (values: number[]) => values.reduce((s, v) => s + v, 0);
 const fmt = formatPoints;
 const signed = (n: number, text: string) => `${n > 0 ? "+" : ""}${text}`;
 
-export type Graded = { attempt: SubmissionAttempt; exam: RenderedExam; key: AnswerKey; readings: ReadingSet; report: GradeReport };
+export type Graded = { attempt: SubmissionAttempt; exam: RenderedExam; key: AnswerKey; readings: ReadingSet; report: GradeReport; ms?: number };
 export type Pages = Map<string, (InputFile | undefined)[]>;
 
 const examOf = (submissions: LoadedSubmissions, examFile: string) => {
@@ -119,8 +119,9 @@ export async function gradeAll(submissions: LoadedSubmissions, pages: Pages, dep
     const attemptPages = pages.get(attempt.id);
     if (!attemptPages) throw new Error(`no ${GOLD_VERSION} pages for ${attempt.id}`);
     const readings = goldReadingSet(attempt, exam, GOLD_VERSION);
+    const startedAt = Date.now();
     const graded = await gradeAttempt({ attempt_id: attempt.id, exam, key, readings, pages: attemptPages, time_used_minutes: null, minutes_late: 0 }, deps);
-    return { attempt, exam, key, readings, report: need(graded, `gradeAttempt (${attempt.id})`) };
+    return { attempt, exam, key, readings, report: need(graded, `gradeAttempt (${attempt.id})`), ms: Date.now() - startedAt };
   });
 }
 

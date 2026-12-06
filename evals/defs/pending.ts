@@ -15,10 +15,6 @@ async function exists(file: string): Promise<boolean> {
   );
 }
 
-async function needExamSet(ctx: EvalContext): Promise<void> {
-  await ctx.examSet();
-}
-
 /** The filled-in submissions and every page image their manifest names; `npm run fixtures:submissions` builds them. */
 export async function needSubmissions(ctx: EvalContext): Promise<void> {
   const manifestFile = path.join(ctx.root, MANIFEST_FILE);
@@ -72,15 +68,3 @@ export const pendingGates: EvalDef[] = [
     },
   },
 ];
-
-const reportedNames: [string, string, string][] = [
-  ["R1", "Time to generate and grade", "Time to generate and time to grade a 40-question test. Flag anything over five minutes."],
-  ["R2", "Spend per cycle", "Spend per generate-and-grade cycle."],
-  ["R3", "Regeneration share", "Share of questions regenerated during verification."],
-  ["R4", "Review-flag rate", "Share of readings sent to review."],
-  ["R5", "Exemplar ablation", "How often a judge prefers the full pipeline over the same blueprint written without style exemplars."],
-];
-
-export const reported: EvalDef[] = reportedNames.map(([id, title, measure]) =>
-  pending({ id, title, kind: "reported", milestone: "M3-M5", measure, bar: "reported, not gating" }, needExamSet),
-);

@@ -32,6 +32,9 @@ export type ExamSetEntry = {
   key: AnswerKey;
   pdf: Uint8Array;
   regenerated_questions: number;
+  /** Wall-clock time of the writeExam and renderExam calls for this test, and the spend they added (0 when served from the call cache). */
+  generate_ms: number;
+  spend_usd: number;
 };
 
 /** Packs to run: those named by `pack` (all when unset) that have material for `form` (any form when unset). */
@@ -76,9 +79,13 @@ export async function buildExamSet(packs: Pack[], deps: PipelineDeps, onlyForm?:
         const earlier: AvoidText[] = [];
         for (let generation = 1; generation <= GENERATIONS_PER_FORM; generation++) {
           const seed = `${pack.manifest.id}/${form}/${generation}`;
+          const startedAt = Date.now();
+          const spentBefore = deps.llm.spend().total_usd;
           const blueprint = need(planExam(style, materials, { version: generation, seed }), "planExam");
           const written = need(await writeExam(blueprint, { style, materials, avoid: [...earlier] }, deps), "writeExam");
           const rendered = need(await renderExam(written.exam, style.layout), "renderExam");
+          const generate_ms = Date.now() - startedAt;
+          const spend_usd = deps.llm.spend().total_usd - spentBefore;
           earlier.push(...written.exam.questions.map(avoidFromQuestion));
           entries.push({
             pack,
@@ -91,6 +98,8 @@ export async function buildExamSet(packs: Pack[], deps: PipelineDeps, onlyForm?:
             key: written.key,
             pdf: rendered.pdf,
             regenerated_questions: written.regenerated_questions,
+            generate_ms,
+            spend_usd,
           });
         }
       }
