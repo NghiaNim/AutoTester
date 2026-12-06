@@ -81,6 +81,22 @@ const typeLabel = (type: string) => type.replace(/_/g, " ");
 const round = (n: number) => Number(formatPoints(n));
 
 /** The shape of the course's tests, as the course screen lists it. */
+/**
+ * Each topic's weight as its share of all the topics' weights, in whole percent ("12%", "<1%" for a sliver), keyed by
+ * topic id. Null when the weights are all equal (or missing), since they then say nothing.
+ */
+export function topicShares(topics: { id: string; title: string; weight?: number }[]): Record<string, string> | null {
+  const weights = topics.map((t) => t.weight ?? 0);
+  const total = weights.reduce((a, b) => a + b, 0);
+  if (total <= 0 || new Set(weights).size < 2) return null;
+  return Object.fromEntries(
+    topics.map((t, i) => {
+      const pct = (weights[i]! / total) * 100;
+      return [t.id, pct > 0 && pct < 0.5 ? "<1%" : `${Math.round(pct)}%`];
+    }),
+  );
+}
+
 export function styleSummary(style: StyleProfile): StyleSummary {
   const overall = new Map<string, TypeCount>();
   const sections = style.sections.map((section) => {
@@ -95,7 +111,7 @@ export function styleSummary(style: StyleProfile): StyleSummary {
       overall.set(label, { label, count: total.count + run.count, points: round(total.points + runPoints) });
       return { label, count: run.count, points: runPoints };
     });
-    const title = section.title_template.replace(/\{points\}/g, formatPoints(points)).replace(/\{topic\}/g, "a topic");
+    const title = section.title_template.replace(/\{points\}/g, formatPoints(points)).replace(/\{topic\}/g, "[topic]");
     return { title, points: round(points), runs };
   });
   const { paper_size, columns } = style.layout;

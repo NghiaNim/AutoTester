@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jobAction, makeMockAction, prepAction } from "@/lib/app/actions";
 import type { ActionEnv } from "@/lib/app/actions";
-import { courseIdFromPageParam, coursePage, styleSummary } from "@/lib/app/course-page";
+import { courseIdFromPageParam, coursePage, styleSummary, topicShares } from "@/lib/app/course-page";
 import { prep } from "@/lib/study/commands";
 import { StyleProfileSchema } from "@/lib/schemas";
 import { ok } from "@/lib/utils/result";
@@ -254,5 +254,25 @@ describe("course page data", () => {
       ],
       question_types: [{ label: "multiple choice", count: 6, points: 12 }, { label: "short answer", count: 2, points: 8 }],
     });
+  });
+
+  it("a section title's {topic} placeholder shows as [topic], not as words that read like part of the title", () => {
+    const style = StyleProfileSchema.parse({ ...FAKE_STYLE, sections: [{ ...FAKE_STYLE.sections[0], title_template: "Unit Quiz {topic}" }, FAKE_STYLE.sections[1]] });
+    expect(styleSummary(style).sections[0]!.title).toBe("Unit Quiz [topic]");
+  });
+
+  it("topic weights show as each topic's share of the total, in whole percent", () => {
+    const shares = topicShares([
+      { id: "a", title: "A", weight: 0.11764705882352941 },
+      { id: "b", title: "B", weight: 0.058823529411764705 },
+      { id: "c", title: "C", weight: 0.8235294117647058 },
+    ]);
+    expect(shares).toEqual({ a: "12%", b: "6%", c: "82%" });
+    // Raw weights that do not sum to 1 are shares too.
+    expect(topicShares([{ id: "a", title: "A", weight: 1 }, { id: "b", title: "B", weight: 3 }])).toEqual({ a: "25%", b: "75%" });
+    expect(topicShares([{ id: "a", title: "A", weight: 1 }, { id: "b", title: "B", weight: 999 }])).toEqual({ a: "<1%", b: "100%" });
+    // Equal weights say nothing, so none are shown.
+    expect(topicShares([{ id: "a", title: "A", weight: 0.5 }, { id: "b", title: "B", weight: 0.5 }])).toBeNull();
+    expect(topicShares([{ id: "a", title: "A" }])).toBeNull();
   });
 });

@@ -5,7 +5,7 @@ import { CourseActions } from "@/components/course-actions";
 import { CourseFiles } from "@/components/course-files";
 import { CourseManage } from "@/components/course-manage";
 import type { CourseFilesView } from "@/lib/app/course-files";
-import { courseIdFromPageParam, styleSummary } from "@/lib/app/course-page";
+import { courseIdFromPageParam, styleSummary, topicShares } from "@/lib/app/course-page";
 import type { CoursePage } from "@/lib/app/course-page";
 import type { MockStatus, MockSummary } from "@/lib/app/courses";
 import { pageStore } from "@/lib/app/store";
@@ -118,8 +118,8 @@ function TestShape({ page }: { page: CoursePage & { overview: NonNullable<Course
 function Course({ page, files, direct }: { page: CoursePage; files: CourseFilesView | null; direct: boolean }) {
   const overview = page.overview;
   const halfRead = overview !== null && page.actions.includes("prep");
-  // Weights only say something when topics differ.
-  const weightsDiffer = new Set(overview?.topics.map((t) => t.weight) ?? []).size > 1;
+  // Weights only say something when topics differ (null otherwise).
+  const shares = overview ? topicShares(overview.topics) : null;
 
   return (
     <>
@@ -171,7 +171,7 @@ function Course({ page, files, direct }: { page: CoursePage; files: CourseFilesV
               {overview.topics.map((t) => (
                 <li key={t.id}>
                   {t.title}
-                  {weightsDiffer && t.weight !== undefined && <span className="opacity-60"> (weight {t.weight})</span>}
+                  {shares?.[t.id] !== undefined && <span className="opacity-60"> ({shares[t.id]})</span>}
                 </li>
               ))}
             </ul>
