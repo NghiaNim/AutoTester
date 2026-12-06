@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AZURE_MODELS, MODEL_ROLES, PROVISIONAL_MODELS, loadModelConfig, modelFamily, resolveProvider } from "@/lib/config/models";
+import { MODEL_ROLES, PROVISIONAL_MODELS, loadModelConfig, modelFamily, resolveProvider } from "@/lib/config/models";
 
 describe("model config", () => {
   it("has one model per role by default, with solver and judge outside the writer's family", () => {
