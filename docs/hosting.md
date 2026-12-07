@@ -31,6 +31,15 @@ Set `USER_SPEND_CAP_USD`, `JOB_SPEND_CAP_USD` and `MAX_CALL_USD` to the same val
 
 ### Worker deploy
 
+Azure Container Apps (live since 2026-12-07): resource group `autotester-rg` (westus3), registry `autotesterworker23060`, environment `autotester-env`, app `autotester-worker` (1 vCPU, 2 GiB, exactly 1 replica, no ingress). Secrets `supabase-key` and `azure-foundry-key` are referenced by `SUPABASE_KEY` and `AZURE_FOUNDRY_KEY`; the caps and `WORKER_NAME=azure` are plain env vars. There is no volume, so the paid-answer cache in `/data/llm-cache` starts empty after each restart (it costs repeat calls, never wrong answers). To ship new worker code, build from committed files only and point the app at the new tag:
+
+```sh
+git archive HEAD | tar -x -C /tmp/worker-src && cd /tmp/worker-src
+az acr build -r autotesterworker23060 -t worker:$(git -C <repo> rev-parse --short HEAD) -f worker/Dockerfile --platform linux/amd64 .
+az containerapp update -g autotester-rg -n autotester-worker --image autotesterworker23060.azurecr.io/worker:<tag>
+az containerapp logs show -g autotester-rg -n autotester-worker --tail 20
+```
+
 Railway (recommended): New project > Deploy from GitHub repo; Settings: Dockerfile path `worker/Dockerfile`, root directory the repo root; add a Volume mounted at `/data`; Variables from the worker rows of the table below; replicas 1; no public domain or port needed. Set `RAILWAY_RUN_UID=0` so the entrypoint can own the volume. Logs: the service's Deployments > View logs; on start it logs `worker <name>: waiting for jobs (user cap ..., job cap ..., daily cap for everyone ..., max call ...)`. Healthy means that line and no cache-folder probe error.
 
 Fly.io: `fly launch --no-deploy --dockerfile worker/Dockerfile`; remove the `[http_service]` block from `fly.toml` (the worker serves nothing); `fly volumes create data --size 1`; mount it at `/data` in `fly.toml`; `fly secrets set SUPABASE_KEY=... AZURE_FOUNDRY_KEY=... AZURE_FOUNDRY_OPENAI_ENDPOINT=... NEXT_PUBLIC_SUPABASE_URL=...` (or `OPENROUTER_KEY=...` to stay on OpenRouter) and the caps via `[env]`; `fly scale count 1`; `fly deploy`; `fly logs`.
