@@ -4,6 +4,7 @@ import { MIN_SOURCE_WORDS, wordCount } from "@/lib/extract/chunk";
 import { VISION_MIMES } from "@/lib/extract/image-text";
 import { docxParagraphs } from "@/lib/extract/office";
 import { pdfPageCount } from "@/lib/extract/pdf";
+import { readPdfPages } from "@/lib/extract/pdf-pages";
 import type { ChatPart } from "@/lib/openrouter/client";
 import { loadPrompt } from "@/lib/prompts/load";
 import { StyleProfileDraftSchema, StyleProfileSchema, sectionPoints } from "@/lib/schemas";
@@ -66,18 +67,29 @@ async function samplePart(sample: InputFile, header: string): Promise<Result<{ p
 export async function extractStyle(samples: InputFile[], deps: PipelineDeps): Promise<Result<StyleProfile>> {
   if (samples.length === 0) return err("Add at least one sample test", 400);
 
-  const user: ChatPart[] = [];
-  let pdfPages = 0;
+  const read: { parts: ChatPart[]; pdfPages: number }[] = [];
   for (const [i, sample] of samples.entries()) {
     const part = await samplePart(sample, `Sample ${i + 1}: ${sample.name}`);
     if (part.error !== null) return part;
-    user.push(...part.data.parts);
-    pdfPages += part.data.pdfPages;
+    read.push(part.data);
   }
-  // All samples go in one call; a service that limits PDF pages per request (Azure) is told up front, before any spend.
+  // All samples go in one call. A service that limits PDF pages per request (Azure) gets, in sample order, the PDFs that
+  // still fit as pages; the rest go in as text read page by page (20 pages per call, the same reads the past-question
+  // step makes, so the call cache shares them).
   const limit = deps.llm.pdfPagesPerRequest;
-  if (limit !== undefined && pdfPages > limit) {
-    return err(`The past exams have ${pdfPages} PDF pages in all; the model this app uses reads at most ${limit} at once. Use fewer or shorter past exams (only the pages with questions are needed).`, 413);
+  const user: ChatPart[] = [];
+  let pagesSent = 0;
+  for (const [i, sample] of samples.entries()) {
+    const part = read[i]!;
+    if (limit === undefined || part.pdfPages === 0 || pagesSent + part.pdfPages <= limit) {
+      user.push(...part.parts);
+      pagesSent += part.pdfPages;
+      continue;
+    }
+    const pages = await readPdfPages(sample, deps);
+    if (pages.error !== null) return err(`Could not read ${sample.name} page by page: ${pages.error}`, pages.status);
+    const body = pages.data.map((p) => `--- page ${p.page} ---\n${p.text}`).join("\n");
+    user.push({ type: "text", text: `Sample ${i + 1}: ${sample.name} (given as the text of its ${part.pdfPages} pages, read page by page; layout is not shown)\n${body}` });
   }
 
   const prompt = await loadPrompt("extract-style", 3);

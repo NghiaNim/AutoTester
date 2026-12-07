@@ -197,19 +197,48 @@ describe("extractStyle v2", () => {
     expect(llm.requests).toHaveLength(0);
   });
 
-  it("with a model that reads at most 20 PDF pages per request (Azure), longer samples are refused up front, readably", async () => {
-    const pdf = (n: number) => makePdf(Array.from({ length: n }, (_, i) => `Page ${i + 1}`));
-    for (const samples of [[{ name: "final.pdf", pages: 25 }], [{ name: "a.pdf", pages: 12 }, { name: "b.pdf", pages: 12 }]]) {
-      const llm = Object.assign(fakeLlm({ style_profile: await draft() }), { pdfPagesPerRequest: 20 });
-      const files = await Promise.all(samples.map(async (s) => ({ name: s.name, mime: "application/pdf", bytes: await pdf(s.pages) })));
-      const result = await extractStyle(files, fakeDeps(llm));
-      const total = samples.reduce((t, s) => t + s.pages, 0);
-      expect(result).toMatchObject({ status: 413 });
-      expect(result.error).toBe(`The past exams have ${total} PDF pages in all; the model this app uses reads at most 20 at once. Use fewer or shorter past exams (only the pages with questions are needed).`);
-      expect(llm.requests).toHaveLength(0);
-    }
-    const llm = Object.assign(fakeLlm({ style_profile: await draft() }), { pdfPagesPerRequest: 20 });
-    const ok20 = await extractStyle([{ name: "a.pdf", mime: "application/pdf", bytes: await pdf(20) }], fakeDeps(llm));
+  it("with a model that reads at most 20 PDF pages per request (Azure), samples that do not fit go in as text read page by page", async () => {
+    const pdf = (n: number, tag: string) => makePdf(Array.from({ length: n }, (_, i) => `${tag} page ${i + 1}`));
+    const pageReply = (r: { user: { type: string; filename?: string }[] }) => {
+      const file = r.user.find((p) => p.type === "file");
+      return { pages: Array.from({ length: 20 }, (_, i) => ({ page: i + 1, text: `${file?.filename} text ${i + 1}` })) };
+    };
+    // a.pdf (12 pages) fits as pages; b.pdf (12 more) would pass 20, so it is read to text first.
+    const llm = Object.assign(
+      fakeLlm({ style_profile: await draft(), pdf_pages: (r) => ({ pages: pageReply(r as never).pages.slice(0, 12) }) }),
+      { pdfPagesPerRequest: 20 },
+    );
+    const files = [
+      { name: "a.pdf", mime: "application/pdf", bytes: await pdf(12, "A") },
+      { name: "b.pdf", mime: "application/pdf", bytes: await pdf(12, "B") },
+    ];
+    const result = await extractStyle(files, fakeDeps(llm));
+    expect(result.error).toBeNull();
+    expect(llm.requests.map((r) => r.schema_name)).toEqual(["pdf_pages", "style_profile"]);
+    const style = llm.requests[1]!;
+    expect(style.user.filter((p) => p.type === "file").map((p) => (p as { filename: string }).filename)).toEqual(["a.pdf"]);
+    const text = llm.textOf(style);
+    expect(text).toContain("Sample 2: b.pdf");
+    expect(text).toContain("b.pdf text 12");
+    expect(text.indexOf("Sample 1: a.pdf")).toBeLessThan(text.indexOf("Sample 2: b.pdf"));
+    expect(result.data!.source_samples).toEqual(["a.pdf", "b.pdf"]);
+
+    // One 25-page sample cannot go in as pages at all: it is read to text in two calls (20 + 5).
+    const llm25 = Object.assign(
+      fakeLlm({ style_profile: await draft(), pdf_pages: [pageReply({ user: [{ type: "file", filename: "final.pdf" }] }), { pages: Array.from({ length: 5 }, (_, i) => ({ page: i + 1, text: `tail ${i + 1}` })) }] }),
+      { pdfPagesPerRequest: 20 },
+    );
+    const long = await extractStyle([{ name: "final.pdf", mime: "application/pdf", bytes: await pdf(25, "F") }], fakeDeps(llm25));
+    expect(long.error).toBeNull();
+    const last = llm25.requests.at(-1)!;
+    expect(last.schema_name).toBe("style_profile");
+    expect(last.user.some((p) => p.type === "file")).toBe(false);
+    expect(llm25.textOf(last)).toContain("tail 5");
+
+    // Within the limit nothing changes: one call, the PDF as pages.
+    const llm20 = Object.assign(fakeLlm({ style_profile: await draft() }), { pdfPagesPerRequest: 20 });
+    const ok20 = await extractStyle([{ name: "a.pdf", mime: "application/pdf", bytes: await pdf(20, "A") }], fakeDeps(llm20));
     expect(ok20.error).toBeNull();
+    expect(llm20.requests.map((r) => r.schema_name)).toEqual(["style_profile"]);
   });
 });
