@@ -67,6 +67,21 @@ npm run study -- sheet ex/my_course 1       # free: score sheet to mark your own
   `would_pass_as_mine` is your yes/no per test. `key_errors` lists each wrong answer-key entry by question number (empty if none). `owner_total` is the sum of `your_points` from the score sheet and `ai_total` is the total in `grade.json`/`report.html`. The bar: yes on all three, at most one key error per 40 questions, and the totals within 7 points.
 - Keep course folders out of git (`ex/` is ignored).
 
+## Learn from your slides (in the browser)
+
+```bash
+npm run learn        # then open http://127.0.0.1:3000/learn
+```
+
+1. Drop slide decks and documents (PDF, PPTX, DOCX, PNG, JPEG, GIF, WebP) on the page. The app reads every page and organizes them into units and topics in lecture order; a large deck takes a few minutes the first time, and reruns are free from the call cache.
+2. Click any slide to open it: PDFs show the original page, and every slide shows the text the app read from it.
+3. Tick slides, a topic or a whole unit (or press **Quiz me** beside a topic), pick 5, 10 or 15 questions, and press **Quiz me on N slides**. Questions come only from the chosen slides and pass the same checks as mock-exam questions (an independent solver from another model family, near-duplicate checks against earlier quizzes). The answer key stays on the server until you submit.
+4. Answer on screen and press **Check my answers**: choices are scored in code, short answers against a rubric. Each question shows the correct answer, an explanation and links back to the slides it came from. **Retake** answers the same quiz again; **New questions on these slides** writes a different version.
+
+`npm run learn:check -- <deck.pdf> http://127.0.0.1:3000` walks that whole journey in headless Chrome against the running app and fails on any page error (real model calls, about $0.10).
+
+Everything is kept in `learn-data/` (git-ignored; set `LEARN_DIR` to move it). There are no accounts yet: `npm run learn` listens on 127.0.0.1 only, so keep it that way until auth arrives in M6. Each background job (organizing, writing a quiz) stops making new model calls past `LEARN_BUDGET_USD` (default $5). Writing, verifying and grading one 5-question quiz cost $0.09 (12 model calls) on 2026-12-06.
+
 ## Where things are
 
 - `lib/schemas`: data contracts. `lib/pipeline`: the seven stages. `lib/openrouter`: model client.

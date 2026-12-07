@@ -1,8 +1,7 @@
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import katex from "katex";
-import { Marked } from "marked";
+import { escapeHtml, renderMarkdown } from "./markdown";
 import type { Exam, ExamQuestion, LayoutManifest, PaperSize, StyleProfile } from "@/lib/schemas";
 
 /** Page geometry in CSS px (96 per inch). */
@@ -72,29 +71,7 @@ export function pagesFromManifest(exam: Exam, manifest: LayoutManifest): number[
   return pages;
 }
 
-export const escapeHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-
-/** Markdown from a model: raw HTML is shown as text and pictures as their alt text, so nothing runs or loads. */
-const markdown = new Marked({ async: false, gfm: true });
-markdown.use({
-  renderer: {
-    html: ({ text }) => escapeHtml(text),
-    image: ({ text }) => escapeHtml(text),
-  },
-});
-
-const MATH = /\$\$([\s\S]+?)\$\$|\$([^\s$](?:[^$\n]*?[^\s$])?)\$/g;
-
-/** Markdown with LaTeX between `$…$` (inline) or `$$…$$` (display), rendered by KaTeX. */
-export function renderMarkdown(source: string, inline = false): string {
-  const math: string[] = [];
-  const protectedSource = source.replace(MATH, (_match, display: string | undefined, inlineTex: string | undefined) => {
-    math.push(katex.renderToString(display ?? inlineTex ?? "", { displayMode: display !== undefined, throwOnError: false, output: "html" }));
-    return `MTSMATH${math.length - 1}X`;
-  });
-  const html = inline ? (markdown.parseInline(protectedSource) as string) : (markdown.parse(protectedSource) as string);
-  return html.replace(/MTSMATH(\d+)X/g, (_m, i: string) => math[Number(i)] ?? "");
-}
+export { escapeHtml, renderMarkdown };
 
 export const katexCss = pathToFileURL(path.join(path.dirname(createRequire(import.meta.url).resolve("katex")), "katex.min.css")).href;
 

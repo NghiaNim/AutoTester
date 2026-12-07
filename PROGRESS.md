@@ -2,6 +2,35 @@
 
 Read this, `DECISIONS.md` and `evals/SCOREBOARD.md` at the start of every session.
 
+## Learn mode (2026-12-06)
+
+**Upload slides, browse them by topic, and quiz yourself on chosen slides, in the browser: `npm run learn`, then `/learn`.** Owner's request; spec `docs/superpowers/specs/2026-12-06-learn-interactive-design.md`; how to use it: README, "Learn from your slides".
+
+- Built: `lib/learn/` (quiz style, outline, selection, quiz plan/write/grade/views, on-disk store), `lib/services/learn.ts` (organize, background quiz jobs, submit), thin routes under `app/api/learn/`, the `/learn` screen. It reuses `ingestMaterials`, `planExam`, `writeExam` and `gradeAttempt`; no new prompts.
+- Checks: 59 new vitest tests (`tests/learn-*.test.ts`), including one that the quiz view and the quiz state before submission carry no key text. `npm test` (638 passing), typecheck, lint and `next build` pass.
+- Review (read-only subagent): nothing critical; key and HTML handling confirmed. Fixed with tests first:
+  - a delete during organizing broke the rerun;
+  - jobs were forgotten on a dev reload;
+  - "ready" flashed between runs;
+  - two quiz starts at once took the same version;
+  - a re-uploaded file name inherited old quizzes' slide IDs;
+  - every rerun shared one spend cap.
+- Proven live on 2026-12-06, through the running app's HTTP routes on the synthetic `topical-final` deck (18 PDF pages):
+  - organizing gave 6 topics in deck order;
+  - a 5-question quiz on two topics was written and verified in about 50 s;
+  - the questions cited their pages and the pre-submission view carried no key;
+  - grading scored 4.7 of 6 with rubric feedback on the short answer;
+  - writing and grading cost $0.09.
+- Proven in a browser: `npm run learn:check -- <deck.pdf> <base URL>` drives `/learn` in headless Chrome. It uploads, waits for the topics, opens a slide, ticks two topics, makes a 5-question quiz, answers it, checks the answers, opens a source slide and checks phone width, failing on any page error. It passed on the `topical-final` deck on 2026-12-06 (3 of 6 with deliberately mixed answers). It makes real model calls (about $0.10).
+- Not proven yet:
+  - It has not been run on the owner's own decks.
+  - No eval covers quiz quality; E3 to E6 cover the shared writer only for printed exams.
+- Known limits:
+  - One file with almost no readable text blocks organizing the whole library until it is removed. The error names the file, and the earlier outline is kept.
+  - `$…$` inside code is rendered as math. This comes from the shared renderer and was there before for print.
+  - Uploading the same file twice adds it twice ("deck (2).pdf"); identical uploads are not detected.
+  - Job status lives in the server process. A quiz being written when the server stops shows as interrupted; write it again.
+
 ## Where things stand (2026-12-03, evening)
 
 **The study MVP works on the owner's course: `npm run study` made mock #1 for CME 295, ready to print.** Branch `mvp-study` (not pushed). Spec: `docs/superpowers/specs/2026-12-03-study-mvp-design.md`; plan: `docs/superpowers/plans/2026-12-03-study-mvp.md` (Tasks 0 to 8). How to use it: README, "Study with it".

@@ -10,7 +10,8 @@ import type { InputFile, PipelineDeps } from "./types";
 
 export type GradeInput = {
   attempt_id: string;
-  exam: RenderedExam;
+  /** Only the id and questions are read: a printed exam (RenderedExam) or an on-screen quiz (Exam). */
+  exam: Pick<RenderedExam, "id" | "questions">;
   key: AnswerKey;
   readings: ReadingSet;
   /** Normalized page images in page order (`pages[i]` is page i + 1), for open-ended questions the grader should see as written. */

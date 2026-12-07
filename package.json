@@ -4,6 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "learn": "next dev --hostname 127.0.0.1",
+    "learn:check": "tsx cli/learn-check.ts",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
