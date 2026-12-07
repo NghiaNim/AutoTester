@@ -94,10 +94,16 @@ async function readPastQuestions(ws: Workspace, course: Course, deps: PipelineDe
   return ok({ schema_version: 1, samples });
 }
 
+/** One section of the structure as prep prints it: `{points}` filled in, `{topic}` (it varies per mock) marked. */
+export function structureLine(titleTemplate: string, runs: string, points: number): string {
+  const title = titleTemplate.replaceAll("{topic}", "<topic>").replaceAll("{points}", formatPoints(points));
+  return titleTemplate.includes("{points}") ? `${title}: ${runs}` : `${title}: ${runs} (${formatPoints(points)} points)`;
+}
+
 function printStructure(io: StudyIo, style: StyleProfile, course: Course): void {
   for (const section of style.sections) {
     const runs = typeRuns(section).map((r) => `${r.type}×${r.count}`).join(", ");
-    io.log(`${section.title_template}: ${runs} (${formatPoints(sectionPoints(section))} points)`);
+    io.log(structureLine(section.title_template, runs, sectionPoints(section)));
   }
   io.log(`total ${formatPoints(style.total_points.value)} points, ${formatPoints(style.time_limit.minutes)} minutes, primary sample ${course.samples[0]}`);
   io.log("the first sample is primary; reorder `course.json` to change it");

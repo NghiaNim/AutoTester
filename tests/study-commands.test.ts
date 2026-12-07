@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { chromePath } from "@/lib/render/chrome";
 import { AnswerKeySchema, MaterialSetSchema, ReadingSetSchema, RenderedExamSchema, StyleProfileSchema } from "@/lib/schemas";
 import { renderFilledPages, simulateResponses } from "@/evals/lib/simulate-submission";
-import { checkPages, exam, grade, gradeMock, key, mockSources, prep, readMock, saveConfirmedReadings } from "@/lib/study/commands";
+import { checkPages, exam, grade, gradeMock, key, mockSources, prep, readMock, saveConfirmedReadings, structureLine } from "@/lib/study/commands";
 import { isOwnerEdited, openWorkspace, writeConfirmed, writeGenerated } from "@/lib/study/workspace";
 import { CourseSchema } from "@/lib/study/course";
 import { err } from "@/lib/utils/result";
@@ -64,6 +64,11 @@ describe("prep", () => {
     expect(has("total 20 points, 30 minutes, primary sample 2024-final.pdf")).toBe(true);
     expect(has("unit 1: Foundations (2 topics, 2 pages)")).toBe(true);
     expect(has("unit 2: Applications of the method (2 topics, 2 pages)")).toBe(true);
+  });
+
+  it("a section title template is printed with its points filled in and its topic marked, not as raw placeholders", () => {
+    expect(structureLine("I. {topic} ({points} points)", "multiple_choice×8, short_answer×2", 25)).toBe("I. <topic> (25 points): multiple_choice×8, short_answer×2");
+    expect(structureLine("Concepts", "multiple_choice×3, short_answer×1", 10)).toBe("Concepts: multiple_choice×3, short_answer×1 (10 points)");
   });
 
   it("prep says which files are past exams and which are materials, and names each unit's topics", async () => {
