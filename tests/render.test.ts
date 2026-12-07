@@ -287,3 +287,20 @@ describe("unruled (blank) answer space", () => {
     expect(area.match(/class="answer-area/g)).toHaveLength(1);
   });
 });
+
+describe("section instructions that repeat the general instructions", () => {
+  it("prints a section's instructions once when they only repeat the general instructions", () => {
+    const base = mcExam(3);
+    const sentence = "Choose the single best answer for each question.";
+    const exam = { ...base, general_instructions: sentence, sections: base.sections.map((s) => ({ ...s, instructions: ` ${sentence} ` })) };
+    const html = examHtml(exam, LETTER_LAYOUT, {});
+    expect(html.split(sentence).length - 1).toBe(1);
+  });
+  it("keeps section instructions that differ from the general instructions", () => {
+    const base = mcExam(3);
+    const exam = { ...base, general_instructions: "No calculators.", sections: base.sections.map((s) => ({ ...s, instructions: "Circle one letter." })) };
+    const html = examHtml(exam, LETTER_LAYOUT, {});
+    expect(html).toContain("No calculators.");
+    expect(html).toContain("Circle one letter.");
+  });
+});

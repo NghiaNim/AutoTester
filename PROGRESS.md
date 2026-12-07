@@ -6,6 +6,8 @@ Read this, `DECISIONS.md` and `evals/SCOREBOARD.md` at the start of every sessio
 
 **Upload slides, browse them by topic, and quiz yourself on chosen slides, in the browser: `npm run learn`, then `/learn`.** Owner's request; spec `docs/superpowers/specs/2026-12-06-learn-interactive-design.md`; how to use it: README, "Learn from your slides".
 
+- **Local only.** With `STUDY_MODE=hosted` (the Vercel site) the proxy answers 404 for `/learn` and `/api/learn/*` before any session work, every learn route checks the mode again, and the home page shows the link only in local mode. Locally, a POST or DELETE must come from the app's own page on this computer (`foreignPost`: known host, same origin). Making it work hosted (per-user Supabase rows and Storage, quiz writing on the worker) is the next step.
+- The live figures below used the OpenRouter models. `main` now defaults to Azure DeepSeek, so a quiz should cost less; not measured.
 - Built: `lib/learn/` (quiz style, outline, selection, quiz plan/write/grade/views, on-disk store), `lib/services/learn.ts` (organize, background quiz jobs, submit), thin routes under `app/api/learn/`, the `/learn` screen. It reuses `ingestMaterials`, `planExam`, `writeExam` and `gradeAttempt`; no new prompts.
 - Checks: 59 new vitest tests (`tests/learn-*.test.ts`), including one that the quiz view and the quiz state before submission carry no key text. `npm test` (638 passing), typecheck, lint and `next build` pass.
 - Review (read-only subagent): nothing critical; key and HTML handling confirmed. Fixed with tests first:
@@ -31,6 +33,57 @@ Read this, `DECISIONS.md` and `evals/SCOREBOARD.md` at the start of every sessio
   - Uploading the same file twice adds it twice ("deck (2).pdf"); identical uploads are not detected.
   - Job status lives in the server process. A quiz being written when the server stops shows as interrupted; write it again.
 
+## Deploy is live (2026-12-05)
+
+- Site: https://autotester-iota.vercel.app (Vercel). Worker: `autotester-worker` on Fly (`fly.toml`, `Dockerfile`).
+- **Waiting on the owner:** a Supabase login so the migration can be applied (`supabase/migrations`). Until then sign-in, uploads and jobs cannot work on the live site. After that, follow the click-through checklist in `docs/hosting.md` and run `npm run smoke -- https://autotester-iota.vercel.app`.
+
+## Offline M2 to M5 evals (2026-12-05)
+
+Every eval is now written; nothing here has been run with paid calls, so the scoreboard below is stale (it still shows the M0 run of 2026-11-13). No paid eval was run for this update.
+
+- **Built:** E4 style judge, E5 grounding and coverage, E6 key correctness, E7 print checks, E8 reading, E9 grading accuracy, E10 trust, E11 timer, reported measures R1 to R5. Three new packs: `fill-in-quiz` (dev), `essay-exam` and `code-reading` (holdout). Filled-in submission fixtures for E8 to E10 (`npm run fixtures:submissions`: 6 exams, 32 attempts, 550 responses, 160 open parts, 282 images). Timer core (`lib/timer`) on an injected clock, with an in-memory store. The reader names questions by printed label and ignores crossed-out choices (`read-page` v3). `writeExam` settles near-duplicates in slot order so cached reruns replay exactly. A `blank` answer space of 2 or more lines prints as working space.
+- **Passes offline:** E11 (`EVAL_SPEND_CAP_USD=0 npm run eval -- E11`: 3 of 3 measures, $0.00). `npm test`, typecheck and lint are clean.
+- **Cache-only:** none in practice. E7 only needs Chrome plus an exam set, but the exam set comes from model calls, and the saved cache does not replay the current request sequence (a cap-0 run stops at the first uncached call: extractStyle, or the writer at question 1). After one paid E3 or E7 run, E7 and the cached halves of E4 to E6 rerun free. Without the cache, run E1 to E10 cold.
+- **Stale passes:** the new dev pack `fill-in-quiz` enlarges E1, E2 and E3's denominators, so their earlier passes need a paid re-run before they count.
+- Not built: E12 (M6, needs the web app's journey) and E13 (needs the owner's sign-off file).
+
+### Paid gates: commands and projected spend
+
+**Provider note (2026-12-06):** model calls now go to Azure AI Foundry, with `deepseek/DeepSeek-V4.1-Flash` for every role (see DECISIONS.md). The dollar figures below were projected for the earlier OpenRouter models; on DeepSeek a whole live cycle (prep, a 10-question mock, read, grade) cost about $0.03, so expect the eval runs to cost a small fraction of these figures. Set `LLM_PROVIDER=openrouter` to use the OpenRouter models again.
+
+Prices are not in the repo: the client records what OpenRouter reports (`usage.cost`), and models are `google/gemini-4-hydrogen` (extract, read), `anthropic/claude-sonnet-5.5` (write, grade) and `openai/gpt-6.1-sol` (solve, judge). The projections below are from call counts and the costs seen so far (owner mock of 40 questions $2.88 cold; E1+E2 on 3 packs $0.17 with cache; E3 on 4 mocks $1.72 with some cache; slice $0.37), so treat them as rough (about 2x either way). The default cap is $30 (`EVAL_SPEND_CAP_USD`); a run stops at the cap. The owner must approve any run that could pass the build spec's cap.
+
+Shared: E3 to E7 use one exam set per run, 2 generations for every dev pack and material form: 4 packs x 4 forms (deck, web, topic list, PDF deck) x 2 = 32 tests, 61 questions per form-generation across the packs, so about 488 questions, each costing a writer call, a solver call and, for open questions, a second solver plus a judge. Cold, that is roughly 1,000 to 1,400 calls and $10 to $35. The call cache makes E4 to E7 reruns after E3 free, so run E3 first. `--holdout` adds `essay-exam` and `code-reading` (+136 questions, about +30%).
+
+| Gate | Command | Model calls and projected spend |
+| --- | --- | --- |
+| E1 | `npm run eval -- E1` | Reads each pack's decks and scanned decks; only `fill-in-quiz` is new. About 20 to 60 calls, $0.2 to $0.6. |
+| E2 | `npm run eval -- E2` | One extract call per pack (more with PDF samples, 20 pages a call). About 10 to 30 calls, $0.1 to $0.5. |
+| E3 | `npm run eval -- E3` | Builds the exam set above: $10 to $35, 10 to 25 minutes. Pass `--pack a,b` or `--form pdf_deck` to run less (filtered runs never touch the scoreboard). |
+| E4 | `npm run eval -- E4` | Needs at least two packs. Judge calls, both anchor orders: 64 generated comparisons plus ceiling and floor, at least 40 comparisons overall, 3 to 4 long prompts each. About 150 to 250 calls, $2 to $6, on top of the exam set. |
+| E5 | `npm run eval -- E5` | One grounding judge call per question plus topic classification: about 500 to 1,000 short calls, $2 to $7. |
+| E6 | `npm run eval -- E6` | A solver and an option-judge call per objective question (about 400): 800 or so calls, $3 to $8. |
+| E7 | `npm run eval -- E7` | No calls beyond the exam set; needs Chrome. It checks the printed exam and the PDF page count. API-response leaks of the key are outside E7 and covered by E12 on the app. |
+| E8 | `npm run fixtures:submissions` (free, local; needs the macOS handwriting fonts), then `npm run eval -- E8` | One read call per page image (282: scans and photos) plus transcription judge calls (about 160 open parts and 20 check pairs): about 450 calls, $3 to $8. |
+| E9 | `npm run fixtures:submissions`, then `npm run eval -- E9` | Grades 32 papers from gold readings; about one call per open question (about 80 questions). $1 to $3 on OpenRouter. E9 reports FAIL until the owner's real-handwriting set exists ("awaiting owner"); read its synthetic measures for M5. |
+| E10 | `npm run eval -- E10` | Reuses E9's gradings through the cache, grades every paper twice more as repeat samples (paid on the first run only, replayed free afterwards; `--fresh` resamples), 20+ injection pairs (2 gradings each), a transcription check, readings for flags and the feedback judge: roughly 600 calls, $5 to $15 cold on OpenRouter. |
+| E11 | `npm run eval -- E11` | Free. Passes. |
+| `npm run eval:all` | `EVAL_SPEND_CAP_USD=<cap> npm run eval:all` | The sum of the gates, about $35 to $90 cold on OpenRouter, plus the reported measures R1 to R5 (R5 writes a second, exemplar-free test per generation-1 entry: about $5 to $17 more). That is above the $30 default cap, so set the cap deliberately; calls already in flight can finish just past it (under about $1). Rewrites `evals/SCOREBOARD.md` and counts toward a streak (two full passes in a row); add `--holdout` for the holdout packs at M7. |
+
+Suggested order, cheapest first: E11, E1 and E2, E3 on one pack (`--pack fill-in-quiz --form pdf_deck`, a few dollars), then E4 to E7, E8, E9, E10, then `eval:all`. The `--fresh` flag ignores the cache; do not use it unless you mean to pay again.
+
+### Owner rulings still open
+
+1. **E3 page bar** on the CME course (see Blocked): keep the bar, measure against the primary sample, or measure against the range.
+2. **Open questions counted per part:** E8/E9's fixtures have 160 open parts (80 questions) to meet the spec's 150 open answers. If you want 150 open questions, about 70 more authored answers are needed.
+3. **Scanned-PDF answers:** whether a student can answer on a scanned PDF of the paper (the fixtures upload scans and photos of the printed pages; there is no ruling on scanned PDFs as one file).
+4. **"Never beyond 10":** E9 reads "total within 5 percentage points on at least 90% of papers and never beyond 10" as 10 percentage points of the paper's available points, not 10 marks. Say if you meant marks.
+
+## Hosted app deploy (2026-12-05)
+
+Task H7: `docs/hosting.md` now starts with Go-live steps (Supabase, worker on Railway or Fly, Vercel env, Auth URLs), spend knobs and a click-through checklist. `npm run smoke -- <url>` runs the free checks against a deployed site; `vercel.json` adds security headers. Not yet verified against a real deployment (needs the owner's Vercel, Supabase and worker host).
+
 ## Where things stand (2026-12-03, evening)
 
 **The study MVP works on the owner's course: `npm run study` made mock #1 for CME 295, ready to print.** Branch `mvp-study` (not pushed). Spec: `docs/superpowers/specs/2026-12-03-study-mvp-design.md`; plan: `docs/superpowers/plans/2026-12-03-study-mvp.md` (Tasks 0 to 8). How to use it: README, "Study with it".
@@ -52,7 +105,7 @@ Read this, `DECISIONS.md` and `evals/SCOREBOARD.md` at the start of every sessio
   - a draft cannot drop parts;
   - matching keys get a solver;
   - photo exams of several pages are refused with a clear message.
-- **Checks:** `npm test` has 389 tests passing (1 skipped); typecheck and lint are clean.
+- **Checks:** `npm test` has 975 tests passing (1 skipped) as of 2026-12-06; typecheck and lint are clean.
 
 ### Proven on which data
 
@@ -73,13 +126,13 @@ Read this, `DECISIONS.md` and `evals/SCOREBOARD.md` at the start of every sessio
 ### Not proven yet
 
 - `grade` on real handwriting. It is tested offline only (fake model) and has not been run live on photos.
-- E4 to E13: no scoring yet, apart from what the slice covers. The owner reading mock #1 is the light version of E13.
+- E4 to E10 are built and tested offline but have not had a paid run yet; E12 and E13 are not built. The owner reading mock #1 is the light version of E13.
 - Full `npm run eval:all` streaks. Filtered and owner runs never count toward a streak.
-- The web form of E3 on the dev packs. Web pages are chunked by 250 words, so a ~700-word page gives about 3 chunks. The "too thin" rule (at most 2 questions per chunk) would refuse the 20- and 21-question dev exams from the web form.
+- The web form of E3 on the dev packs has not had a paid run. (The old "too thin" refusal is gone: the rule is now stated in words, see DECISIONS.md.)
 - **Known limits, recorded and not fixed:**
   - A PDF range the reader keeps failing is cached, so only `--fresh` retries it.
   - With two photos of one page, the first copy is graded (a `DECISIONS.md` row).
-  - A question taller than a page is clipped without warning.
+  - A question taller than a page is clipped in the app; E7 reports it, but the app does not warn.
   - `key` and `grade` use the current `style.json` layout for old mocks.
   - Each mock's writer calls include every earlier mock's stems, so mocks get slowly dearer.
   - A question's sources list its whole 8-page window, not the pages it used.

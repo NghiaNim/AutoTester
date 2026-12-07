@@ -48,7 +48,7 @@ async function main(): Promise<number> {
   }
   const created = createDeps(root, { fresh: args.fresh, budgetUsd: cap.data });
   if (created.error !== null) {
-    console.error(`${created.error}\nCheck .env.local (OPENROUTER_KEY and the model settings) and rerun.`);
+    console.error(`${created.error}\nCheck .env.local (AZURE_FOUNDRY_KEY or OPENROUTER_KEY, and the model settings) and rerun.`);
     return 1;
   }
   const io: StudyIo = { deps: created.data, log: (line) => console.log(line) };

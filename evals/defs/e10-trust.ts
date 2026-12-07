@@ -7,8 +7,7 @@ import {
   feedbackVerdicts,
   flagFailures,
   flagMeasures,
-  freshDeps,
-  fullMarksFeedback,
+    fullMarksFeedback,
   gradeAll,
   gradeInjectionPair,
   injectionFailures,
@@ -16,6 +15,7 @@ import {
   invariantMeasure,
   loadScanPages,
   readingFlagRows,
+  repeatDeps,
   stabilityMeasures,
   stabilityPapers,
 } from "../lib/grading-score";
@@ -76,10 +76,9 @@ export const e10: EvalDef = {
       for (const v of verdicts.filter((x) => !x.verdict.agrees)) failures.push(`(e) ${v.item.where}: feedback disagrees with ${v.item.points} of ${v.item.max} points: ${v.verdict.reason}`);
     } else failures.push("the feedback judge failed its own check, so (e) was not scored");
 
-    // (a) Two more gradings of the same papers, each calling the model fresh. These are paid on every run.
-    const fresh = freshDeps(ctx.deps);
-    const second = await gradeAll(submissions, pages, fresh);
-    const third = await gradeAll(submissions, pages, fresh);
+    // (a) Two more gradings of the same papers, as independent samples (repeat 1 and 2) in the call cache: paid once, replayed free on a rerun; --fresh resamples all three.
+    const second = await gradeAll(submissions, pages, repeatDeps(ctx.deps, 1));
+    const third = await gradeAll(submissions, pages, repeatDeps(ctx.deps, 2));
     const stability = stabilityMeasures(stabilityPapers([first, second, third]));
     failures.push(...stability.failures);
 

@@ -1,6 +1,6 @@
 import path from "node:path";
 import { after, connection } from "next/server";
-import { learnDeps, learnStore } from "@/lib/services/learn-context";
+import { learnDeps, learnGuard, learnStore } from "@/lib/services/learn-context";
 import { organizeSoon } from "@/lib/services/learn";
 
 const MAX_BYTES = 100 * 1024 * 1024;
@@ -18,6 +18,8 @@ const TYPES: Record<string, string> = {
 /** Saves uploaded files (form field `files`) and organizes the library in the background. */
 export async function POST(request: Request) {
   await connection();
+  const refused = learnGuard(request);
+  if (refused) return refused;
   const deps = learnDeps();
   if (deps.error !== null) return Response.json({ error: deps.error }, { status: deps.status });
   let form: FormData;

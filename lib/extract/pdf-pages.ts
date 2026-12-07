@@ -9,7 +9,7 @@ import { splitPdf } from "./pdf";
 export const PDF_PAGES_PER_CALL = 20;
 const RANGE_CONCURRENCY = 4;
 
-const PdfPagesSchema = z.object({
+export const PdfPagesSchema = z.object({
   pages: z.array(
     z.object({
       page: z.number().int().describe("Page number counted from 1 at the first page of the file you were given"),

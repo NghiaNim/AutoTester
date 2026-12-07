@@ -4,6 +4,7 @@ import { MIN_SOURCE_WORDS, wordCount } from "@/lib/extract/chunk";
 import { VISION_MIMES } from "@/lib/extract/image-text";
 import { docxParagraphs } from "@/lib/extract/office";
 import { pdfPageCount } from "@/lib/extract/pdf";
+import { readPdfPages } from "@/lib/extract/pdf-pages";
 import type { ChatPart } from "@/lib/openrouter/client";
 import { loadPrompt } from "@/lib/prompts/load";
 import { StyleProfileDraftSchema, StyleProfileSchema, sectionPoints } from "@/lib/schemas";
@@ -17,7 +18,7 @@ const MAX_SAMPLE_PDF_PAGES = 40;
 const bareLabel = (label: string) => label.trim().replace(/^[([]\s*/, "").replace(/\s*[)\].:]+$/, "") || label;
 const round = (n: number) => Math.round(n * 1e6) / 1e6;
 
-async function samplePart(sample: InputFile, header: string): Promise<Result<ChatPart[]>> {
+async function samplePart(sample: InputFile, header: string): Promise<Result<{ parts: ChatPart[]; pdfPages: number }>> {
   const mime = sample.mime.toLowerCase();
   const ext = path.extname(sample.name).toLowerCase();
   if (mime === "application/pdf" || ext === ".pdf") {
@@ -28,10 +29,13 @@ async function samplePart(sample: InputFile, header: string): Promise<Result<Cha
       return err(`${sample.name} could not be read as a PDF: ${e instanceof Error ? e.message : String(e)}`, 422);
     }
     if (pages > MAX_SAMPLE_PDF_PAGES) return err(`${sample.name} has ${pages} pages; past exams over ${MAX_SAMPLE_PDF_PAGES} pages are not supported yet`, 413);
-    return ok([
-      { type: "text", text: header },
-      { type: "file", filename: sample.name, data_url: `data:application/pdf;base64,${Buffer.from(sample.bytes).toString("base64")}` },
-    ]);
+    return ok({
+      parts: [
+        { type: "text", text: header },
+        { type: "file", filename: sample.name, data_url: `data:application/pdf;base64,${Buffer.from(sample.bytes).toString("base64")}` },
+      ],
+      pdfPages: pages,
+    });
   }
   if (mime === DOCX_MIME || ext === ".docx") {
     let paragraphs: string[];
@@ -42,13 +46,16 @@ async function samplePart(sample: InputFile, header: string): Promise<Result<Cha
     }
     const text = paragraphs.join("\n");
     if (wordCount(text) < MIN_SOURCE_WORDS) return err(`${sample.name} has almost no readable text; it cannot show a test's style`, 422);
-    return ok([{ type: "text", text: `${header}\n${text}` }]);
+    return ok({ parts: [{ type: "text", text: `${header}\n${text}` }], pdfPages: 0 });
   }
   if (VISION_MIMES.has(mime)) {
-    return ok([
-      { type: "text", text: header },
-      { type: "image", data_url: `data:${mime};base64,${Buffer.from(sample.bytes).toString("base64")}` },
-    ]);
+    return ok({
+      parts: [
+        { type: "text", text: header },
+        { type: "image", data_url: `data:${mime};base64,${Buffer.from(sample.bytes).toString("base64")}` },
+      ],
+      pdfPages: 0,
+    });
   }
   return err(`${sample.name}: samples of type ${sample.mime} are not supported. Use PDFs, Word documents (.docx) or pictures (PNG, JPEG).`, 415);
 }
@@ -60,11 +67,29 @@ async function samplePart(sample: InputFile, header: string): Promise<Result<Cha
 export async function extractStyle(samples: InputFile[], deps: PipelineDeps): Promise<Result<StyleProfile>> {
   if (samples.length === 0) return err("Add at least one sample test", 400);
 
-  const user: ChatPart[] = [];
+  const read: { parts: ChatPart[]; pdfPages: number }[] = [];
   for (const [i, sample] of samples.entries()) {
     const part = await samplePart(sample, `Sample ${i + 1}: ${sample.name}`);
     if (part.error !== null) return part;
-    user.push(...part.data);
+    read.push(part.data);
+  }
+  // All samples go in one call. A service that limits PDF pages per request (Azure) gets, in sample order, the PDFs that
+  // still fit as pages; the rest go in as text read page by page (20 pages per call, the same reads the past-question
+  // step makes, so the call cache shares them).
+  const limit = deps.llm.pdfPagesPerRequest;
+  const user: ChatPart[] = [];
+  let pagesSent = 0;
+  for (const [i, sample] of samples.entries()) {
+    const part = read[i]!;
+    if (limit === undefined || part.pdfPages === 0 || pagesSent + part.pdfPages <= limit) {
+      user.push(...part.parts);
+      pagesSent += part.pdfPages;
+      continue;
+    }
+    const pages = await readPdfPages(sample, deps);
+    if (pages.error !== null) return err(`Could not read ${sample.name} page by page: ${pages.error}`, pages.status);
+    const body = pages.data.map((p) => `--- page ${p.page} ---\n${p.text}`).join("\n");
+    user.push({ type: "text", text: `Sample ${i + 1}: ${sample.name} (given as the text of its ${part.pdfPages} pages, read page by page; layout is not shown)\n${body}` });
   }
 
   const prompt = await loadPrompt("extract-style", 3);

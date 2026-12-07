@@ -73,7 +73,13 @@ export function pagesFromManifest(exam: Exam, manifest: LayoutManifest): number[
 
 export { escapeHtml, renderMarkdown };
 
-export const katexCss = pathToFileURL(path.join(path.dirname(createRequire(import.meta.url).resolve("katex")), "katex.min.css")).href;
+/** katex's own folder. Inside a Next.js server bundle require.resolve gives a module id, not a path; there the app runs from the package root. */
+function katexDir(): string {
+  const resolved: unknown = createRequire(import.meta.url).resolve("katex");
+  return typeof resolved === "string" ? path.dirname(resolved) : path.join(process.cwd(), "node_modules", "katex", "dist");
+}
+
+export const katexCss = pathToFileURL(path.join(katexDir(), "katex.min.css")).href;
 
 const pointsText = (points: number) => `(${points} point${points === 1 ? "" : "s"})`;
 
@@ -165,12 +171,18 @@ function answerArea(q: ExamQuestion, mark: Marks[number] | undefined): string {
   }
 }
 
+/** Style extraction sometimes copies the test's general instructions into a section; printing them twice looks wrong. */
+function repeatsGeneral(text: string, exam: Exam): boolean {
+  const norm = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase();
+  return norm(text) !== "" && norm(text) === norm(exam.general_instructions);
+}
+
 function blockHtml(block: ExamBlock, index: number, exam: Exam, layout: Layout, marks: Marks): string {
   if (block.kind === "section") {
     const section = exam.sections.find((s) => s.id === block.section_id);
     const each = layout.points_placement === "section_header" ? uniformPoints(exam, block.section_id) : null;
     return `<section class="block section-head" data-block="${index}">${section?.title ? `<h2>${escapeHtml(section.title)}</h2>` : ""}${
-      section?.instructions ? `<div class="instructions">${renderMarkdown(section.instructions, true)}</div>` : ""
+      section?.instructions && !repeatsGeneral(section.instructions, exam) ? `<div class="instructions">${renderMarkdown(section.instructions, true)}</div>` : ""
     }${each !== null ? `<div class="pts-note">(${each} point${each === 1 ? "" : "s"} each)</div>` : ""}</section>`;
   }
   const q = exam.questions.find((o) => o.number === block.question)!;

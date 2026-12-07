@@ -51,3 +51,6 @@ next-env.d.ts
 /ex/
 /owner_inputs/
 /learn-data/
+
+# Supabase CLI link state
+supabase/.temp/

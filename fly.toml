@@ -1,0 +1,20 @@
+# Fly.io config for the job worker (not the website; Vercel serves that). See docs/hosting.md.
+app = "autotester-worker"
+primary_region = "iad"
+
+[build]
+  dockerfile = "worker/Dockerfile"
+
+[env]
+  USER_SPEND_CAP_USD = "15"
+  JOB_SPEND_CAP_USD = "3"
+  MAX_CALL_USD = "0.10"
+  GLOBAL_DAILY_CAP_USD = "25"
+
+[[mounts]]
+  source = "data"
+  destination = "/data"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "1gb"

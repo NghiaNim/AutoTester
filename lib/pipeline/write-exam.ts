@@ -41,7 +41,7 @@ const MAX_ATTEMPTS = 3;
 /** Status of slots that stopped early because another slot had already failed. */
 const STOPPED = 499;
 
-const WrittenQuestionSchema = z.object({
+export const WrittenQuestionSchema = z.object({
   prompt_md: z.string().min(1),
   options: ExamQuestionSchema.shape.options,
   matching: ExamQuestionSchema.shape.matching,
@@ -61,8 +61,8 @@ export const SolvedQuestionSchema = z.object({
 
 export const SolvedMatchingSchema = z.object({ pairs: z.array(z.object({ left: z.string(), right: z.string() })) });
 
-const SolvedOpenSchema = z.object({ answer_md: z.string() });
-const OpenAgreementSchema = z.object({
+export const SolvedOpenSchema = z.object({ answer_md: z.string() });
+export const OpenAgreementSchema = z.object({
   conflicts: z.array(z.object({ part: z.string().nullable(), key_says: z.string(), solver_says: z.string() })),
 });
 

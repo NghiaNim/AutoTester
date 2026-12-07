@@ -1,12 +1,12 @@
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { z } from "zod";
-import { avoidFromBlock, avoidFromQuestion, extractStyle, gradeAttempt, ingestMaterials, pageImages, planExam, readSubmissionWithPages, renderAnswerKey, renderExam, writeExam } from "@/lib/pipeline";
+import { avoidFromBlock, avoidFromQuestion, extractStyle, gradeAttempt, identifyPages, ingestMaterials, pageImages, planExam, readSubmissionWithPages, renderAnswerKey, renderExam, writeExam } from "@/lib/pipeline";
 import type { AvoidText, InputFile, PipelineDeps } from "@/lib/pipeline";
 import { AnswerKeySchema, MaterialSetSchema, ReadingSetSchema, RenderedExamSchema, StyleProfileSchema, formatPoints, sectionPoints, typeRuns } from "@/lib/schemas";
-import type { MaterialSet, ReadingSet, StyleProfile } from "@/lib/schemas";
+import type { MaterialSet, PageReport, ReadingSet, StyleProfile } from "@/lib/schemas";
 import { printPdf, withChrome } from "@/lib/render/chrome";
 import { Result, err, ok } from "@/lib/utils/result";
 import { CourseSchema, discoverCourse, ignoredFiles, photoSamples, unlistedFiles } from "./course";
@@ -14,7 +14,7 @@ import type { Course } from "./course";
 import { pastQuestionTexts, readSample } from "./past-questions";
 import { reportHtml } from "./report";
 import { sheetCsv, sheetHtml, sheetRows } from "./score-sheet";
-import { isOwnerEdited, loadInput, openWorkspace, outsideCourse, writeGenerated } from "./workspace";
+import { isOwnerEdited, loadInput, openWorkspace, outsideCourse, writeConfirmed, writeGenerated } from "./workspace";
 import type { Workspace } from "./workspace";
 
 export type StudyIo = { deps: PipelineDeps; log: (line: string) => void };
@@ -94,10 +94,16 @@ async function readPastQuestions(ws: Workspace, course: Course, deps: PipelineDe
   return ok({ schema_version: 1, samples });
 }
 
+/** One section of the structure as prep prints it: `{points}` filled in, `{topic}` (it varies per mock) marked. */
+export function structureLine(titleTemplate: string, runs: string, points: number): string {
+  const title = titleTemplate.replaceAll("{topic}", "<topic>").replaceAll("{points}", formatPoints(points));
+  return titleTemplate.includes("{points}") ? `${title}: ${runs}` : `${title}: ${runs} (${formatPoints(points)} points)`;
+}
+
 function printStructure(io: StudyIo, style: StyleProfile, course: Course): void {
   for (const section of style.sections) {
     const runs = typeRuns(section).map((r) => `${r.type}×${r.count}`).join(", ");
-    io.log(`${section.title_template}: ${runs} (${formatPoints(sectionPoints(section))} points)`);
+    io.log(structureLine(section.title_template, runs, sectionPoints(section)));
   }
   io.log(`total ${formatPoints(style.total_points.value)} points, ${formatPoints(style.time_limit.minutes)} minutes, primary sample ${course.samples[0]}`);
   io.log("the first sample is primary; reorder `course.json` to change it");
@@ -338,7 +344,11 @@ export async function sheet(courseDir: string, n: number, io: Pick<StudyIo, "log
   const rel = (f: string) => path.relative(ws.dir, path.join(mockDir, f)).split(path.sep).join("/");
   const pdf = await withChrome((browser) => printPdf(sheetHtml(mock.data, rows), browser));
   if (pdf.error !== null) return err(`mock ${n}: score-sheet.pdf could not be made: ${pdf.error}. The CSV (${rel("score-sheet.csv")}) was written.`, pdf.status);
-  await writeFile(path.join(mockDir, "score-sheet.pdf"), pdf.data);
+  // Temp file then rename, so the app never serves a half-written PDF.
+  const target = path.join(mockDir, "score-sheet.pdf");
+  const tmp = `${target}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+  await writeFile(tmp, pdf.data);
+  await rename(tmp, target);
   io.log(`score sheet ${n}: ${rel("score-sheet.pdf")} and ${rel("score-sheet.csv")}`);
   return ok({ pdf: rel("score-sheet.pdf"), csv: rel("score-sheet.csv") });
 }
@@ -375,11 +385,18 @@ function logPageReport(io: StudyIo, readings: ReadingSet): void {
   for (const f of r.foreign) io.log(`photo ${f.upload_index + 1} was not used: ${f.reason}`);
 }
 
-/**
- * Grades a mock from photos of the filled pages. Writes study/mock-<n>/readings.json, grade.json, report.html and key.pdf.
- * A readings.json you edited is graded as it is and the photos are not read again.
- */
-export async function grade(courseDir: string, n: number, uploads: string[], io: StudyIo): Promise<Result<{ total: number; max: number; report: string }>> {
+type MockContext = {
+  ws: Workspace;
+  mockDir: string;
+  style: StyleProfile;
+  materials: MaterialSet;
+  mock: z.infer<typeof RenderedExamSchema>;
+  answers: z.infer<typeof AnswerKeySchema>;
+  sources: MaterialSet["chunks"];
+};
+
+/** Everything reading and grading a mock need from the course folder. */
+async function loadMockContext(courseDir: string, n: number): Promise<Result<MockContext>> {
   const ws = openWorkspace(courseDir);
   const mockDir = ws.mockDir(n);
   const fix = `Run \`npm run study -- exam <course folder>\` to make mock ${n}.`;
@@ -391,48 +408,125 @@ export async function grade(courseDir: string, n: number, uploads: string[], io:
   if (mock.error !== null) return err(existsSync(path.join(mockDir, "exam.json")) ? mock.error : `mock ${n} does not exist. ${fix}`, mock.status);
   const answers = await readJson(path.join(mockDir, "key.json"), AnswerKeySchema, fix);
   if (answers.error !== null) return answers;
-
   const sources = await mockSources(ws, mockDir, fix);
   if (sources.error !== null) return sources;
+  return ok({ ws, mockDir, style: style.data, materials: materials.data, mock: mock.data, answers: answers.data, sources: sources.data });
+}
 
-  const readingsName = `mock-${n}/readings.json`;
-  let readings: ReadingSet;
-  let pages: (InputFile | undefined)[] = [];
-  if (await isOwnerEdited(ws, readingsName)) {
-    const kept = await readJson(path.join(ws.study, readingsName), ReadingSetSchema, `Fix it, or delete it to read the photos again.`);
-    if (kept.error !== null) return kept;
-    io.log(`using your edited study/${readingsName}; the photos are not read again (delete it to read them again)`);
-    readings = kept.data;
-    // The grader still sees the photos when they are given; they are only normalized, not read.
-    if (uploads.length > 0) {
-      const photos = await loadPhotos(uploads);
-      const placed = photos.error === null ? await pageImages(mock.data, photos.data) : photos;
-      if (placed.error === null) pages = placed.data;
-      else io.log(`the photos could not be shown to the grader: ${placed.error}`);
-    }
-  } else {
-    const photos = await loadPhotos(uploads);
-    if (photos.error !== null) return photos;
-    const read = await step(io, "read photos", () => readSubmissionWithPages(mock.data, photos.data, io.deps, style.data.layout));
-    if (read.error !== null) return read;
-    readings = read.data.readings;
-    pages = read.data.pages;
-    if (readings.page_report.missing.length === readings.page_report.expected_pages) {
-      logPageReport(io, readings);
-      return err(`None of the ${photos.data.length} photo${photos.data.length === 1 ? "" : "s"} could be matched to a page of mock ${n}. Check they are photos of that mock's printed pages (the page code in the corner must be in the picture).`, 422);
-    }
-    await writeGenerated(ws, readingsName, pretty(readings));
+const readingsFile = (n: number) => `mock-${n}/readings.json`;
+
+/** Reads the photos with the model and writes readings.json. Logs the read step, and the page report only when it refuses. */
+async function readPhotos(c: MockContext, n: number, uploads: string[], io: StudyIo): Promise<Result<{ readings: ReadingSet; pages: (InputFile | undefined)[] }>> {
+  const photos = await loadPhotos(uploads);
+  if (photos.error !== null) return photos;
+  const read = await step(io, "read photos", () => readSubmissionWithPages(c.mock, photos.data, io.deps, c.style.layout));
+  if (read.error !== null) return read;
+  const { readings, pages } = read.data;
+  if (readings.page_report.missing.length === readings.page_report.expected_pages) {
+    logPageReport(io, readings);
+    return err(`None of the ${photos.data.length} photo${photos.data.length === 1 ? "" : "s"} could be matched to a page of mock ${n}. Check they are photos of that mock's printed pages (the page code in the corner must be in the picture).`, 422);
   }
-  logPageReport(io, readings);
+  await writeGenerated(c.ws, readingsFile(n), pretty(readings));
+  return ok({ readings, pages });
+}
 
-  const graded = await step(io, "grade", () => gradeAttempt({ attempt_id: `mock-${n}`, exam: mock.data, key: answers.data, readings, pages, time_used_minutes: null, minutes_late: 0 }, io.deps));
+/** The photos normalized as page images for the grader, for free. Nothing when none are given; a failure is logged, not fatal. */
+async function gradingPages(c: MockContext, uploads: string[], io: StudyIo): Promise<(InputFile | undefined)[]> {
+  if (uploads.length === 0) return [];
+  const photos = await loadPhotos(uploads);
+  const placed = photos.error === null ? await pageImages(c.mock, photos.data) : photos;
+  if (placed.error === null) return placed.data;
+  io.log(`the photos could not be shown to the grader: ${placed.error}`);
+  return [];
+}
+
+type Timing = { time_used_minutes: number | null; minutes_late: number };
+
+/** Grades the readings, then writes grade.json, report.html and key.pdf. */
+async function gradeReadings(courseDir: string, n: number, c: MockContext, readings: ReadingSet, pages: (InputFile | undefined)[], timing: Timing, io: StudyIo): Promise<Result<{ total: number; max: number; report: string }>> {
+  const graded = await step(io, "grade", () => gradeAttempt({ attempt_id: `mock-${n}`, exam: c.mock, key: c.answers, readings, pages, ...timing }, io.deps));
   if (graded.error !== null) return err(`mock ${n}: ${graded.error}. Rerun the same command; answers already paid for are cached.`, graded.status);
-  await writeGenerated(ws, `mock-${n}/grade.json`, pretty(graded.data));
-  await writeFile(path.join(mockDir, "report.html"), reportHtml({ exam: mock.data, key: answers.data, readings, report: graded.data, materials: materials.data, sources: sources.data, layout: style.data.layout }));
+  await writeGenerated(c.ws, `mock-${n}/grade.json`, pretty(graded.data));
+  await writeFile(path.join(c.mockDir, "report.html"), reportHtml({ exam: c.mock, key: c.answers, readings, report: graded.data, materials: c.materials, sources: c.sources, layout: c.style.layout }));
   const madeKey = await key(courseDir, n, io);
   if (madeKey.error !== null) return madeKey;
 
-  const report = path.relative(ws.dir, path.join(mockDir, "report.html")).split(path.sep).join("/");
+  const report = path.relative(c.ws.dir, path.join(c.mockDir, "report.html")).split(path.sep).join("/");
   io.log(`mock ${n}: ${formatPoints(graded.data.total_points)} / ${formatPoints(graded.data.max_points)} points → ${report}`);
   return ok({ total: graded.data.total_points, max: graded.data.max_points, report });
+}
+
+/** Reads the photos of a mock with the model (costs money) and writes study/mock-<n>/readings.json. Nothing is graded. */
+export async function readMock(courseDir: string, n: number, uploads: string[], io: StudyIo): Promise<Result<{ readings: ReadingSet; page_report: ReadingSet["page_report"] }>> {
+  const c = await loadMockContext(courseDir, n);
+  if (c.error !== null) return c;
+  const read = await readPhotos(c.data, n, uploads, io);
+  if (read.error !== null) return read;
+  logPageReport(io, read.data.readings);
+  return ok({ readings: read.data.readings, page_report: read.data.readings.page_report });
+}
+
+/** Grades a mock from its readings.json (read or confirmed). The photos, when given, are only shown to the grader. Writes grade.json, report.html and key.pdf. */
+export async function gradeMock(courseDir: string, n: number, uploads: string[], io: StudyIo, timing: Timing = { time_used_minutes: null, minutes_late: 0 }): Promise<Result<{ total: number; max: number; report: string }>> {
+  const c = await loadMockContext(courseDir, n);
+  if (c.error !== null) return c;
+  const file = path.join(c.data.ws.study, readingsFile(n));
+  if (!existsSync(file)) return err(`mock ${n} has no readings yet: read the photos first.`, 422);
+  const kept = await readJson(file, ReadingSetSchema, "Fix it, or delete it to read the photos again.");
+  if (kept.error !== null) return kept;
+  const pages = await gradingPages(c.data, uploads, io);
+  logPageReport(io, kept.data);
+  return gradeReadings(courseDir, n, c.data, kept.data, pages, timing, io);
+}
+
+/** Which page each photo is, and which pages are missing, duplicate or foreign. Free: page codes only, no model. */
+export async function checkPages(courseDir: string, n: number, uploads: string[]): Promise<Result<{ report: PageReport; pageForUpload: (number | null)[] }>> {
+  const ws = openWorkspace(courseDir);
+  const fix = `Run \`npm run study -- exam <course folder>\` to make mock ${n}.`;
+  const file = path.join(ws.mockDir(n), "exam.json");
+  const mock = await readJson(file, RenderedExamSchema, fix);
+  if (mock.error !== null) return err(existsSync(file) ? mock.error : `mock ${n} does not exist. ${fix}`, mock.status);
+  const photos = await loadPhotos(uploads);
+  if (photos.error !== null) return photos;
+  return identifyPages(mock.data, photos.data);
+}
+
+/** Saves readings the owner has checked as study/mock-<n>/readings.json. Later grading uses them as they are, even when they equal what was read. */
+export async function saveConfirmedReadings(courseDir: string, n: number, readings: unknown): Promise<Result<{ file: string }>> {
+  const ws = openWorkspace(courseDir);
+  const file = path.join(ws.mockDir(n), "exam.json");
+  const mock = await readJson(file, RenderedExamSchema, `Run \`npm run study -- exam <course folder>\` to make mock ${n}.`);
+  if (mock.error !== null) return err(existsSync(file) ? mock.error : `mock ${n} does not exist.`, mock.status);
+  const parsed = ReadingSetSchema.safeParse(readings);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return err(`The readings are not valid: ${issue ? `${issue.path.join(".") || "(top level)"}: ${issue.message}` : "unreadable"}`, 422);
+  }
+  if (parsed.data.exam_id !== mock.data.id) return err(`These readings are for exam ${parsed.data.exam_id}, not mock ${n} (${mock.data.id}).`, 422);
+  await writeConfirmed(ws, readingsFile(n), pretty(parsed.data));
+  return ok({ file: `study/${readingsFile(n)}` });
+}
+
+/**
+ * Grades a mock from photos of the filled pages. Writes study/mock-<n>/readings.json, grade.json, report.html and key.pdf.
+ * A readings.json you edited is graded as it is and the photos are not read again.
+ */
+export async function grade(courseDir: string, n: number, uploads: string[], io: StudyIo): Promise<Result<{ total: number; max: number; report: string }>> {
+  const c = await loadMockContext(courseDir, n);
+  if (c.error !== null) return c;
+  let readings: ReadingSet;
+  let pages: (InputFile | undefined)[];
+  if (await isOwnerEdited(c.data.ws, readingsFile(n))) {
+    const kept = await readJson(path.join(c.data.ws.study, readingsFile(n)), ReadingSetSchema, `Fix it, or delete it to read the photos again.`);
+    if (kept.error !== null) return kept;
+    io.log(`using your edited study/${readingsFile(n)}; the photos are not read again (delete it to read them again)`);
+    readings = kept.data;
+    pages = await gradingPages(c.data, uploads, io);
+  } else {
+    const read = await readPhotos(c.data, n, uploads, io);
+    if (read.error !== null) return read;
+    ({ readings, pages } = read.data);
+  }
+  logPageReport(io, readings);
+  return gradeReadings(courseDir, n, c.data, readings, pages, { time_used_minutes: null, minutes_late: 0 }, io);
 }

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { loadModelConfig } from "@/lib/config/models";
 import { createFileCache } from "@/lib/openrouter/cache";
-import { createOpenRouterClient } from "@/lib/openrouter/client";
+import { createLlmClient } from "@/lib/openrouter/provider";
 import type { PipelineDeps } from "@/lib/pipeline/types";
 import { Result, err, ok } from "@/lib/utils/result";
 
@@ -15,17 +15,17 @@ export type DepsOptions = {
   allowPrivateHosts?: boolean;
 };
 
-/** Reads `.env.local`, the per-role model config and the on-disk call cache. Shared by every command-line entry. */
+/** Reads `.env.local`, the model provider (Azure or OpenRouter), the per-role model config and the on-disk call cache. Shared by every command-line entry. */
 export function createDeps(root: string, opts: DepsOptions = {}): Result<PipelineDeps> {
   const envFile = path.join(root, ".env.local");
   if (existsSync(envFile)) process.loadEnvFile(envFile);
   const models = loadModelConfig();
   if (models.error !== null) return err(models.error, models.status);
-  const llm = createOpenRouterClient({
-    apiKey: process.env.OPENROUTER_KEY,
+  const llm = createLlmClient(process.env, {
     cache: createFileCache(path.join(root, ".cache", "llm")),
     fresh: opts.fresh,
     budgetUsd: opts.budgetUsd,
   });
-  return ok({ llm, models: models.data, allowPrivateHosts: opts.allowPrivateHosts });
+  if (llm.error !== null) return err(llm.error, llm.status);
+  return ok({ llm: llm.data, models: models.data, allowPrivateHosts: opts.allowPrivateHosts });
 }

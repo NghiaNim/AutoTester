@@ -1,0 +1,13 @@
+# Used by BuildKit for `docker build -f worker/Dockerfile .`. Keeps secrets, owner files and caches out of the image.
+.env*
+ex/
+owner_inputs/
+node_modules/
+.next/
+.cache/
+.git/
+.worktrees/
+.superpowers/
+evals/runs/
+coverage/
+*.pem

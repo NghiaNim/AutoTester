@@ -102,7 +102,8 @@ async function main(): Promise<void> {
     const questions = await page.$$("main ol > li");
     for (const [i, q] of questions.entries()) {
       const radios = await q.$$('input[type="radio"]');
-      if (radios.length > 0) await radios[i % radios.length]!.click();
+      // Clicked in the page, not by position: a radio scrolled to the bottom edge sits under the sticky submit bar.
+      if (radios.length > 0) await radios[i % radios.length]!.evaluate((el) => el.click());
       const box = await q.$("textarea");
       if (box) await box.type("It is explained on the slides: the main idea and why it matters for the system described.");
     }

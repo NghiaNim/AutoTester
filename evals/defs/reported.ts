@@ -100,7 +100,7 @@ export function consistencyMeasure(pairs: PreferenceVerdict[][]): Measure {
 /** The style with no exemplars; the original is left as it is. */
 export const withoutExemplars = (style: StyleProfile): StyleProfile => ({ ...style, exemplars: [] });
 
-const PreferenceSchema = z.object({ preferred: z.enum(["A", "B"]), reason: z.string() });
+export const PreferenceSchema = z.object({ preferred: z.enum(["A", "B"]), reason: z.string() });
 
 /** The judge sees the pair in both orders, so a judge that always favours one position prefers neither version. */
 export async function judgePreference(full: string, ablation: string, deps: PipelineDeps): Promise<PreferenceVerdict[]> {

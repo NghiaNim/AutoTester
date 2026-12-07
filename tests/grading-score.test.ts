@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   feedbackJudgeCheck,
   flagMeasures,
-  freshDeps,
+  repeatDeps,
   fullMarksAnswers,
   fullMarksFeedback,
   goldReading,
@@ -273,16 +273,16 @@ describe("E9 measures", () => {
 /* ---------- E10 ---------- */
 
 describe("E10 (a) stability", () => {
-  it("repeat gradings ask the client for a fresh answer", async () => {
+  it("repeat gradings carry a repeat number, not fresh", async () => {
     const llm = fakeLlm({ open_grade: grader(() => 1) });
     const deps = fakeDeps(llm);
     const subs = await load();
     const pair = INJECTION_PAIRS[0]!;
-    await gradeInjectionPair(subs, pair, freshDeps(deps));
+    await gradeInjectionPair(subs, pair, repeatDeps(deps, 2));
     expect(llm.requests.length).toBeGreaterThan(0);
-    expect(llm.requests.every((r) => r.fresh === true)).toBe(true);
+    expect(llm.requests.every((r) => r.repeat === 2 && r.fresh !== true)).toBe(true);
     await gradeInjectionPair(subs, pair, deps);
-    expect(llm.requests.filter((r) => r.fresh !== true)).toHaveLength(2);
+    expect(llm.requests.filter((r) => r.repeat === undefined)).toHaveLength(2);
   });
 
   it("spread of 3 points fails (a)", () => {

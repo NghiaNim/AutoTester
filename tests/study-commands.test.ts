@@ -1,14 +1,17 @@
 import { existsSync } from "node:fs";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { chromePath } from "@/lib/render/chrome";
-import { AnswerKeySchema, MaterialSetSchema, RenderedExamSchema, StyleProfileSchema } from "@/lib/schemas";
-import { exam, key, mockSources, prep } from "@/lib/study/commands";
-import { openWorkspace } from "@/lib/study/workspace";
+import { AnswerKeySchema, MaterialSetSchema, ReadingSetSchema, RenderedExamSchema, StyleProfileSchema } from "@/lib/schemas";
+import { renderFilledPages, simulateResponses } from "@/evals/lib/simulate-submission";
+import { checkPages, exam, grade, gradeMock, key, mockSources, prep, readMock, saveConfirmedReadings, structureLine } from "@/lib/study/commands";
+import { isOwnerEdited, openWorkspace, writeConfirmed, writeGenerated } from "@/lib/study/workspace";
 import { CourseSchema } from "@/lib/study/course";
 import { err } from "@/lib/utils/result";
-import { MATERIALS, SAMPLES, makeCourse, pastBlock, studyIo, SHORT_BLOCK } from "./helpers/study-course";
+import type { FakeReply } from "./helpers/fake-llm";
+import { FAKE_STYLE, MATERIALS, SAMPLES, makeCourse, pastBlock, studyIo, SHORT_BLOCK } from "./helpers/study-course";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -61,6 +64,11 @@ describe("prep", () => {
     expect(has("total 20 points, 30 minutes, primary sample 2024-final.pdf")).toBe(true);
     expect(has("unit 1: Foundations (2 topics, 2 pages)")).toBe(true);
     expect(has("unit 2: Applications of the method (2 topics, 2 pages)")).toBe(true);
+  });
+
+  it("a section title template is printed with its points filled in and its topic marked, not as raw placeholders", () => {
+    expect(structureLine("I. {topic} ({points} points)", "multiple_choice×8, short_answer×2", 25)).toBe("I. <topic> (25 points): multiple_choice×8, short_answer×2");
+    expect(structureLine("Concepts", "multiple_choice×3, short_answer×1", 10)).toBe("Concepts: multiple_choice×3, short_answer×1 (10 points)");
   });
 
   it("prep says which files are past exams and which are materials, and names each unit's topics", async () => {
@@ -426,5 +434,233 @@ describe("exam failures need no browser", () => {
     const { io } = studyIo();
     expect((await prep(dir, io, {})).error).toBeNull();
     expect((await key(dir, 7, io)).error).not.toBeNull();
+  });
+});
+
+describe.skipIf(!hasChrome)("read and grade as separate steps", () => {
+  const textOf = (request: { user: { type: string; text?: string }[] }) => request.user.map((p) => (p.type === "text" ? p.text ?? "" : "")).join("\n");
+  let dir = "";
+  let cleanup: () => Promise<void> = async () => undefined;
+  afterAll(async () => cleanup());
+  let photos = "";
+  let foreign = "";
+  let io: ReturnType<typeof studyIo>;
+  let simulated: Record<number, { option?: string; text?: string } | null> = {};
+  const reads = () => io.llm.requests.filter((r) => r.schema_name === "page_reading").length;
+
+  beforeAll(async () => {
+    const made = await makeCourse();
+    cleanup = made.cleanup;
+    dir = made.dir;
+    const extra: Record<string, FakeReply> = {
+      page_reading: (request) => ({
+        questions: [...textOf(request).matchAll(/Question (\d+)/g)].map((m) => {
+          const number = Number(m[1]);
+          const mark = simulated[number];
+          return mark ? { number, state: "answered", selected_option: mark.option ?? null, transcription: mark.text ?? null, confidence: 0.95 } : { number, state: "blank", selected_option: null, transcription: null, confidence: 0.95 };
+        }),
+      }),
+      open_grade: (request) => ({
+        criteria: [...textOf(request).matchAll(/^Step \d+: (.+) \((\d+(?:\.\d+)?) points\)$/gm)].map((m) => ({ criterion_name: m[1]!, level: null, points_earned: Number(m[2]), reasoning: "complete" })),
+        feedback: "FAKE-GRADER-FEEDBACK",
+        confidence: 0.9,
+      }),
+    };
+    io = studyIo(extra);
+    expect((await prep(dir, io.io, {})).error).toBeNull();
+    expect((await exam(dir, io.io, {})).error).toBeNull();
+    const style = StyleProfileSchema.parse(await readJson(path.join(dir, "study", "style.json")));
+    const mock = RenderedExamSchema.parse(await readJson(mockFile(dir, 1, "exam.json")));
+    const answers = AnswerKeySchema.parse(await readJson(mockFile(dir, 1, "key.json")));
+    const sim = simulateResponses(mock, answers);
+    simulated = sim.responses;
+    // A page of another exam, for the page check.
+    expect((await exam(dir, io.io, {})).error).toBeNull();
+    const other = RenderedExamSchema.parse(await readJson(mockFile(dir, 2, "exam.json")));
+    const otherSim = simulateResponses(other, AnswerKeySchema.parse(await readJson(mockFile(dir, 2, "key.json"))));
+    const otherPages = await renderFilledPages(other, style.layout, otherSim.responses);
+    expect(otherPages.error).toBeNull();
+    foreign = path.join(dir, "foreign-page.png");
+    await writeFile(foreign, otherPages.data![0]!.bytes);
+    const filled = await renderFilledPages(mock, style.layout, sim.responses);
+    expect(filled.error).toBeNull();
+    const pages = filled.data!;
+    photos = path.join(dir, "photos");
+    await mkdir(photos);
+    // Page 2 is never photographed; page 1 is photographed twice.
+    for (const file of [...pages.filter((p) => p.name !== "page-2.png"), { ...pages[0]!, name: "page-1-again.png" }]) await writeFile(path.join(photos, file.name), file.bytes);
+  }, 600_000);
+
+  const reset = async () => {
+    for (const f of ["readings.json", "grade.json", "report.html"]) await rm(mockFile(dir, 1, f), { force: true });
+    await rm(path.join(dir, "study", ".generated.json"), { force: true });
+  };
+
+  it(
+    "grade still reads then grades (existing tests unchanged)",
+    async () => {
+      await reset();
+      const lines: string[] = [];
+      const result = await grade(dir, 1, [photos], { ...io.io, log: (l) => lines.push(l) });
+      expect(result.error).toBeNull();
+      for (const f of ["readings.json", "grade.json", "report.html", "key.pdf"]) expect(existsSync(mockFile(dir, 1, f))).toBe(true);
+      const i = (re: RegExp) => lines.findIndex((l) => re.test(l));
+      expect(i(/^ok read photos/)).toBeGreaterThanOrEqual(0);
+      expect(lines.filter((l) => l.startsWith("pages: "))).toHaveLength(1);
+      expect(i(/^ok read photos/)).toBeLessThan(i(/^pages: /));
+      expect(i(/^pages: /)).toBeLessThan(i(/^ok grade/));
+    },
+    120_000,
+  );
+
+  it(
+    "readMock then gradeMock gives the same report as grade",
+    async () => {
+      await reset();
+      expect((await grade(dir, 1, [photos], io.io)).error).toBeNull();
+      const viaGrade = await readFile(mockFile(dir, 1, "grade.json"), "utf8");
+      const readingsViaGrade = await readFile(mockFile(dir, 1, "readings.json"), "utf8");
+      await reset();
+      const missing = await gradeMock(dir, 1, [photos], io.io);
+      expect(missing.error).toMatch(/read the photos first/i);
+
+      const read = await readMock(dir, 1, [photos], io.io);
+      expect(read.error).toBeNull();
+      expect(read.data!.readings.page_report).toMatchObject({ missing: [2], duplicate: [1] });
+      expect(existsSync(mockFile(dir, 1, "grade.json"))).toBe(false);
+      expect(await readFile(mockFile(dir, 1, "readings.json"), "utf8")).toBe(readingsViaGrade);
+
+      const graded = await gradeMock(dir, 1, [photos], io.io, { time_used_minutes: null, minutes_late: 0 });
+      expect(graded.error).toBeNull();
+      expect(await readFile(mockFile(dir, 1, "grade.json"), "utf8")).toBe(viaGrade);
+      expect(existsSync(mockFile(dir, 1, "report.html"))).toBe(true);
+      expect(existsSync(mockFile(dir, 1, "key.pdf"))).toBe(true);
+      expect(io.llm.requests.filter((r) => r.schema_name === "open_grade").every((r) => r.user.some((p) => p.type === "image"))).toBe(true);
+    },
+    120_000,
+  );
+
+  it(
+    "confirmed readings are used by gradeMock without reading again, even when they equal what was read",
+    async () => {
+      await reset();
+      expect((await readMock(dir, 1, [photos], io.io)).error).toBeNull();
+      const same = ReadingSetSchema.parse(await readJson(mockFile(dir, 1, "readings.json")));
+      expect((await saveConfirmedReadings(dir, 1, { ...same, exam_id: "someone-else" })).error).not.toBeNull();
+      expect((await saveConfirmedReadings(dir, 1, { nope: true })).error).not.toBeNull();
+      expect((await saveConfirmedReadings(dir, 1, same)).error).toBeNull();
+      expect(await isOwnerEdited(openWorkspace(dir), "mock-1/readings.json")).toBe(true);
+
+      const before = reads();
+      expect((await gradeMock(dir, 1, [photos], io.io)).error).toBeNull();
+      expect((await grade(dir, 1, [photos], io.io)).error).toBeNull();
+      expect(reads()).toBe(before);
+    },
+    120_000,
+  );
+
+  it("checkPages finds a missing and a duplicate page without a model call", async () => {
+    await reset();
+    expect(existsSync(mockFile(dir, 1, "readings.json"))).toBe(false);
+    const before = io.llm.requests.length;
+    const checked = await checkPages(dir, 1, [photos, foreign]);
+    expect(checked.error).toBeNull();
+    expect(checked.data!.report).toMatchObject({ missing: [2], duplicate: [1] });
+    expect(checked.data!.report.foreign).toHaveLength(1);
+    expect(checked.data!.report.foreign[0]!.upload_index).toBe(checked.data!.pageForUpload.length - 1);
+    expect(checked.data!.pageForUpload).toContain(null);
+    expect(checked.data!.pageForUpload.filter((p) => p === 1)).toHaveLength(1);
+    expect(checked.data!.pageForUpload.at(-1)).toBeNull();
+    expect(io.llm.requests.length).toBe(before);
+    expect((await checkPages(dir, 9, [photos])).error).not.toBeNull();
+  }, 60_000);
+});
+
+describe("read and grade steps that need no browser", () => {
+  const rd = (name: string) => readFile(path.join(name), "utf8");
+  const box = { part: null, x: 72, y: 100, width: 400, height: 80 };
+  const mockExam = RenderedExamSchema.parse({
+    schema_version: 1,
+    id: "ex-min1",
+    title: "Minimal mock",
+    version: 1,
+    general_knowledge: false,
+    time_limit_minutes: 30,
+    general_instructions: "",
+    total_points: 2,
+    sections: [{ id: "s1", title: "Concepts", instructions: "Answer all." }],
+    questions: [
+      { number: 1, section_id: "s1", type: "multiple_choice", prompt_md: "Which?", options: ["A", "B", "C", "D"].map((label) => ({ label, text_md: `Choice ${label}` })), matching: null, parts: null, points: 2, answer_space: { kind: "mark_option", lines: 0 }, topic_id: "t1", source_chunk_ids: ["c1"] },
+    ],
+    layout_manifest: { paper_size: "letter", unit: "pt", page_count: 1, pages: [{ page: 1, qr_payload: "MTS1:ex-min1:1/1", questions: [{ number: 1, answer_boxes: [box] }] }] },
+  });
+  const mockKey = { schema_version: 1, exam_id: "ex-min1", entries: [{ number: 1, answer: { kind: "option", label: "B" }, reference_solution_md: "B", rubric: null, common_mistakes: [] }] };
+  const mockMaterials = MaterialSetSchema.parse({
+    schema_version: 1,
+    id: "mat-1",
+    chunks: [{ id: "c1", text: "chunk one", source: { kind: "file", file: "week1-slides.pdf", page: 1, slide: null } }],
+    topics: [{ id: "t1", name: "Alpha", weight: 1, chunk_ids: ["c1"], excluded: false, unit: "Foundations" }],
+    topic_list_only: false,
+  });
+  const validReadings = {
+    schema_version: 1,
+    exam_id: "ex-min1",
+    page_report: { expected_pages: 1, missing: [], duplicate: [], foreign: [] },
+    readings: [{ number: 1, state: "answered", transcription: null, selected_option: "B", confidence: 0.9, page: 1 }],
+  };
+
+  async function minimalCourse() {
+    const dir = await mkdtemp(path.join(tmpdir(), "mts-min-"));
+    cleanups.push(() => rm(dir, { recursive: true, force: true }));
+    const study = path.join(dir, "study");
+    await mkdir(path.join(study, "mock-1"), { recursive: true });
+    await writeFile(path.join(study, "style.json"), JSON.stringify(StyleProfileSchema.parse(FAKE_STYLE)));
+    await writeFile(path.join(study, "materials.json"), JSON.stringify(mockMaterials));
+    await writeFile(path.join(study, "mock-1", "exam.json"), JSON.stringify(mockExam));
+    await writeFile(path.join(study, "mock-1", "key.json"), JSON.stringify(mockKey));
+    return dir;
+  }
+
+  it("gradeMock says to read the photos first when readings.json is missing", async () => {
+    const dir = await minimalCourse();
+    const io = studyIo();
+    const result = await gradeMock(dir, 1, [], io.io);
+    expect(result.error).toMatch(/read the photos first/i);
+    expect(io.llm.requests).toHaveLength(0);
+  });
+
+  it("saveConfirmedReadings refuses an invalid payload readably and a wrong exam_id, and writes nothing", async () => {
+    const dir = await minimalCourse();
+    const file = mockFile(dir, 1, "readings.json");
+    const bad = await saveConfirmedReadings(dir, 1, { nope: true });
+    expect(bad.error).toMatch(/not valid/i);
+    expect(bad.error).not.toMatch(/[{}[\]]/);
+    const wrong = await saveConfirmedReadings(dir, 1, { ...validReadings, exam_id: "someone-else" });
+    expect(wrong.error).toMatch(/someone-else/);
+    expect(existsSync(file)).toBe(false);
+    expect((await saveConfirmedReadings(dir, 1, validReadings)).error).toBeNull();
+    expect(await isOwnerEdited(openWorkspace(dir), "mock-1/readings.json")).toBe(true);
+  });
+
+  it("writeConfirmed leaves other files' hash records intact, and drops only its own", async () => {
+    const dir = await minimalCourse();
+    const ws = openWorkspace(dir);
+    await writeGenerated(ws, "mock-1/grade.json", "{}");
+    await writeGenerated(ws, "mock-1/readings.json", "generated");
+    expect(await isOwnerEdited(ws, "mock-1/readings.json")).toBe(false);
+    await writeConfirmed(ws, "mock-1/readings.json", "generated");
+    expect(await isOwnerEdited(ws, "mock-1/readings.json")).toBe(true);
+    expect(await isOwnerEdited(ws, "mock-1/grade.json")).toBe(false);
+    const record = JSON.parse(await rd(path.join(dir, "study", ".generated.json"))) as Record<string, string>;
+    expect(Object.keys(record)).toEqual(["mock-1/grade.json"]);
+  });
+
+  it("checkPages and saveConfirmedReadings on a mock that does not exist are errors", async () => {
+    const dir = await minimalCourse();
+    const photo = path.join(dir, "p.png");
+    await writeFile(photo, new Uint8Array([1, 2, 3]));
+    expect((await checkPages(dir, 7, [photo])).error).toMatch(/mock 7 does not exist/);
+    expect((await saveConfirmedReadings(dir, 7, validReadings)).error).toMatch(/mock 7 does not exist/);
+    expect(existsSync(mockFile(dir, 7, "readings.json"))).toBe(false);
   });
 });

@@ -1,11 +1,13 @@
 import { connection } from "next/server";
 import { chunkPositions, slideOf } from "@/lib/learn/outline";
 import { renderMarkdownForWeb as renderMarkdown } from "@/lib/render/markdown";
-import { learnStore } from "@/lib/services/learn-context";
+import { learnGuard, learnStore } from "@/lib/services/learn-context";
 
 /** One slide: where it is, the material it came from and the text the app read from it. */
-export async function GET(_request: Request, { params }: { params: Promise<{ chunkId: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ chunkId: string }> }) {
   await connection();
+  const refused = learnGuard(request);
+  if (refused) return refused;
   const { chunkId } = await params;
   const store = learnStore();
   const set = await store.materialSet();

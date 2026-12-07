@@ -1,0 +1,13 @@
+# Docker build context exclusions for any build from the repo root. Keeps secrets, owner files and caches out of images.
+.env*
+ex/
+owner_inputs/
+node_modules/
+.next/
+.cache/
+.git/
+.worktrees/
+.superpowers/
+evals/runs/
+coverage/
+*.pem

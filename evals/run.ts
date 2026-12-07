@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createDeps } from "@/lib/config/deps";
+import { providerKeyName } from "@/lib/openrouter/provider";
 import { EVALS } from "./defs";
 import { ExamSet, MaterialForm, buildExamSet, filterPacks } from "./lib/exam-set";
 import { knownPackIds, loadPacks } from "./lib/packs";
@@ -60,6 +61,10 @@ async function main(): Promise<number> {
   }
 
   const cap = Number(process.env.EVAL_SPEND_CAP_USD ?? DEFAULT_SPEND_CAP_USD);
+  if (!Number.isFinite(cap) || cap < 0) {
+    console.error(`EVAL_SPEND_CAP_USD must be a number of dollars, zero or more (got "${process.env.EVAL_SPEND_CAP_USD}")`);
+    return 2;
+  }
   const created = createDeps(root, { fresh, budgetUsd: cap, allowPrivateHosts: true });
   if (created.error !== null) {
     console.error(created.error);
@@ -67,7 +72,8 @@ async function main(): Promise<number> {
   }
   const deps = created.data;
   const llm = deps.llm;
-  if (!process.env.OPENROUTER_KEY) console.warn("OPENROUTER_KEY is not set: any eval that reaches a model call will fail.\n");
+  const keyName = providerKeyName(process.env);
+  if (!process.env[keyName]?.trim()) console.warn(`${keyName} is not set: any eval that reaches a model call will fail.\n`);
 
   const packs = filterPacks(await loadPacks(root, includeHoldout, owner, packFilter), { pack: packFilter, form });
   const missing = (packFilter ?? []).filter((id) => !packs.some((p) => p.manifest.id === id));

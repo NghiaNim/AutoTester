@@ -231,12 +231,12 @@ export function scoreGrading(graded: Graded[]): EvalOutcome {
 
 /* ---------- E10 (a) stability ---------- */
 
-/** The same deps, but every model call skips the cache: a repeat grading is a new answer, and it never replaces the cached one. */
-export function freshDeps(deps: PipelineDeps): PipelineDeps {
+/** The same deps, but every model call is the n-th independent sample: its own call-cache entry, so a rerun replays it free. */
+export function repeatDeps(deps: PipelineDeps, repeat: number): PipelineDeps {
   const llm: LlmClient = {
     spend: () => deps.llm.spend(),
     structured<T>(request: StructuredRequest<T>) {
-      return deps.llm.structured({ ...request, fresh: true });
+      return deps.llm.structured({ ...request, repeat });
     },
   };
   return { ...deps, llm };
@@ -274,7 +274,7 @@ export function stabilityMeasures(papers: StabilityPaper[]): { measures: [Measur
   }
   return {
     measures: [
-      every("(a) papers whose total varies by at most 2 points over three gradings (papers with open questions; the repeats call the model fresh)", steady, papers.length),
+      every("(a) papers whose total varies by at most 2 points over three gradings (papers with open questions; the repeats are separate cached samples)", steady, papers.length),
       atLeast("(a) open questions given identical points by all three gradings", identical, questions, 95),
     ],
     failures,

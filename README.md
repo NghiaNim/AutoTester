@@ -10,7 +10,7 @@ Status: study MVP on the command line (`npm run study`, below), past milestone M
 npm install
 ```
 
-Create `.env.local` with `OPENROUTER_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_KEY`.
+Create `.env.local` with the model provider's variables (`AZURE_FOUNDRY_KEY` and `AZURE_FOUNDRY_OPENAI_ENDPOINT` for Azure AI Foundry, the default when the key is set, or `OPENROUTER_KEY`; see docs/hosting.md), `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_KEY`.
 
 Rendering and reading use Google Chrome. It is found at its usual install location; set `CHROME_PATH` to use another Chrome or Chromium.
 
@@ -26,6 +26,27 @@ npm run eval:all     # every gate; rewrites evals/SCOREBOARD.md; exits non-zero 
 npm run stage        # lists the pipeline stages and their command-line arguments
 npm run slice        # one pack from sample tests to a graded report (real model calls; cap SLICE_SPEND_CAP_USD, default $5)
 ```
+
+Evals (kind gate unless noted; all use the dev packs, `--holdout` adds the holdout packs):
+
+| Eval | What it checks | Cost |
+| --- | --- | --- |
+| E1 Ingestion | planted facts found in decks, web pages, PDFs and scanned PDFs; bad sources refused | model calls |
+| E2 Style extraction | the six style fields against each pack's gold | model calls |
+| E3 Structure and length | sections, counts, points, pages and words of generated tests | model calls, the largest |
+| E4 Style match | a blind judge compares generated tests with real samples | model calls |
+| E5 Grounding and coverage | each question is supported by its cited text; topics covered; no sample copying | model calls |
+| E6 Answer-key correctness | an independent solver agrees with the key; option flags; key position balance | model calls |
+| E7 Print-ready PDF | page size, QR codes, leftover markup, clipping, key leaks | Chrome, plus the exam set |
+| E8 Reading | page identification, missing/duplicate/foreign pages, options, changed answers, blanks, transcription | model calls; run `npm run fixtures:submissions` first |
+| E9 Grading accuracy | objective and open-ended scores and paper totals against gold | model calls; same fixtures |
+| E10 Trust | repeat stability, injection pairs, invariants, review flags, feedback agreement | model calls, always some fresh |
+| E11 Timer | remaining time, one time-up, late uploads (injected clock) | free |
+| E12 End to end | the whole journey in a headless browser | not built (M6) |
+| E13 Owner acceptance | the owner's own sign-off | needs `owner_inputs/signoff/E13.json` |
+| R1 to R5 (reported) | time, spend per cycle, regeneration share, review-flag rate, exemplar ablation | read from the same runs |
+
+Exact commands and projected spend for each paid gate are in `PROGRESS.md`.
 
 Eval flags: `--fresh` ignores the model-call cache, `--holdout` adds the holdout packs, `--owner` adds the owner's private packs in `owner_inputs/packs` (git-ignored). `--pack a,b` and `--form deck|web|topic_list|pdf_deck` narrow a run; a narrowed or owner run never rewrites the scoreboard or counts toward a streak.
 
@@ -67,7 +88,19 @@ npm run study -- sheet ex/my_course 1       # free: score sheet to mark your own
   `would_pass_as_mine` is your yes/no per test. `key_errors` lists each wrong answer-key entry by question number (empty if none). `owner_total` is the sum of `your_points` from the score sheet and `ai_total` is the total in `grade.json`/`report.html`. The bar: yes on all three, at most one key error per 40 questions, and the totals within 7 points.
 - Keep course folders out of git (`ex/` is ignored).
 
-## Learn from your slides (in the browser)
+## Use the app
+
+```bash
+npm run app    # the local web app (custom server with the LAN gate); prints its address and a QR code for your phone
+```
+
+Open the printed address on this machine, or scan the QR code with your phone on the same Wi-Fi to photograph answer pages. Free: browsing, creating courses, adding files, printing, sitting a mock. Costs money (model calls): Read course (prep), Make mock, reading photos and Grading; each shows a paid button and is capped by the spend caps.
+
+## Hosted
+
+The same app runs hosted on Vercel with Supabase (sign-in, database, private storage) and a Docker worker for the paid jobs. Setup, environment variables, spend caps, the smoke check (`npm run smoke -- <site url>`) and the click-through checklist are in `docs/hosting.md`.
+
+## Learn from your slides (local only)
 
 ```bash
 npm run learn        # then open http://127.0.0.1:3000/learn
@@ -80,7 +113,7 @@ npm run learn        # then open http://127.0.0.1:3000/learn
 
 `npm run learn:check -- <deck.pdf> http://127.0.0.1:3000` walks that whole journey in headless Chrome against the running app and fails on any page error (real model calls, about $0.10).
 
-Everything is kept in `learn-data/` (git-ignored; set `LEARN_DIR` to move it). There are no accounts yet: `npm run learn` listens on 127.0.0.1 only, so keep it that way until auth arrives in M6. Each background job (organizing, writing a quiz) stops making new model calls past `LEARN_BUDGET_USD` (default $5). Writing, verifying and grading one 5-question quiz cost $0.09 (12 model calls) on 2026-12-06.
+Everything is kept in `learn-data/` (git-ignored; set `LEARN_DIR` to move it). It has no accounts of its own, so it runs only in local mode: with `STUDY_MODE=hosted` (Vercel) the screen and its routes answer 404 and the home page has no link to it. `npm run learn` listens on 127.0.0.1 only. Each background job (organizing, writing a quiz) stops making new model calls past `LEARN_BUDGET_USD` (default $5). Writing, verifying and grading one 5-question quiz cost $0.09 (12 model calls) on 2026-12-06.
 
 ## Where things are
 

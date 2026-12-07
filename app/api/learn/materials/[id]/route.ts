@@ -1,12 +1,14 @@
 import { after, connection } from "next/server";
-import { learnDeps, learnStore } from "@/lib/services/learn-context";
+import { learnDeps, learnGuard, learnStore } from "@/lib/services/learn-context";
 import { organizeSoon } from "@/lib/services/learn";
 
 type Context = { params: Promise<{ id: string }> };
 
 /** The uploaded file itself, for the slide viewer. */
-export async function GET(_request: Request, { params }: Context) {
+export async function GET(request: Request, { params }: Context) {
   await connection();
+  const refused = learnGuard(request);
+  if (refused) return refused;
   const { id } = await params;
   const found = await learnStore().materialFile(id);
   if (!found) return Response.json({ error: "No such material" }, { status: 404 });
@@ -21,8 +23,10 @@ export async function GET(_request: Request, { params }: Context) {
 }
 
 /** Deletes a material and reorganizes what is left. */
-export async function DELETE(_request: Request, { params }: Context) {
+export async function DELETE(request: Request, { params }: Context) {
   await connection();
+  const refused = learnGuard(request);
+  if (refused) return refused;
   const deps = learnDeps();
   if (deps.error !== null) return Response.json({ error: deps.error }, { status: deps.status });
   const { id } = await params;

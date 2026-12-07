@@ -6,6 +6,13 @@ import type { InputFile } from "@/lib/pipeline/types";
 
 export type Workspace = { dir: string; study: string; mockDir(n: number): string };
 
+/**
+ * Set by the app when a course's files change (added or removed), below the course folder. While it exists the app's
+ * "Read my course" runs prep with redo, so outputs a partial run made from the old files are rebuilt; only a prep that
+ * finishes removes it (locally the app, hosted the worker).
+ */
+export const REDO_MARKER = "study/.redo-pending";
+
 const RECORD = ".generated.json";
 const MIME: Record<string, string> = {
   ".pdf": "application/pdf",
@@ -47,6 +54,18 @@ export async function writeGenerated(ws: Workspace, file: string, data: string |
   const record = await readRecord(ws);
   record[file] = sha256(data);
   await writeFile(path.join(ws.study, RECORD), JSON.stringify(record, null, 2));
+}
+
+/** Writes a file under `study/` as the owner's own: its hash is not recorded, so it counts as edited even if it equals what we generated. */
+export async function writeConfirmed(ws: Workspace, file: string, data: string | Uint8Array): Promise<void> {
+  const target = path.join(ws.study, file);
+  await mkdir(path.dirname(target), { recursive: true });
+  await writeFile(target, data);
+  const record = await readRecord(ws);
+  if (file in record) {
+    delete record[file];
+    await writeFile(path.join(ws.study, RECORD), JSON.stringify(record, null, 2));
+  }
 }
 
 /** True when the file exists and is not what we last wrote (or we never wrote it). */
